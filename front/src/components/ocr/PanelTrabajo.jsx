@@ -15,7 +15,7 @@ import {
   DEFAULT_GOOGLE_CONFIG, postToAppsScript, readSheet, getSheetMetadata, 
   ordenarPersonalPorGrado, esPersonalCivil, soloHojasMes,
   hojaInicialParaArea, guardarHojaPreferida, hojaDelMesActual,
-  nombreHoja, mesDeHoja, anioDeHoja
+  nombreHoja, mesDeHoja, anioDeHoja, valorACodigo, codigoATexto
 } from './constantes';
 import Encabezado from './Encabezado';
 import TablaRol from './TablaRol';
@@ -33,6 +33,8 @@ import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import apiClient from './services/apiClient';
 import { descansosService } from './services/descansosService';
+import { colaGuardado } from './services/colaGuardado';
+import { escucharCambios } from './services/tiempoReal';
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
 const STORAGE_RESPALDO_LOCAL = 'ocr_respaldo_local';
@@ -59,17 +61,6 @@ const formatearFechaHistorial = (valor) => {
   return s;
 };
 
-// Valor de la celda de la hoja ("MAÑANA", "CUMPLEAÑOS 🥳") -> codigo del panel ("M", "🎂").
-const valorACodigo = (valor) => {
-  const val = String(valor || '').trim();
-  if (!val) return '';
-  let codigo = TURNO_MAP[val] ? val : NOMBRE_A_CODIGO[val];
-  if (!codigo) {
-    const sinEmojis = val.replace(/🥳|🎂/g, '').trim().toUpperCase();
-    if (sinEmojis.includes('CUMPLEAÑOS') || sinEmojis.includes('CUMPLEANOS')) codigo = '🎂';
-  }
-  return codigo || '';
-};
 
 const sesionGuardada = (() => {
   try { const saved = sessionStorage.getItem(STORAGE_SESION); return saved ? JSON.parse(saved) : null; } catch { return null; }
@@ -500,7 +491,14 @@ const PanelTrabajo = ({
         }
         tObj[i] = te; txObj[i] = tx; cObj[i] = af;
       }
-      
+
+      // Cambios de este equipo aun no confirmados por el servidor (p.ej. se
+      // recargo sin conexion): se muestran con su valor pendiente.
+      for (const p of colaGuardado.pendientesDeHoja(hojaSeleccionada)) {
+        const id = p.fila - 1;
+        if (tObj[id]) tObj[id] = { ...tObj[id], [p.dia]: valorACodigo(p.valor) };
+      }
+
       const bloqueadoPorBoton = await verificarAreaFinalizadaEnSheets();
       if (esAdmin) { setRolHabilitado(true); }
       else { setRolHabilitado(!bloqueadoPorBoton); actualizarEstadoArea(areaEfectiva, bloqueadoPorBoton); }
@@ -578,37 +576,28 @@ const PanelTrabajo = ({
 
   // ============================================================
   // REFRESCO EN TIEMPO REAL
-  // Cada 10 s se consulta un token liviano (/sheets/estado-cambios, sin tocar
-  // Google para la mayoria de usuarios). Si cambio, se relee la hoja del mes
-  // y se aplican las celdas que otros modificaron, SIN pisar lo que este
-  // usuario esta editando. Si cambio la estructura (alta de personal, filas
+  // Long-poll contra /sheets/estado-cambios (ver services/tiempoReal): en
+  // cuanto alguien escribe en el rol se relee la hoja del mes y se aplican
+  // las celdas que otros modificaron, SIN pisar lo que este equipo tiene en
+  // la cola de guardado. Si cambio la estructura (alta de personal, filas
   // movidas, traslados) se recarga completo.
   // ============================================================
-  const tokenCambiosRef = useRef('');
   const turnosRef = useRef(turnos);
   const turnosBackupRef = useRef(turnosBackup);
   const todoElPersonalRef = useRef(todoElPersonal);
   useEffect(() => { turnosRef.current = turnos; }, [turnos]);
   useEffect(() => { turnosBackupRef.current = turnosBackup; }, [turnosBackup]);
   useEffect(() => { todoElPersonalRef.current = todoElPersonal; }, [todoElPersonal]);
-  // Al cambiar de pestana se reinicia la referencia del token.
-  useEffect(() => { tokenCambiosRef.current = ''; }, [hojaSeleccionada]);
 
   const aplicarDelta = useCallback(async () => {
     if (!hojaSeleccionada || !cargadoRef.current || cargandoRef.current) return;
     try {
-      const estado = await apiClient.getEstadoCambios(hojaSeleccionada);
-      const token = estado?.token || '';
-      if (!token) return;
-      if (!tokenCambiosRef.current) { tokenCambiosRef.current = token; return; }
-      if (token === tokenCambiosRef.current) return;
-      tokenCambiosRef.current = token;
-
+      const inicioLectura = Date.now();
       const rows = await readSheet(hojaSeleccionada, 'A:AJ');
       if (cargandoRef.current || !cargadoRef.current) return;
       const todos = todoElPersonalRef.current;
 
-      // Cambio de estructura -> recarga completa (las ediciones ya estan guardadas).
+      // Cambio de estructura -> recarga completa (lo pendiente sigue en la cola).
       const filasConNombre = rows.slice(1).filter(c => c && c.length >= 3).length;
       const estructuraCambio = filasConNombre !== todos.length || todos.some(emp => {
         const c = rows[emp.id] || [];
@@ -621,38 +610,34 @@ const PanelTrabajo = ({
         return;
       }
 
+      // Se aplica el valor remoto en toda celda que este equipo no tenga en
+      // la cola de guardado (pendiente, en vuelo o recien confirmada despues
+      // de iniciar esta lectura). Asi se ve al instante lo de otros usuarios
+      // y nunca se pisa lo que uno esta editando.
       const actual = turnosRef.current;
-      const backup = turnosBackupRef.current;
-      const nuevosTurnos = { ...actual };
-      const nuevoBackup = { ...backup };
-      let cambiosRemotos = 0, backupCambio = false;
+      let nuevosTurnos = null;
+      const nuevosTextos = {};
+      let textosCambio = false;
       for (const emp of todos) {
         const c = rows[emp.id] || [];
+        const tx = {};
         for (let d = 1; d <= totalDiasMes; d++) {
+          tx[d] = String(c[4 + d] || '').trim();
           const remoto = valorACodigo(c[4 + d]);
-          const base = backup[emp.id]?.[d] || '';
-          if (remoto === base) continue;
-          nuevoBackup[emp.id] = { ...nuevoBackup[emp.id], [d]: remoto };
-          backupCambio = true;
-          // Solo se aplica si este usuario no tiene una edicion propia en esa celda.
-          if ((actual[emp.id]?.[d] || '') === base) {
-            nuevosTurnos[emp.id] = { ...nuevosTurnos[emp.id], [d]: remoto };
-            cambiosRemotos++;
-          }
+          if ((actual[emp.id]?.[d] || '') === remoto) continue;
+          if (colaGuardado.protegida(hojaSeleccionada, emp.fila, d, inicioLectura)) continue;
+          if (!nuevosTurnos) nuevosTurnos = { ...actual };
+          nuevosTurnos[emp.id] = { ...nuevosTurnos[emp.id], [d]: remoto };
         }
+        nuevosTextos[emp.id] = tx;
+        textosCambio = true;
       }
-      if (backupCambio) setTurnosBackup(nuevoBackup);
-      if (cambiosRemotos) setTurnos(nuevosTurnos);
-      if (backupCambio) {
-        const nuevosTextos = {};
-        for (const emp of todos) {
-          const c = rows[emp.id] || [];
-          const tx = {};
-          for (let d = 1; d <= totalDiasMes; d++) tx[d] = String(c[4 + d] || '').trim();
-          nuevosTextos[emp.id] = tx;
-        }
-        setTurnosTexto(nuevosTextos);
+      if (nuevosTurnos) {
+        turnosRef.current = nuevosTurnos;
+        setTurnos(nuevosTurnos);
+        setTurnosBackup(nuevosTurnos);
       }
+      if (textosCambio) setTurnosTexto(nuevosTextos);
 
       // Marcas de celdas modificadas (punto verde) de esta pestana.
       try {
@@ -671,30 +656,23 @@ const PanelTrabajo = ({
         setCeldasModificadas(mapa);
       } catch { /* marcas opcionales */ }
     } catch {
-      // Silencioso: el siguiente ciclo reintenta.
+      // Silencioso: el siguiente aviso de cambio reintenta.
     }
   }, [hojaSeleccionada, totalDiasMes]);
 
-  // Effect: refresco cada 10 segundos (solo con la pestana visible)
+  // Tiempo real: long-poll (el servidor avisa en cuanto alguien escribe).
   useEffect(() => {
-    if (!hojaSeleccionada) return;
-
-    // Verificar cambios cada 10 segundos (solo si pestaña visible)
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') aplicarDelta();
-    }, 10000);
-
-    // Al volver a la pestaña: verificación inmediata
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') aplicarDelta();
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
+    if (!hojaSeleccionada) return undefined;
+    return escucharCambios(hojaSeleccionada, aplicarDelta);
   }, [aplicarDelta, hojaSeleccionada]);
+
+  // Un cambio rechazado definitivamente por el servidor: avisar y releer.
+  useEffect(() => colaGuardado.alFallar((celdas, motivo) => {
+    if (!celdas.some(c => c.hoja === hojaSeleccionada)) return;
+    mostrarMensajeTemporal('error', `${celdas.length} cambio(s) NO se guardaron: ${motivo}`, 8000);
+    cargadoRef.current = false;
+    cargarDatosRef.current && cargarDatosRef.current();
+  }), [hojaSeleccionada, mostrarMensajeTemporal]);
 
   // Sync mes/anio con la pestana seleccionada ("ENERO 2027" -> 1 / 2027)
   useEffect(() => {
@@ -1046,13 +1024,61 @@ const PanelTrabajo = ({
     setAreaDestino(''); 
   };
   
-  const limpiarColumna = (dia) => { if (!puedeEditar) return; if (!window.confirm(`Borrar dia ${dia}?`)) return; setTurnos(prev => { const n = { ...prev }; personal.forEach(e => { if (!n[e.id]) n[e.id] = {}; n[e.id][dia] = ''; }); return n; }); mostrarMensajeTemporal('success', `Dia ${dia} limpiado (solo local)`, 1500); };
+  // Cada celda editada va a la cola de guardado: por lotes, en orden (ultimo
+  // valor gana), con reintento y persistencia local hasta que el servidor
+  // confirma. Antes se enviaba suelta, en paralelo y sin reintento: con
+  // ediciones rapidas podia quedar grabado un valor viejo y, si fallaba la
+  // red, el cambio se perdia en silencio.
+  const guardarCeldaInmediato = useCallback((fila, dia, valor) => {
+    if (!hojaSeleccionada || !fila || !dia) return;
+    const emp = todoElPersonalRef.current.find(p => p.fila === fila);
+    colaGuardado.encolar({ hoja: hojaSeleccionada, fila, dia, valor: codigoATexto(valor), dni: emp?.dni || '' });
+  }, [hojaSeleccionada]);
+
+  // Estado de la cola para el indicador de guardado.
+  const [estadoGuardado, setEstadoGuardado] = useState(colaGuardado.estado);
+  useEffect(() => colaGuardado.suscribir(setEstadoGuardado), []);
+
+  // Estas tres acciones antes solo cambiaban la pantalla y dependian del
+  // boton Guardar para enviarse; ahora cada celda afectada va a la cola.
+  const limpiarColumna = (dia) => {
+    if (!puedeEditar) return;
+    if (!window.confirm(`Borrar dia ${dia}?`)) return;
+    const conValor = personal.filter(e => turnos[e.id]?.[dia]);
+    setTurnos(prev => {
+      const n = { ...prev };
+      conValor.forEach(e => { n[e.id] = { ...(n[e.id] || {}), [dia]: '' }; });
+      return n;
+    });
+    conValor.forEach(e => guardarCeldaInmediato(e.fila, dia, ''));
+    mostrarMensajeTemporal('success', `Dia ${dia} limpiado`, 1500);
+  };
   
-  const deshacerCambios = () => { if (!puedeEditar) return; if (!window.confirm('Restaurar estado original? Se perderan todos los cambios no guardados.')) return; setTurnos(JSON.parse(JSON.stringify(turnosBackup))); setHistorialDeshacer([]); mostrarMensajeTemporal('success', 'Restaurado al estado original'); };
+  const deshacerCambios = () => {
+    if (!puedeEditar) return;
+    if (!window.confirm('Restaurar el ultimo estado sincronizado? Se desharan los cambios que aun no se confirmaron.')) return;
+    personal.forEach(emp => {
+      DIAS.forEach(d => {
+        const original = turnosBackup[emp.id]?.[d] || '';
+        if ((turnos[emp.id]?.[d] || '') !== original) guardarCeldaInmediato(emp.fila, d, original);
+      });
+    });
+    setTurnos(JSON.parse(JSON.stringify(turnosBackup)));
+    setHistorialDeshacer([]);
+    mostrarMensajeTemporal('success', 'Restaurado al estado original');
+  };
 
   const agregarAlHistorialDeshacer = useCallback((c) => { setHistorialDeshacer(prev => { if (prev.length >= MAX_HISTORIAL_DESHACER) return [c, ...prev.slice(0, MAX_HISTORIAL_DESHACER - 1)]; return [c, ...prev]; }); }, []);
   
-  const handleDeshacerUltimoCambio = useCallback(() => { if (historialDeshacer.length === 0) { mostrarMensajeTemporal('error', 'No hay cambios para deshacer', 2000); return; } const [u, ...r] = historialDeshacer; setHistorialDeshacer(r); setTurnos(prev => ({ ...prev, [u.empId]: { ...prev[u.empId], [u.dia]: u.turnoAnterior } })); mostrarMensajeTemporal('success', `Deshecho (Dia ${u.dia})`, 2500); }, [historialDeshacer, mostrarMensajeTemporal]);
+  const handleDeshacerUltimoCambio = useCallback(() => {
+    if (historialDeshacer.length === 0) { mostrarMensajeTemporal('error', 'No hay cambios para deshacer', 2000); return; }
+    const [u, ...r] = historialDeshacer;
+    setHistorialDeshacer(r);
+    setTurnos(prev => ({ ...prev, [u.empId]: { ...prev[u.empId], [u.dia]: u.turnoAnterior } }));
+    const emp = personal.find(p => p.id === u.empId);
+    if (emp) guardarCeldaInmediato(emp.fila, u.dia, u.turnoAnterior || '');
+    mostrarMensajeTemporal('success', `Deshecho (Dia ${u.dia})`, 2500);
+  }, [historialDeshacer, mostrarMensajeTemporal, personal, guardarCeldaInmediato]);
   
   useEffect(() => { const h = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) { const t = document.activeElement?.tagName?.toLowerCase(); if (t === 'input' || t === 'select' || t === 'textarea') return; e.preventDefault(); handleDeshacerUltimoCambio(); } }; document.addEventListener('keydown', h); return () => document.removeEventListener('keydown', h); }, [handleDeshacerUltimoCambio]);
 
@@ -1085,26 +1111,6 @@ const PanelTrabajo = ({
     return () => { activo = false; clearInterval(it); };
   }, [esAdmin]);
 
-  const guardarCeldaInmediato = useCallback((fila, dia, valor) => {
-    if (!config.appsScriptUrl || !hojaSeleccionada) return;
-
-    const columna = columnaLetra(4 + dia);
-    const valorTexto = valor ? (TURNO_MAP[valor]?.nombre || valor) : '';
-
-    // Solo guardar en Google Sheets - NO registrar en CELDA_MODIFICADA
-    // El punto verde solo se muestra para cambios del modal y solicitudes
-    postToAppsScript(config.appsScriptUrl, {
-      accion: 'guardarCelda',
-      hoja: hojaSeleccionada,
-      fila,
-      columna,
-      valor: valorTexto,
-      responsable: responsable || 'ADMIN',
-      area: areaAsignada,
-      registrarHistorial: false
-    }).catch(err => console.warn('Error guardando celda:', err));
-
-  }, [config.appsScriptUrl, hojaSeleccionada, areaAsignada, responsable]);
 
   // Persistir celda modificada en Google Sheets via Apps Script
   const persistirCeldaModificada = useCallback((fila, dia, valorAnterior, valorNuevo, tipo = 'directo') => {
@@ -1154,9 +1160,12 @@ const PanelTrabajo = ({
 
   const guardarCeldaConRegistro = useCallback(async (fila, dia, valor) => {
     if (!config.appsScriptUrl || !hojaSeleccionada) throw new Error('Configuracion incompleta');
-    
+
     const columna = columnaLetra(4 + dia);
-    const valorTexto = valor ? (TURNO_MAP[valor]?.nombre || valor) : '';
+    const valorTexto = codigoATexto(valor);
+    // Este guardado (con historial) manda: un toque pendiente de la misma
+    // celda no debe llegar despues y pisarlo.
+    colaGuardado.descartar(hojaSeleccionada, fila, dia);
 
     await postToAppsScript(config.appsScriptUrl, {
       accion: 'guardarCelda',
@@ -1188,6 +1197,8 @@ const PanelTrabajo = ({
         visible.dias.forEach(dia => { fila[dia] = 'DM'; });
         return { ...prev, [emp.id]: fila };
       };
+      // Un toque pendiente en esos dias no debe pisar el descanso ya guardado.
+      visible.dias.forEach(dia => colaGuardado.descartar(hojaSeleccionada, emp.fila, dia));
       setTurnos(marcar);
       setTurnosBackup(marcar); // ya esta guardado en la hoja
     }
@@ -1388,27 +1399,25 @@ const PanelTrabajo = ({
     if (!config.appsScriptUrl) { mostrarMensajeTemporal('error', 'Configure Apps Script primero'); return; } 
     setGuardando(true); 
     try { 
-      // Guardar SOLO las celdas que difieren de lo cargado/sincronizado.
-      // Antes se reescribia la fila completa de todo el personal del area con
-      // lo que el panel tenia en memoria: un cambio aprobado o hecho por otro
-      // usuario despues de abrir el panel se perdia al guardar.
-      const celdas = [];
+      // Los turnos ya viajaron uno a uno por la cola de guardado: aqui se
+      // espera su confirmacion. Si algo no se confirma NO se finaliza (antes
+      // se marcaba "guardado" aunque fallara).
+      const ok = await colaGuardado.vaciar();
+      if (!ok) {
+        mostrarMensajeTemporal('error', 'Hay cambios que el servidor aun no confirma. Revise la conexion: se siguen reintentando solos y no se pierden.', 8000);
+        return;
+      }
+      // Traslados de area (columna D) hechos en el panel.
+      const celdasArea = [];
       personal.forEach(emp => {
-        DIAS.forEach(d => {
-          const actual = turnos[emp.id]?.[d] || '';
-          const original = turnosBackup[emp.id]?.[d] || '';
-          if (actual !== original) {
-            celdas.push({ fila: emp.fila, columna: columnaLetra(4 + d), valor: actual ? (TURNO_MAP[actual]?.nombre || actual) : '' });
-          }
-        });
         if (cambiosArea[emp.id] && cambiosArea[emp.id] !== emp.areaOriginal) {
-          celdas.push({ fila: emp.fila, columna: 'D', valor: cambiosArea[emp.id] });
+          celdasArea.push({ fila: emp.fila, columna: 'D', valor: cambiosArea[emp.id], ...(emp.dni ? { dni: emp.dni } : {}) });
         }
       });
-      if (celdas.length) {
-        await postToAppsScript(config.appsScriptUrl, { accion: 'guardarLoteCeldas', hoja: hojaSeleccionada, celdas });
+      if (celdasArea.length) {
+        await postToAppsScript(config.appsScriptUrl, { accion: 'guardarLoteCeldas', hoja: hojaSeleccionada, celdas: celdasArea });
       }
-      setTurnosBackup(JSON.parse(JSON.stringify(turnos))); guardarRespaldoLocal(); await marcarAreaComoFinalizada(); 
+      setTurnosBackup(JSON.parse(JSON.stringify(turnos))); guardarRespaldoLocal(); await marcarAreaComoFinalizada();
       setCeldasModificadas(new Map());
       limpiarCeldasModificadasPersistidas();
       if (!esAdmin) { setRolHabilitado(false); actualizarEstadoArea(areaEfectiva, true); } 
@@ -1650,6 +1659,29 @@ const PanelTrabajo = ({
           </div>
         )}
       </div>
+
+      {/* Estado de guardado: nunca se pierde un cambio; aqui se ve si ya llego al servidor. */}
+      {!esVisualizador && (estadoGuardado.pendientes > 0 || estadoGuardado.enviando || estadoGuardado.ultimoOk > 0) && (
+        <div
+          title={estadoGuardado.error || ''}
+          className={`fixed bottom-4 right-4 z-[150] px-3 py-1.5 rounded-full shadow-lg text-xs font-semibold flex items-center gap-1.5 ${
+            estadoGuardado.error && estadoGuardado.pendientes > 0
+              ? 'bg-red-500 text-white'
+              : estadoGuardado.pendientes > 0 || estadoGuardado.enviando
+                ? 'bg-gray-800 text-white'
+                : 'bg-white text-emerald-700 border border-emerald-200'
+          }`}
+        >
+          {estadoGuardado.error && estadoGuardado.pendientes > 0 ? (
+            <><AlertTriangle className="w-3.5 h-3.5" /> {estadoGuardado.pendientes} sin guardar · reintentando
+              <button onClick={() => colaGuardado.vaciar()} className="underline ml-1">Reintentar ya</button></>
+          ) : estadoGuardado.pendientes > 0 || estadoGuardado.enviando ? (
+            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Guardando{estadoGuardado.pendientes > 1 ? ` ${estadoGuardado.pendientes} cambios` : ''}...</>
+          ) : (
+            <><CheckCircle2 className="w-3.5 h-3.5" /> Todo guardado</>
+          )}
+        </div>
+      )}
 
       <ModalCambioTurno isOpen={modalCambioAbierto} onClose={() => setModalCambioAbierto(false)} trabajador={trabajadorSeleccionado} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado} responsable={responsable} onRegistrarCambio={registrarCambioTurno} onGuardarCelda={guardarCeldaConRegistro} />
       <ModalDescansoMedico isOpen={modalDescansoAbierto} onClose={() => setModalDescansoAbierto(false)} personal={personal} medicos={medicos} config={config} onGuardarDescanso={guardarDescansoMedico} onSuccess={mostrarToast} />

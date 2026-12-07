@@ -1,24 +1,29 @@
 // src/components/ocr/MobileRolView.jsx
-// VISTA MOVIL v3 — CORREGIDO COMPLETAMENTE
-// - Manejo correcto de errores de Apps Script (302, CORB)
-// - Sin recargas innecesarias
-// - Guardado silencioso con no-cors
-// - Persistencia local mejorada
+// VISTA MOVIL v4
+// - Cada toque se guarda por la cola de guardado (colaGuardado): nunca se
+//   pierde un cambio, ultimo valor gana, reintento automatico y persistencia
+//   local hasta que el servidor confirma.
+// - Tiempo real: long-poll (tiempoReal) aplica al instante lo que cambian
+//   otros usuarios sin pisar lo que se esta editando.
+// - Admin: filtro por area, menu de acciones y estado de guardado visible.
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { 
-  Search, X, ChevronLeft, ChevronRight, Save, Calendar,
+import {
+  Search, X, ChevronLeft, ChevronRight, Save,
   CheckCircle2, AlertTriangle, Clock, User, Loader2, Shield, FileText, Inbox,
-  History, RefreshCw, XCircle, Square, CheckSquare, Trash2, ArrowLeft, ArrowRight,
-  ArrowRightLeft, Key, UserCog
+  History, RefreshCw, XCircle, Square, CheckSquare, Trash2,
+  ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer
 } from 'lucide-react';
-import { 
-  TURNO_MAP, NOMBRE_A_CODIGO, HOJA_CAMBIOS, MESES, ANIOS, COLOR_PRIMARIO, 
+import {
+  TURNO_MAP, NOMBRE_A_CODIGO, HOJA_CAMBIOS, MESES, ANIOS, COLOR_PRIMARIO,
   DEFAULT_GOOGLE_CONFIG, postToAppsScript, readSheet, getSheetMetadata,
-  ordenarPersonalPorGrado, esPersonalCivil, 
-  soloHojasMes, hojaInicialParaArea, guardarHojaPreferida, hojaDelMesActual,
-  nombreHoja, parseHoja, aniosDeHojas, mesesDeAnio, hojaVecina, hojaParaAnio
+  ordenarPersonalPorGrado, esPersonalCivil,
+  soloHojasMes, hojaInicialParaArea, hojaDelMesActual,
+  nombreHoja, parseHoja, aniosDeHojas, mesesDeAnio, hojaVecina, hojaParaAnio,
+  valorACodigo, codigoATexto
 } from './constantes';
+import { colaGuardado } from './services/colaGuardado';
+import { escucharCambios } from './services/tiempoReal';
 import ModalCambioTurno from './ModalCambioTurno';
 import ModalHistorial from './ModalHistorial';
 import ModalSolicitudCambioTurno from './ModalSolicitudCambioTurno';
@@ -32,8 +37,8 @@ import apiClient from './services/apiClient';
 import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 
-const STORAGE_RESPALDO_LOCAL = 'ocr_respaldo_local';
 const STORAGE_ESTADOS = 'ocr_estados_areas';
+const STORAGE_FILTRO_AREA = 'ocr_movil_filtro_area';
 const STORAGE_SESION = 'ocr_sesion_activa';
 
 const formatearFechaHistorial = (valor) => {
@@ -58,15 +63,21 @@ const guardarSesion = (mes, anio) => {
   } catch { void 0; }
 };
 
-const getDiasSemana = (fechaBase, semana) => {
+/**
+ * Semana de calendario (Domingo..Sabado) numero `semana` del mes de `fechaBase`.
+ * Devuelve 7 posiciones: null para los dias que caen en otro mes, asi cada
+ * dia queda bajo la letra correcta (antes la semana 1 era siempre 1..7 y, si
+ * el mes empezaba en martes, el dia 1 aparecia bajo la "D").
+ */
+const getSlotsSemana = (fechaBase, semana) => {
   const dias = [];
-  const inicio = new Date(fechaBase);
-  inicio.setDate(inicio.getDate() + (semana * 7));
+  const inicio = new Date(fechaBase.getFullYear(), fechaBase.getMonth(), 1);
+  inicio.setDate(1 - inicio.getDay() + semana * 7);
   const mesActual = fechaBase.getMonth();
   for (let i = 0; i < 7; i++) {
     const fecha = new Date(inicio);
     fecha.setDate(fecha.getDate() + i);
-    if (fecha.getMonth() !== mesActual) continue;
+    if (fecha.getMonth() !== mesActual) { dias.push(null); continue; }
     dias.push({
       fecha: `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`,
       dia: fecha.getDate(),
@@ -76,6 +87,14 @@ const getDiasSemana = (fechaBase, semana) => {
     });
   }
   return dias;
+};
+
+/** Semana (0..) que contiene el dia de hoy si el mes es el actual; si no, 0. */
+const semanaInicial = (mes, anio) => {
+  const hoy = new Date();
+  if (hoy.getMonth() + 1 !== mes || hoy.getFullYear() !== anio) return 0;
+  const primerDow = new Date(anio, mes - 1, 1).getDay();
+  return Math.floor((hoy.getDate() - 1 + primerDow) / 7);
 };
 
 const DIAS_SEMANA_NOMBRES = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
@@ -98,6 +117,78 @@ const esFilaPropia = (persona, usuario) => {
   const nombre = String(usuario.nombre || '').trim().toLowerCase();
   return !!nombre && String(persona.nombre || '').trim().toLowerCase() === nombre;
 };
+
+// ============================================
+// TARJETA DE UN TRABAJADOR (memorizada)
+// ============================================
+// Solo se vuelve a dibujar si cambian SUS turnos, la semana o su seleccion:
+// con cientos de personas en pantalla (admin) cada toque queda instantaneo.
+const FilaEmpleado = React.memo(function FilaEmpleado({
+  emp, turnosEmp, slots, celdasModificadas, seleccionado, francosInvalidos,
+  rolHabilitado, esAdmin, onToggle, onDia, onKey, onCambio,
+}) {
+  let horasSemana = 0;
+  slots.forEach(d => { if (d) { const t = TURNO_MAP[turnosEmp?.[d.dia] || '']; if (t?.horas) horasSemana += t.horas; } });
+  return (
+    <div data-empleado-id={emp.id} className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${francosInvalidos ? 'border-red-300 ring-1 ring-red-200' : ''} ${seleccionado ? 'border-emerald-400 ring-2 ring-emerald-200' : ''}`}>
+      <div className="px-3 py-2.5 flex items-center justify-between border-b border-gray-50">
+        {rolHabilitado && (
+          <button onClick={() => onToggle(emp.id)} aria-label="Seleccionar" className={`p-2 rounded-lg flex-shrink-0 transition-colors mr-1 ${seleccionado ? 'bg-emerald-100 text-emerald-600' : 'text-gray-300'}`}>
+            {seleccionado ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5" />}
+          </button>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] font-semibold text-gray-500 uppercase truncate">{emp.grado}{esAdmin && emp.area ? ` · ${emp.area}` : ''}</p>
+          <p className="text-sm font-bold text-gray-800 truncate">{emp.nombre}</p>
+          {emp.dni && <p className="text-[10px] text-gray-400">DNI: {emp.dni}</p>}
+        </div>
+        <div className="flex items-center gap-1 flex-shrink-0 ml-2">
+          <div className="text-right"><p className="text-lg font-bold" style={{ color: COLOR_PRIMARIO }}>{horasSemana}h</p><p className="text-[10px] text-gray-400 -mt-1">sem</p></div>
+          {esAdmin && <button onClick={(e) => { e.stopPropagation(); onCambio(emp); }} className="p-2 hover:bg-amber-50 rounded-lg transition-colors active:scale-90" title="Registrar cambio con historial" aria-label="Registrar cambio"><FileText className="w-4 h-4 text-amber-500" /></button>}
+        </div>
+      </div>
+      <div className="px-3 py-2.5">
+        <div className="grid grid-cols-7 gap-1 mb-1">
+          {DIAS_SEMANA_NOMBRES.map((d, i) => (<div key={i} className={`text-center text-[10px] font-semibold ${i === 0 || i === 6 ? 'text-gray-300' : 'text-gray-400'}`}>{d}</div>))}
+        </div>
+        <div className="grid grid-cols-7 gap-1.5">
+          {slots.map((d, i) => {
+            if (!d) return <div key={`vacio-${i}`} className="aspect-square" />;
+            const codigo = turnosEmp?.[d.dia] || '';
+            const turno = TURNO_MAP[codigo];
+            const infoMod = celdasModificadas.get(`${emp.id}-${d.dia}`);
+            return (
+              <button
+                key={d.fecha}
+                data-celda={`${emp.id}-${d.dia}`}
+                onClick={() => onDia(emp.id, d.fecha)}
+                onKeyDown={(e) => onKey(e, emp.id, d.dia)}
+                disabled={!rolHabilitado}
+                style={{ backgroundColor: turno?.color || '#f9fafb', color: turno?.texto || '#94a3b8', touchAction: 'manipulation' }}
+                className={`group/celda relative aspect-square rounded-xl flex flex-col items-center justify-center text-[11px] font-bold select-none ${d.esHoy ? 'ring-2 ring-emerald-500 ring-offset-1' : ''} ${d.esFinDeSemana && !codigo ? 'opacity-50' : ''} ${!rolHabilitado ? 'opacity-60' : 'active:scale-90 transition-transform'}`}>
+                {infoMod && (
+                  <>
+                    <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-emerald-500 rounded-full shadow-[0_0_3px_rgba(16,185,129,0.6)]" />
+                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1.5 bg-gray-900 text-white text-[9px] rounded-lg shadow-xl opacity-0 invisible group-hover/celda:opacity-100 group-hover/celda:visible transition-all duration-200 pointer-events-none z-[9999] whitespace-nowrap border border-gray-700">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`w-1.5 h-1.5 rounded-full ${infoMod.tipo === 'solicitud' ? 'bg-blue-400' : 'bg-emerald-400'}`} />
+                        <span className="text-gray-400 line-through">{infoMod.turnoAnterior || infoMod.valorAnterior || '·'}</span>
+                        <span className="text-gray-500">→</span>
+                        <span className="font-semibold text-white">{infoMod.turnoNuevo || infoMod.valorNuevo || '·'}</span>
+                      </div>
+                    </div>
+                  </>
+                )}
+                <span className="text-[10px] leading-none">{d.dia}</span>
+                <span className="text-[10px] font-bold leading-none mt-0.5">{codigo || '·'}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+});
 
 const MobileRolView = ({
   areaAsignada,
@@ -152,9 +243,9 @@ const MobileRolView = ({
   const turnosBackupRef = useRef({});
   const personalRef = useRef([]);
   const totalDiasMesRef = useRef(0);
-  const autoGuardarRef = useRef(null);
-  const guardadosPendientesRef = useRef(new Set());
+  const todoElPersonalRef = useRef([]);
   const toastTimeoutRef = useRef(null);
+  const mostrarToastRef = useRef(null);
   const cargarHojasRef = useRef(false);
 
   // ============================================
@@ -185,9 +276,19 @@ const MobileRolView = ({
   const [errorCarga, setErrorCarga] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [busqueda, setBusqueda] = useState('');
-  const [semanaActual, setSemanaActual] = useState(0);
+  const [semanaActual, setSemanaActual] = useState(() => semanaInicial(new Date().getMonth() + 1, new Date().getFullYear()));
   const [toast, setToast] = useState(null);
-  const [guardadosPendientes, setGuardadosPendientes] = useState(new Set());
+  // Estado de la cola de guardado: {pendientes, enviando, error, ultimoOk}
+  const [estadoGuardado, setEstadoGuardado] = useState(colaGuardado.estado);
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  // Admin: area a mostrar ('TODAS' o una area). Se recuerda en la sesion.
+  const [filtroArea, setFiltroArea] = useState(() => {
+    try { return sessionStorage.getItem(STORAGE_FILTRO_AREA) || 'TODAS'; } catch { return 'TODAS'; }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem(STORAGE_FILTRO_AREA, filtroArea); } catch { /* noop */ }
+  }, [filtroArea]);
+  useEffect(() => colaGuardado.suscribir(setEstadoGuardado), []);
 
   // ============================================
   // NAVEGACIÓN MES/AÑO
@@ -276,6 +377,10 @@ const MobileRolView = ({
     totalDiasMesRef.current = totalDiasMes;
   }, [totalDiasMes]);
 
+  useEffect(() => {
+    todoElPersonalRef.current = todoElPersonal;
+  }, [todoElPersonal]);
+
   // ============================================
   // PERSISTIR CELDAS MODIFICADAS
   // ============================================
@@ -296,7 +401,7 @@ const MobileRolView = ({
   const resetNavegacion = useCallback((nuevoMes, nuevoAnio) => {
     setMesNavegacion(nuevoMes);
     setAnioNavegacion(nuevoAnio);
-    setSemanaActual(0);
+    setSemanaActual(semanaInicial(nuevoMes, nuevoAnio));
     setPersonal([]);
     setTodoElPersonal([]);
     setTurnos({}); setTurnosTexto({});
@@ -465,14 +570,16 @@ const MobileRolView = ({
         for (let d = 0; d < totalDiasMes; d++) {
           const val = (cols[5+d]||'').trim();
           tx[d+1] = val;
-          let codigo = TURNO_MAP[val] ? val : NOMBRE_A_CODIGO[val];
-          if (!codigo && val) {
-            const valNormalizado = val.replace(/🥳|🎂/g, '').trim().toUpperCase();
-            if (valNormalizado.includes('CUMPLEAÑOS') || valNormalizado.includes('CUMPLEANOS')) codigo = '🎂';
-          }
-          te[d+1] = codigo || '';
+          te[d+1] = valorACodigo(val);
         }
         tObj[i] = te; txObj[i] = tx;
+      }
+
+      // Cambios de este dispositivo que aun no confirmo el servidor (p.ej. se
+      // recargo la pagina sin conexion): se muestran con su valor pendiente.
+      for (const p of colaGuardado.pendientesDeHoja(hojaSeleccionada)) {
+        const id = p.fila - 1;
+        if (tObj[id]) tObj[id] = { ...tObj[id], [p.dia]: valorACodigo(p.valor) };
       }
       
       // Verificar si el área está bloqueada
@@ -514,20 +621,7 @@ const MobileRolView = ({
     } catch (e) { 
       console.error('Error al cargar datos:', e); 
       setErrorCarga(e.message);
-      // Intentar cargar respaldo local
-      try {
-        const b = localStorage.getItem(`${STORAGE_RESPALDO_LOCAL}_${areaAsignada}`);
-        if (b) {
-          const datos = JSON.parse(b);
-          if (datos.turnos) {
-            setTurnos(datos.turnos);
-            setTurnosBackup(JSON.parse(JSON.stringify(datos.turnos)));
-            setPersonal(datos.personal || []);
-            cargadoRef.current = true;
-          }
-        }
-      } catch { void 0; }
-    } 
+    }
     finally { 
       cargandoRef.current = false; 
       setCargando(false); 
@@ -596,121 +690,111 @@ const MobileRolView = ({
   }, [cargarDatos, guardando, modalCambioAbierto]);
 
   // ============================================
-  // GUARDADO CORREGIDO
+  // GUARDADO: COLA + TIEMPO REAL
   // ============================================
-  const guardarRespaldoLocal = useCallback(() => {
-    try {
-      localStorage.setItem(`${STORAGE_RESPALDO_LOCAL}_${areaAsignada}`, JSON.stringify({
-        turnos, personal, timestamp: Date.now(), area: areaAsignada, hoja: hojaSeleccionada
-      }));
-    } catch { void 0; }
-  }, [turnos, personal, areaAsignada, hojaSeleccionada]);
-
-  // ============================================
-  // GUARDAR CELDA INMEDIATO - CORREGIDO
-  // ============================================
-  const guardarCeldaInmediato = useCallback((fila, dia, valor) => {
-    if (!config.appsScriptUrl || !hojaSeleccionada) return Promise.resolve(false);
-    
-    const columna = columnaLetra(4 + dia);
-    const valorTexto = valor ? (TURNO_MAP[valor]?.nombre || valor) : '';
-    const key = `${fila}-${dia}`;
-    
-    // Evitar guardados duplicados
-    if (guardadosPendientesRef.current.has(key)) return Promise.resolve(true);
-    guardadosPendientesRef.current.add(key);
-    
-    // IMPORTANTE: Usar mode: 'no-cors' y manejar silenciosamente
-    return postToAppsScript(config.appsScriptUrl, {
-      accion: 'guardarCelda', 
-      hoja: hojaSeleccionada, 
-      fila, 
-      columna, 
-      valor: valorTexto, 
-      responsable: responsable || 'ADMIN', 
-      area: areaAsignada, 
-      registrarHistorial: false 
-    })
-    .then(() => {
-      // Con no-cors, la respuesta es opaca pero la solicitud se envió
-      // Limpiar la clave después de un tiempo
-      setTimeout(() => {
-        guardadosPendientesRef.current.delete(key);
-      }, 1000);
-      return true;
-    })
-    .catch((error) => {
-      // Ignorar errores de red/CORS (son esperados con no-cors)
-      console.warn('⚠️ Error en guardarCeldaInmediato (ignorado):', error.message);
-      setTimeout(() => {
-        guardadosPendientesRef.current.delete(key);
-      }, 1000);
-      return true; // Retornar true porque el mensaje se envió
-    });
-  }, [config.appsScriptUrl, hojaSeleccionada, areaAsignada, responsable]);
-
-  // ============================================
-  // AUTO-GUARDADO
-  // ============================================
-  const autoGuardarFn = useCallback(async () => {
-    if (!config.appsScriptUrl || !rolHabilitado || guardando) return;
-    const personalActual = personalRef.current;
-    if (personalActual.length === 0) return;
-    
-    const celdas = [];
-    for (const emp of personalActual) {
-      const antes = (turnosBackupRef.current || {})[emp.id] || {};
-      const ahora = (turnosRef.current || {})[emp.id] || {};
-      for (let d = 1; d <= totalDiasMesRef.current; d++) {
-        if ((antes[d] || '') !== (ahora[d] || '')) {
-          celdas.push({ fila: emp.fila, dia: d, valor: ahora[d] || '' });
-        }
-      }
-    }
-    
-    if (celdas.length === 0) return;
-    
-    try {
-      const resultados = await Promise.allSettled(
-        celdas.map(c => guardarCeldaInmediato(c.fila, c.dia, c.valor))
-      );
-      
-      const algunExitoso = resultados.some(r => r.status === 'fulfilled' && r.value === true);
-      if (algunExitoso) {
-        setTurnosBackup(JSON.parse(JSON.stringify(turnosRef.current)));
-        guardarRespaldoLocal();
-      }
-    } catch (e) { 
-      console.error('Auto-guardado:', e); 
-      guardarRespaldoLocal(); 
-    }
-  }, [config.appsScriptUrl, rolHabilitado, guardando, guardarCeldaInmediato, guardarRespaldoLocal]);
-
-  // Actualizar referencia de autoGuardar
-  useEffect(() => {
-    autoGuardarRef.current = autoGuardarFn;
-  }, [autoGuardarFn]);
-
-  // Intervalo de auto-guardado
-  useEffect(() => {
-    if (!rolHabilitado) return;
-    const intervalo = setInterval(() => { 
-      if (autoGuardarRef.current) autoGuardarRef.current(); 
-    }, 45000);
-    return () => clearInterval(intervalo);
-  }, [rolHabilitado]);
-
-  // Auto-guardado en eventos
-  useEffect(() => {
-    const h1 = () => { if (autoGuardarRef.current) autoGuardarRef.current(); };
-    const h2 = () => { if (document.hidden && autoGuardarRef.current) autoGuardarRef.current(); };
-    window.addEventListener('beforeunload', h1);
-    document.addEventListener('visibilitychange', h2);
-    return () => { 
-      window.removeEventListener('beforeunload', h1); 
-      document.removeEventListener('visibilitychange', h2); 
-    };
+  // Cada celda editada va a `colaGuardado`: se envia por lotes, en orden, con
+  // reintento y persistencia local hasta que el servidor confirma. No hay
+  // "guardado diferido" ni autoguardado por intervalo: cada toque ya esta en
+  // camino al servidor.
+  const dniDeFila = useCallback((fila) => {
+    const emp = todoElPersonalRef.current.find(p => p.fila === fila)
+      || personalRef.current.find(p => p.fila === fila);
+    return emp?.dni || '';
   }, []);
+
+  /** Varias celdas a la vez (aplicar a seleccion, patron, borrar): un solo lote. */
+  const guardarCeldasLote = useCallback((celdas) => {
+    if (!hojaSeleccionada || !celdas.length) return;
+    colaGuardado.encolar(celdas.map(c => ({
+      hoja: hojaSeleccionada, fila: c.fila, dia: c.dia, valor: codigoATexto(c.valor), dni: dniDeFila(c.fila),
+    })));
+  }, [hojaSeleccionada, dniDeFila]);
+
+  // Si el servidor rechaza definitivamente un cambio, avisar y volver a leer
+  // la hoja para que la pantalla muestre lo que realmente quedo guardado.
+  useEffect(() => colaGuardado.alFallar((celdas, motivo) => {
+    const deEstaHoja = celdas.filter(c => c.hoja === hojaActualRef.current);
+    if (!deEstaHoja.length) return;
+    mostrarToastRef.current?.(`${deEstaHoja.length} cambio(s) NO se guardaron: ${motivo}`, 'error');
+    cargadoRef.current = false;
+    cargarDatosRef.current?.();
+  }), []);
+
+  // ------------------------------------------------------------
+  // Tiempo real: aplicar lo que cambiaron otros usuarios
+  // ------------------------------------------------------------
+  const aplicarCambiosRemotos = useCallback(async () => {
+    const hoja = hojaActualRef.current;
+    if (!hoja || !cargadoRef.current || cargandoRef.current) return;
+    const inicioLectura = Date.now();
+    const rows = await readSheet(hoja, 'A:AJ');
+    if (hoja !== hojaActualRef.current || cargandoRef.current || !cargadoRef.current) return;
+
+    // Cambio de estructura (altas, bajas, filas movidas): recarga completa.
+    const todos = todoElPersonalRef.current;
+    const filasValidas = rows.slice(1).filter(c => c && c.length >= 3).length;
+    const estructuraCambio = filasValidas !== todos.length || todos.some(emp => {
+      const c = rows[emp.id] || [];
+      return (c[0] || '').trim() !== emp.dni || (c[2] || '').trim() !== emp.nombre
+        || (c[3] || '').trim() !== emp.area;
+    });
+    if (estructuraCambio) {
+      cargadoRef.current = false;
+      cargarDatosRef.current?.();
+      return;
+    }
+
+    const dias = totalDiasMesRef.current;
+    const actual = turnosRef.current;
+    let nuevos = null, nuevosTexto = null;
+    for (const emp of todos) {
+      const c = rows[emp.id] || [];
+      for (let d = 1; d <= dias; d++) {
+        const texto = String(c[4 + d] || '').trim();
+        const remoto = valorACodigo(texto);
+        if ((actual[emp.id]?.[d] || '') === remoto) continue;
+        // Lo que este dispositivo edito y aun no se confirmo (o se confirmo
+        // despues de iniciar esta lectura) manda sobre la lectura remota.
+        if (colaGuardado.protegida(hoja, emp.fila, d, inicioLectura)) continue;
+        if (!nuevos) { nuevos = { ...actual }; nuevosTexto = {}; }
+        nuevos[emp.id] = { ...nuevos[emp.id], [d]: remoto };
+        nuevosTexto[emp.id] = { ...(nuevosTexto[emp.id] || {}), [d]: texto };
+      }
+    }
+    if (nuevos) {
+      turnosRef.current = nuevos;
+      setTurnos(nuevos);
+      setTurnosBackup(nuevos);
+      setTurnosTexto(prev => {
+        const n = { ...prev };
+        for (const [id, tx] of Object.entries(nuevosTexto)) n[id] = { ...(n[id] || {}), ...tx };
+        return n;
+      });
+    }
+
+    // Marcas de celdas modificadas (punto verde).
+    try {
+      const rowsMod = await readSheet('CELDA_MODIFICADA', 'A:H');
+      if (hoja !== hojaActualRef.current) return;
+      const mapa = new Map();
+      for (let m = 1; m < rowsMod.length; m++) {
+        const row = rowsMod[m];
+        if (String(row[0] || '') !== hoja) continue;
+        const fila = parseInt(row[1]), dia = parseInt(row[2]);
+        if (!fila || !dia) continue;
+        mapa.set(`${fila - 1}-${dia}`, {
+          valorAnterior: String(row[3] || ''), valorNuevo: String(row[4] || ''),
+          responsable: String(row[5] || ''), fecha: row[6] || '', tipo: String(row[7] || 'directo')
+        });
+      }
+      setCeldasModificadas(mapa);
+    } catch { /* marcas opcionales */ }
+  }, []);
+
+  useEffect(() => {
+    if (!hojaSeleccionada) return undefined;
+    return escucharCambios(hojaSeleccionada, aplicarCambiosRemotos);
+  }, [hojaSeleccionada, aplicarCambiosRemotos]);
 
   // ============================================
   // CÁLCULOS
@@ -723,11 +807,17 @@ const MobileRolView = ({
     return Math.ceil((ultimoDia.getDate() + primerDiaSemana) / 7);
   }, [anioSeleccionado, mesSeleccionado]);
   
-  const diasSemana = useMemo(() => getDiasSemana(fechaBase, semanaActual), [fechaBase, semanaActual]);
+  const slotsSemana = useMemo(() => getSlotsSemana(fechaBase, semanaActual), [fechaBase, semanaActual]);
+  const diasSemana = useMemo(() => slotsSemana.filter(Boolean), [slotsSemana]);
   const diasAfectados = useMemo(() => diasSemana.filter(d => diasSeleccionadosSemana.includes(d.diaSemana)).map(d => d.dia), [diasSemana, diasSeleccionadosSemana]);
 
   const personalFiltrado = useMemo(() => {
     let r = personal;
+    // Admin: ve todo el personal; el filtro por area evita una lista enorme.
+    if (esAdmin && filtroArea && filtroArea !== 'TODAS') {
+      const fa = filtroArea.trim().toUpperCase();
+      r = r.filter(p => String(p.area || '').trim().toUpperCase() === fa);
+    }
     if (vistaPropia) {
       r = r.filter(p => esFilaPropia(p, user));
     } else if (esVisualizador || esJefe) {
@@ -744,7 +834,46 @@ const MobileRolView = ({
       r = r.filter(p => (p.nombre || '').toLowerCase().includes(term) || (p.grado || '').toLowerCase().includes(term) || (p.dni || '').includes(term));
     }
     return ordenarPersonalPorGrado(r);
-  }, [personal, busqueda, vistaPropia, esVisualizador, esJefe, user, areaAsignada]);
+  }, [personal, busqueda, vistaPropia, esVisualizador, esJefe, user, areaAsignada, esAdmin, filtroArea]);
+
+  // Lista por tramos: con cientos de personas el primer dibujado es liviano.
+  const [limiteVisible, setLimiteVisible] = useState(40);
+  useEffect(() => { setLimiteVisible(40); }, [filtroArea, busqueda, vistaPropia, hojaSeleccionada]);
+
+  // Areas presentes en la hoja (para el filtro del admin), con su cantidad.
+  const areasConConteo = useMemo(() => {
+    const m = new Map();
+    personal.forEach(p => {
+      const a = String(p.area || '').trim();
+      if (a) m.set(a, (m.get(a) || 0) + 1);
+    });
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [personal]);
+
+  // Si el area filtrada ya no existe en este mes, volver a "todas".
+  useEffect(() => {
+    if (filtroArea !== 'TODAS' && personal.length && !areasConConteo.some(([a]) => a === filtroArea)) {
+      setFiltroArea('TODAS');
+    }
+  }, [areasConConteo, filtroArea, personal.length]);
+
+  // Deslizar el dedo a izquierda/derecha cambia de semana.
+  const toqueRef = useRef(null);
+  const onTouchStartLista = useCallback((e) => {
+    const t = e.touches?.[0];
+    toqueRef.current = t ? { x: t.clientX, y: t.clientY, ts: Date.now() } : null;
+  }, []);
+  const onTouchEndLista = useCallback((e) => {
+    const ini = toqueRef.current; toqueRef.current = null;
+    const t = e.changedTouches?.[0];
+    if (!ini || !t) return;
+    const dx = t.clientX - ini.x, dy = t.clientY - ini.y;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > 45 || Date.now() - ini.ts > 600) return;
+    setSemanaActual(s => {
+      const max = Math.ceil((new Date(anioNavegacion, mesNavegacion, 0).getDate() + new Date(anioNavegacion, mesNavegacion - 1, 1).getDay()) / 7) - 1;
+      return dx < 0 ? Math.min(max, s + 1) : Math.max(0, s - 1);
+    });
+  }, [anioNavegacion, mesNavegacion]);
 
   // Usar hook compartido para francos invalidos
   const francosInvalidos = useFrancosInvalidos(personal, turnos, totalDiasMes, esPersonalCivil);
@@ -757,8 +886,9 @@ const MobileRolView = ({
   const mostrarToast = useCallback((mensaje, tipo = 'info') => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     setToast({ mensaje, tipo });
-    toastTimeoutRef.current = setTimeout(() => setToast(null), 3500);
+    toastTimeoutRef.current = setTimeout(() => setToast(null), tipo === 'error' ? 7000 : 2500);
   }, []);
+  mostrarToastRef.current = mostrarToast;
 
   const descartarFrancos = useCallback(() => {
     setFrancosDescartados(true);
@@ -768,60 +898,57 @@ const MobileRolView = ({
   // ============================================
   // MANEJADORES DE CELDAS
   // ============================================
-  const handleDiaClick = useCallback(async (empId, fechaStr) => {
-    if (!rolHabilitado) { mostrarToast('Rol bloqueado', 'warning'); return; }
-    const dia = parseInt(fechaStr.split('-')[2]);
-    const actual = turnos[empId]?.[dia] || '';
-    const nuevo = actual === turnoActivo ? '' : turnoActivo;
-    if (actual === nuevo) return;
-    
-    // Actualizar estado local inmediatamente
-    setTurnos(prev => ({ ...prev, [empId]: { ...prev[empId], [dia]: nuevo } }));
-    
-    // Guardar en segundo plano
-    const emp = personal.find(p => p.id === empId);
-    if (emp) {
-      const ok = await guardarCeldaInmediato(emp.fila, dia, nuevo);
-      if (ok) {
-        setTurnosBackup(prev => ({ ...prev, [empId]: { ...prev[empId], [dia]: nuevo } }));
-      }
+  /**
+   * Aplica cambios en pantalla (al instante) y los encola para guardar.
+   * Usa turnosRef (no el `turnos` del render) para que toques muy rapidos
+   * sobre la misma celda partan siempre del valor mas reciente.
+   * @param {Array<{empId:number, dia:number, codigo:string}>} cambios
+   */
+  const aplicarCeldas = useCallback((cambios) => {
+    const base = turnosRef.current || {};
+    const n = { ...base };
+    const aGuardar = [];
+    for (const c of cambios) {
+      if ((n[c.empId]?.[c.dia] || '') === (c.codigo || '')) continue;
+      n[c.empId] = { ...(n[c.empId] || {}), [c.dia]: c.codigo || '' };
+      const emp = personalRef.current.find(p => p.id === c.empId);
+      if (emp) aGuardar.push({ fila: emp.fila, dia: c.dia, valor: c.codigo || '' });
     }
-    
-    const t = TURNO_MAP[nuevo];
-    mostrarToast(nuevo ? `${t?.nombre || turnoActivo} aplicado` : 'Turno removido', 'success');
-  }, [rolHabilitado, turnoActivo, turnos, personal, guardarCeldaInmediato, mostrarToast]);
+    if (!aGuardar.length) return 0;
+    turnosRef.current = n;
+    setTurnos(n);
+    guardarCeldasLote(aGuardar);
+    return aGuardar.length;
+  }, [guardarCeldasLote]);
+
+  const handleDiaClick = useCallback((empId, fechaStr) => {
+    if (!rolHabilitado) { mostrarToast('Rol cerrado: solo lectura', 'warning'); return; }
+    const dia = parseInt(fechaStr.split('-')[2]);
+    const actual = turnosRef.current[empId]?.[dia] || '';
+    // Tocar con el mismo turno lo quita; con otro, lo reemplaza.
+    aplicarCeldas([{ empId, dia, codigo: actual === turnoActivo ? '' : turnoActivo }]);
+  }, [rolHabilitado, turnoActivo, aplicarCeldas, mostrarToast]);
 
   const handleKeyDownCelda = useCallback((e, empId, dia) => {
     if (!rolHabilitado) return;
     const letra = e.key.toUpperCase();
-    const teclaTurno = TURNO_MAP[letra];
-    if (teclaTurno) {
+    if (TURNO_MAP[letra]) {
       e.preventDefault(); e.stopPropagation();
-      const actual = turnos[empId]?.[dia] || '';
-      if (actual === letra) return;
-      setTurnos(prev => ({ ...prev, [empId]: { ...prev[empId], [dia]: letra } }));
-      const emp = personal.find(p => p.id === empId);
-      if (emp) guardarCeldaInmediato(emp.fila, dia, letra);
-      mostrarToast(`${TURNO_MAP[letra]?.nombre || letra} aplicado`, 'success');
+      aplicarCeldas([{ empId, dia, codigo: letra }]);
       const idx = diasSemana.findIndex(d => d.dia === dia);
       if (idx >= 0 && idx < diasSemana.length - 1) {
         setTimeout(() => {
           const nc = document.querySelector(`[data-celda="${empId}-${diasSemana[idx + 1].dia}"]`);
           if (nc) nc.focus();
-        }, 50);
+        }, 30);
       }
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault(); e.stopPropagation();
-      const actual = turnos[empId]?.[dia] || '';
-      if (!actual) return;
-      setTurnos(prev => ({ ...prev, [empId]: { ...prev[empId], [dia]: '' } }));
-      const emp = personal.find(p => p.id === empId);
-      if (emp) guardarCeldaInmediato(emp.fila, dia, '');
-      mostrarToast('Turno removido', 'success');
+      aplicarCeldas([{ empId, dia, codigo: '' }]);
     }
-  }, [rolHabilitado, turnos, diasSemana, personal, guardarCeldaInmediato, mostrarToast]);
+  }, [rolHabilitado, diasSemana, aplicarCeldas]);
 
   // ============================================
   // SELECCIÓN MÚLTIPLE
@@ -855,62 +982,52 @@ const MobileRolView = ({
     if (!rolHabilitado) return;
     if (seleccionados.size === 0) { mostrarToast('Seleccione al menos un trabajador', 'warning'); return; }
     if (diasAfectados.length === 0) { mostrarToast('Seleccione al menos un dia', 'warning'); return; }
-    setTurnos(prev => { const n = { ...prev }; seleccionados.forEach(eid => { if (!n[eid]) n[eid] = {}; diasAfectados.forEach(d => { n[eid][d] = turnoActivo; }); }); return n; });
-    seleccionados.forEach(eid => {
-      const emp = personal.find(p => p.id === eid);
-      if (emp) diasAfectados.forEach(d => {
-        guardarCeldaInmediato(emp.fila, d, turnoActivo);
-      });
-    });
+    const cambios = [];
+    seleccionados.forEach(empId => diasAfectados.forEach(dia => cambios.push({ empId, dia, codigo: turnoActivo })));
+    aplicarCeldas(cambios);
     mostrarToast(`${TURNO_MAP[turnoActivo]?.nombre || turnoActivo} aplicado a ${seleccionados.size} personal (${diasAfectados.length} dias)`, 'success');
-  }, [rolHabilitado, seleccionados, diasAfectados, turnoActivo, personal, guardarCeldaInmediato, mostrarToast]);
+  }, [rolHabilitado, seleccionados, diasAfectados, turnoActivo, aplicarCeldas, mostrarToast]);
 
   const aplicarPatronRotativo = useCallback(() => {
     if (!rolHabilitado) return;
     if (seleccionados.size === 0) { mostrarToast('Seleccione al menos un trabajador', 'warning'); return; }
     if (diasAfectados.length === 0) { mostrarToast('Seleccione al menos un dia', 'warning'); return; }
     const patron = patronRotativo.length ? patronRotativo : ['M'];
-    setTurnos(prev => { const n = { ...prev }; seleccionados.forEach(eid => { if (!n[eid]) n[eid] = {}; diasAfectados.forEach((d, idx) => { n[eid][d] = patron[idx % patron.length]; }); }); return n; });
-    seleccionados.forEach(eid => {
-      const emp = personal.find(p => p.id === eid);
-      if (emp) diasAfectados.forEach((d, idx) => {
-        guardarCeldaInmediato(emp.fila, d, patron[idx % patron.length]);
-      });
-    });
+    const cambios = [];
+    seleccionados.forEach(empId => diasAfectados.forEach((dia, idx) => cambios.push({ empId, dia, codigo: patron[idx % patron.length] })));
+    aplicarCeldas(cambios);
     mostrarToast(`Patron rotativo aplicado a ${seleccionados.size} personal`, 'success');
     setModoPatron(false);
-  }, [rolHabilitado, seleccionados, diasAfectados, patronRotativo, personal, guardarCeldaInmediato, mostrarToast]);
+  }, [rolHabilitado, seleccionados, diasAfectados, patronRotativo, aplicarCeldas, mostrarToast]);
 
   const limpiarTurnosSeleccionados = useCallback(() => {
     if (!rolHabilitado || seleccionados.size === 0) return;
-    if (!window.confirm(`Borrar TODOS los turnos de ${seleccionados.size} personal?`)) return;
-    const todosDias = Array.from({ length: totalDiasMes }, (_, i) => i + 1);
-    setTurnos(prev => { const n = { ...prev }; seleccionados.forEach(eid => { n[eid] = {}; }); return n; });
-    seleccionados.forEach(eid => { const emp = personal.find(p => p.id === eid); if (emp) todosDias.forEach(d => { if (turnos[eid]?.[d]) guardarCeldaInmediato(emp.fila, d, ''); }); });
+    if (!window.confirm(`Borrar TODOS los turnos de ${seleccionados.size} personal en el mes?`)) return;
+    const cambios = [];
+    seleccionados.forEach(empId => {
+      for (let dia = 1; dia <= totalDiasMes; dia++) cambios.push({ empId, dia, codigo: '' });
+    });
+    aplicarCeldas(cambios);
     mostrarToast(`Turnos borrados de ${seleccionados.size} personal`, 'success');
     limpiarSeleccion();
-  }, [rolHabilitado, seleccionados, personal, turnos, totalDiasMes, guardarCeldaInmediato, mostrarToast, limpiarSeleccion]);
+  }, [rolHabilitado, seleccionados, totalDiasMes, aplicarCeldas, mostrarToast, limpiarSeleccion]);
 
   const handleAbrirModalCambio = useCallback((emp) => { setTrabajadorSeleccionado(emp); setModalCambioAbierto(true); }, []);
-
-  const getTurnoDisplay = useCallback((empId, fechaStr) => {
-    const dia = parseInt(fechaStr.split('-')[2]);
-    return turnos[empId]?.[dia] || '';
-  }, [turnos]);
-
-  const getHorasSemana = useCallback((empId) => {
-    let h = 0;
-    diasSemana.forEach(d => { const t = TURNO_MAP[getTurnoDisplay(empId, d.fecha)]; if (t?.horas) h += t.horas; });
-    return h;
-  }, [diasSemana, getTurnoDisplay]);
 
   // ============================================
   // REGISTRAR CAMBIO DE TURNO (async para evitar lock contention con guardarCelda)
   // ============================================
   const registrarCambioTurno = useCallback(async (empId, cambios) => {
     // 1. Actualizar estado local inmediatamente
-    setTurnos(prev => { const n = { ...prev }; if (!n[empId]) n[empId] = {}; cambios.forEach(c => { n[empId][c.dia] = c.turnoNuevoCodigo; }); return n; });
-    setTurnosBackup(prev => { const n = { ...prev }; if (!n[empId]) n[empId] = {}; cambios.forEach(c => { n[empId][c.dia] = c.turnoNuevoCodigo; }); return n; });
+    // (copias nuevas: antes se mutaba el objeto previo del estado)
+    const conCambios = (prev) => {
+      const fila = { ...(prev[empId] || {}) };
+      cambios.forEach(c => { fila[c.dia] = c.turnoNuevoCodigo || ''; });
+      return { ...prev, [empId]: fila };
+    };
+    turnosRef.current = conCambios(turnosRef.current || {});
+    setTurnos(turnosRef.current);
+    setTurnosBackup(conCambios);
     setCeldasModificadas(prev => {
       const next = new Map(prev);
       cambios.forEach(c => next.set(`${empId}-${c.dia}`, { turnoAnterior: c.turnoAnterior || '', turnoNuevo: c.turnoNuevoCodigo || '', tipo: 'solicitud' }));
@@ -954,7 +1071,10 @@ const MobileRolView = ({
         visible.dias.forEach(dia => { fila[dia] = 'DM'; });
         return { ...prev, [emp.id]: fila };
       };
-      setTurnos(marcar);
+      // Un toque pendiente en esos dias no debe pisar el descanso ya guardado.
+      visible.dias.forEach(dia => colaGuardado.descartar(hojaSeleccionada, emp.fila, dia));
+      turnosRef.current = marcar(turnosRef.current || {});
+      setTurnos(turnosRef.current);
       setTurnosBackup(marcar); // ya esta guardado en la hoja
     }
     return r;
@@ -975,27 +1095,22 @@ const MobileRolView = ({
   // ============================================
   const guardarCeldaConRegistro = useCallback(async (fila, dia, valor) => {
     if (!config.appsScriptUrl || !hojaSeleccionada) throw new Error('Configuracion incompleta');
-    const key = `${fila}-${dia}-modal`;
-    if (guardadosPendientesRef.current.has(key)) return false;
-    guardadosPendientesRef.current.add(key);
-    try {
-      const columna = columnaLetra(4 + dia);
-      const valorTexto = valor ? (TURNO_MAP[valor]?.nombre || valor) : '';
-      await postToAppsScript(config.appsScriptUrl, { 
-        accion: 'guardarCelda', 
-        hoja: hojaSeleccionada, 
-        fila, 
-        columna, 
-        valor: valorTexto, 
-        responsable: responsable || 'ADMIN', 
-        area: areaAsignada, 
-        origen: 'modalCambioTurno', 
-        registrarHistorial: true 
+    // Este guardado (con historial) manda: un toque pendiente de la misma
+    // celda no debe llegar despues y pisarlo.
+    colaGuardado.descartar(hojaSeleccionada, fila, dia);
+    // Los errores se propagan al modal (antes se ocultaban).
+      await postToAppsScript(config.appsScriptUrl, {
+        accion: 'guardarCelda',
+        hoja: hojaSeleccionada,
+        fila,
+        columna: columnaLetra(4 + dia),
+        valor: codigoATexto(valor),
+        responsable: responsable || 'ADMIN',
+        area: areaAsignada,
+        origen: 'modalCambioTurno',
+        registrarHistorial: true
       });
       return true;
-    } finally { 
-      setTimeout(() => { guardadosPendientesRef.current.delete(key); }, 1000); 
-    }
   }, [config.appsScriptUrl, hojaSeleccionada, areaAsignada, responsable]);
 
   // ============================================
@@ -1073,41 +1188,33 @@ const MobileRolView = ({
   // ============================================
   const handleGuardar = async () => {
     if (!config.appsScriptUrl) return;
+    // Jefe: "Finalizar" cierra el rol del area. Admin: confirma que todo
+    // quedo guardado (el cierre de areas se hace desde Control de areas).
+    if (!esAdmin && !window.confirm('Finalizar el rol del area? Luego no podra editarlo.')) return;
     setGuardando(true);
     try {
-      // Solo las celdas que cambiaron (no se pisan cambios de otros usuarios
-      // ni solicitudes aprobadas despues de abrir el rol).
-      const celdas = [];
-      personal.forEach(emp => {
-        for (let d = 1; d <= totalDiasMes; d++) {
-          const actual = turnos[emp.id]?.[d] || '';
-          const original = turnosBackup[emp.id]?.[d] || '';
-          if (actual !== original) {
-            celdas.push({ fila: emp.fila, columna: columnaLetra(4 + d), valor: actual ? (TURNO_MAP[actual]?.nombre || actual) : '' });
-          }
-        }
-      });
-      if (celdas.length) {
-        await postToAppsScript(config.appsScriptUrl, {
-          accion: 'guardarLoteCeldas',
-          hoja: hojaSeleccionada,
-          celdas
-        });
+      // Cada toque ya se envio por la cola; aqui se espera su confirmacion.
+      const ok = await colaGuardado.vaciar();
+      if (!ok) {
+        mostrarToast('Aun hay cambios sin confirmar por el servidor. Revise la conexion; se seguiran reintentando.', 'error');
+        return;
       }
-      setTurnosBackup(JSON.parse(JSON.stringify(turnos)));
-      guardarRespaldoLocal();
-      setCeldasModificadas(new Map());
-      limpiarCeldasModificadasPersistidas();
+      if (esAdmin) {
+        mostrarToast('Todo guardado en el servidor', 'success');
+        return;
+      }
       await postToAppsScript(config.appsScriptUrl, {
         accion: 'marcarFinalizado', mes: hojaSeleccionada, area: areaAsignada
       });
-      if (!esAdmin) { setRolHabilitado(false); actualizarEstadoArea(areaAsignada, true); }
-      mostrarToast('Guardado exitosamente', 'success');
-    } catch { 
-      guardarRespaldoLocal(); 
-      mostrarToast('Error al guardar', 'error'); 
-    } finally { 
-      setGuardando(false); 
+      setCeldasModificadas(new Map());
+      limpiarCeldasModificadasPersistidas();
+      setRolHabilitado(false);
+      actualizarEstadoArea(areaAsignada, true);
+      mostrarToast('Rol finalizado y guardado', 'success');
+    } catch (e) {
+      mostrarToast(`No se pudo finalizar: ${e?.message || 'error de conexion'}`, 'error');
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -1367,94 +1474,120 @@ const MobileRolView = ({
   // ============================================
   // RENDER NORMAL
   // ============================================
+  // Indicador de guardado (siempre visible para quien edita).
+  const indicadorGuardado = (() => {
+    const { pendientes, enviando, error } = estadoGuardado;
+    if (error && pendientes > 0) {
+      return { icono: CloudOff, texto: `${pendientes} sin guardar`, clase: 'bg-red-500 text-white', titulo: error };
+    }
+    if (pendientes > 0 || enviando) {
+      return { icono: Loader2, texto: pendientes > 1 ? `Guardando ${pendientes}` : 'Guardando', clase: 'bg-white/20 text-white', girar: true, titulo: 'Enviando cambios al servidor' };
+    }
+    return { icono: Cloud, texto: 'Guardado', clase: 'bg-white/15 text-white/90', titulo: 'Todos los cambios estan guardados' };
+  })();
+  const IconoGuardado = indicadorGuardado.icono;
+  const tituloArea = esAdmin
+    ? (filtroArea === 'TODAS' ? 'Todas las areas' : filtroArea)
+    : (esVisualizador && !(user?.areas || []).filter(Boolean).length ? 'Todas las areas' : areaAsignada);
+
+  const accionesMenu = [
+    esAdmin && { icono: Shield, texto: 'Control de areas (abrir / cerrar rol)', onClick: () => setMostrarPanelAdmin(true) },
+    esAdmin && { icono: History, texto: 'Historial de cambios', onClick: handleAbrirHistorial },
+    esAdmin && { icono: UserCog, texto: 'Administrar usuarios', onClick: () => setMostrarAdminUsuarios(true) },
+    (esAdmin || esTramite) && onAbrirMesaPartes && { icono: FileText, texto: 'Mesa de Partes', badge: pendingMesaPartesCount, onClick: onAbrirMesaPartes },
+    { icono: Printer, texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
+    { icono: RefreshCw, texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
+    { icono: Key, texto: 'Cambiar contrasena', onClick: () => setMostrarCambiarPassword(true) },
+    { icono: LogOut, texto: 'Cerrar sesion', peligro: true, onClick: async () => {
+      if (colaGuardado.estado.pendientes > 0) {
+        mostrarToast('Guardando cambios antes de salir...', 'info');
+        const ok = await colaGuardado.vaciar(20000);
+        if (!ok && !window.confirm('Hay cambios que aun no se confirmaron. Quedaran guardados en este equipo y se enviaran al volver a ingresar. Salir igual?')) return;
+      }
+      onSalir();
+    } },
+  ].filter(Boolean);
+
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
-      
+
       {toast && (
-        <div className="fixed top-4 left-4 right-4 z-50 animate-slide-down">
+        <div className="fixed top-3 left-3 right-3 z-[300] animate-slide-down pointer-events-none">
           <div className={`px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 ${
-            toast.tipo === 'success' ? 'bg-emerald-500 text-white' : toast.tipo === 'warning' ? 'bg-amber-500 text-white' : 'bg-red-500 text-white'
+            toast.tipo === 'success' ? 'bg-emerald-500 text-white' : toast.tipo === 'warning' ? 'bg-amber-500 text-white' : toast.tipo === 'info' ? 'bg-gray-800 text-white' : 'bg-red-500 text-white'
           }`}>
-            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+            {toast.tipo === 'error' ? <AlertTriangle className="w-4 h-4 flex-shrink-0" /> : <CheckCircle2 className="w-4 h-4 flex-shrink-0" />}
             <span className="text-sm font-medium">{toast.mensaje}</span>
           </div>
         </div>
       )}
 
-      <div className="text-white px-4 pt-4 pb-3 shadow-lg" style={{ backgroundColor: COLOR_PRIMARIO }}>
-        <div className="flex items-center justify-between">
-          <div className="min-w-0 flex-1 mr-3">
-            <h1 className="text-lg font-bold truncate">
-              {esVisualizador && !(user?.areas || []).filter(Boolean).length ? 'Todas las areas' : areaAsignada}
+      <div className="text-white px-4 pt-3 pb-3 shadow-lg" style={{ backgroundColor: COLOR_PRIMARIO }}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-base font-bold truncate flex items-center gap-1.5">
+              {esAdmin && <Shield className="w-4 h-4 text-yellow-200 flex-shrink-0" />}
+              <span className="truncate">{tituloArea}</span>
             </h1>
-            <p className="text-xs text-white/70 truncate">{responsable}</p>
+            <p className="text-[11px] text-white/70 truncate">{responsable}</p>
           </div>
-          <div className="flex items-center gap-1.5 flex-shrink-0">
-            {esAdmin && <span className="text-[9px] bg-yellow-400/30 text-yellow-100 px-2 py-0.5 rounded-full flex items-center gap-1"><Shield className="w-3 h-3" />A</span>}
-            <span className={`text-[10px] font-medium px-2 py-1 rounded-full ${esVisualizador ? 'bg-sky-400/30 text-white' : rolHabilitado ? 'bg-white/20 text-white' : 'bg-red-400/30 text-white'}`}>{esVisualizador ? 'Solo lectura' : (rolHabilitado ? 'Abierto' : 'Cerrado')}</span>
-            {esAdmin && <button onClick={handleAbrirHistorial} className="p-1.5 hover:bg-white/20 rounded-lg"><History className="w-4 h-4" /></button>}
-            {esAdmin && <button onClick={() => setMostrarPanelAdmin(true)} className="p-1.5 hover:bg-white/20 rounded-lg"><Shield className="w-4 h-4" /></button>}
-            <button onClick={() => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); }} className="relative p-1.5 hover:bg-white/20 rounded-lg" title={esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes'}><Inbox className="w-4 h-4" />{pendingSolicitudesCount > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[8px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1">{pendingSolicitudesCount > 99 ? '99+' : pendingSolicitudesCount}</span>}</button>
-            {(esAdmin || esTramite) && onAbrirMesaPartes && <button onClick={onAbrirMesaPartes} className="relative p-1.5 hover:bg-white/20 rounded-lg" title="Mesa de Partes"><FileText className="w-4 h-4" />{pendingMesaPartesCount > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[8px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1">{pendingMesaPartesCount > 99 ? '99+' : pendingMesaPartesCount}</span>}</button>}
-            {esAdmin && <button onClick={() => setMostrarAdminUsuarios(true)} className="p-1.5 hover:bg-white/20 rounded-lg" title="Administrar Usuarios"><UserCog className="w-4 h-4" /></button>}
-            <button onClick={() => setMostrarCambiarPassword(true)} className="p-1.5 hover:bg-white/20 rounded-lg" title="Cambiar Contraseña"><Key className="w-4 h-4" /></button>
-            <button onClick={onSalir} className="p-1.5 hover:bg-white/20 rounded-lg"><X className="w-4 h-4" /></button>
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {!esVisualizador && (
+              <span title={indicadorGuardado.titulo} className={`text-[10px] font-semibold px-2 py-1 rounded-full flex items-center gap-1 ${indicadorGuardado.clase}`}>
+                <IconoGuardado className={`w-3 h-3 ${indicadorGuardado.girar ? 'animate-spin' : ''}`} />
+                {indicadorGuardado.texto}
+              </span>
+            )}
+            <button onClick={() => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); }} className="relative p-2 hover:bg-white/20 rounded-lg" title={esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes'} aria-label="Solicitudes">
+              <Inbox className="w-5 h-5" />
+              {pendingSolicitudesCount > 0 && <span className="absolute top-0 right-0 bg-red-500 text-white text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1">{pendingSolicitudesCount > 99 ? '99+' : pendingSolicitudesCount}</span>}
+            </button>
+            <button onClick={() => setMenuAbierto(true)} className="relative p-2 hover:bg-white/20 rounded-lg" title="Mas opciones" aria-label="Mas opciones">
+              <MoreVertical className="w-5 h-5" />
+              {(esAdmin || esTramite) && pendingMesaPartesCount > 0 && <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-500 rounded-full" />}
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center justify-center gap-3 mt-3">
-          <button onClick={() => navigateMonth(-1)} className="p-1.5 hover:bg-white/20 rounded-lg active:scale-90 transition-all">
+        <div className="flex items-center justify-center gap-2 mt-2.5">
+          <button onClick={() => navigateMonth(-1)} className="p-2 hover:bg-white/20 rounded-lg active:scale-90 transition-all" aria-label="Mes anterior">
             <ChevronLeft className="w-5 h-5" />
           </button>
           <select
-            value={anioNavegacion}
-            onChange={(e) => handleAnioChangeUsuario(parseInt(e.target.value))}
-            className="bg-white/15 text-white text-xs font-bold px-2 py-1 rounded-lg border border-white/20 focus:outline-none"
-          >
-            {aniosNavMovil.map(a => <option key={a} value={a} className="text-gray-800">{a}</option>)}
-          </select>
-          {(esVisualizador || esJefe) && (
-            <select
-              value={vistaPropia ? 'propia' : 'area'}
-              onChange={(e) => setVistaPropia(e.target.value === 'propia')}
-              className="bg-white/15 text-white text-xs font-bold px-2 py-1 rounded-lg border border-white/20 focus:outline-none max-w-[130px]"
-              title="Vista"
-            >
-              <option value="area" className="text-gray-800">{areaAsignada && areaAsignada !== 'TODAS' ? areaAsignada : 'Todas'}</option>
-              <option value="propia" className="text-gray-800">Mi rol</option>
-            </select>
-          )}
-          <select
             value={mesNavegacion}
             onChange={(e) => handleMesChangeUsuario(parseInt(e.target.value))}
-            className="bg-white/15 text-white text-xs font-bold px-3 py-1 rounded-lg border border-white/20 focus:outline-none"
+            className="bg-white/15 text-white text-sm font-bold px-2 py-1.5 rounded-lg border border-white/20 focus:outline-none"
           >
             {mesesNavMovil.map(m => <option key={m} value={m} className="text-gray-800">{MESES[m - 1]}</option>)}
           </select>
-          <button onClick={() => navigateMonth(1)} className="p-1.5 hover:bg-white/20 rounded-lg active:scale-90 transition-all">
+          <select
+            value={anioNavegacion}
+            onChange={(e) => handleAnioChangeUsuario(parseInt(e.target.value))}
+            className="bg-white/15 text-white text-sm font-bold px-2 py-1.5 rounded-lg border border-white/20 focus:outline-none"
+          >
+            {aniosNavMovil.map(a => <option key={a} value={a} className="text-gray-800">{a}</option>)}
+          </select>
+          <button onClick={() => navigateMonth(1)} className="p-2 hover:bg-white/20 rounded-lg active:scale-90 transition-all" aria-label="Mes siguiente">
             <ChevronRight className="w-5 h-5" />
           </button>
           {(mesNavegacion !== mesActualNum || anioNavegacion !== anioActualNum) && (
-            <button 
-              onClick={() => resetNavegacion(mesActualNum, anioActualNum)} 
-              className="text-[10px] text-white/60 hover:text-white underline ml-1 whitespace-nowrap"
+            <button
+              onClick={() => resetNavegacion(mesActualNum, anioActualNum)}
+              className="text-[11px] font-semibold bg-white/20 px-2 py-1 rounded-lg whitespace-nowrap"
             >
               Hoy
             </button>
           )}
         </div>
 
-        <div className="flex items-center justify-between mt-2">
-          <p className="text-xs text-white/50">
-            {MESES[mesSeleccionado - 1]} {anioSeleccionado} · {personal.length} personal · {totalDiasMes} días
+        <div className="flex items-center justify-between mt-2 gap-2">
+          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${esVisualizador ? 'bg-sky-400/30' : rolHabilitado ? 'bg-white/20' : 'bg-red-400/40'}`}>
+            {esVisualizador ? 'Solo lectura' : (rolHabilitado ? 'Rol abierto' : 'Rol cerrado')}
+          </span>
+          <p className="text-[10px] text-white/60 truncate">
+            {personalFiltrado.length}{personalFiltrado.length !== personal.length ? ` de ${personal.length}` : ''} personal · {totalDiasMes} dias
           </p>
-          {hojasDisponibles.length > 0 && (
-            <span className="text-[10px] text-white/40">
-              Hoja: {hojaSeleccionada}
-            </span>
-          )}
         </div>
-
       </div>
 
       {appsScriptError && (
@@ -1464,42 +1597,95 @@ const MobileRolView = ({
         </div>
       )}
 
-      <div className="bg-white border-b border-gray-200 px-4 py-3">
+      {!esVisualizador && estadoGuardado.error && estadoGuardado.pendientes > 0 && (
+        <div className="px-4 py-2 bg-red-50 border-b border-red-200 flex items-center gap-2">
+          <CloudOff className="w-4 h-4 text-red-500 flex-shrink-0" />
+          <p className="text-[11px] text-red-700 flex-1">
+            <strong>{estadoGuardado.pendientes} cambio(s) pendientes.</strong> {estadoGuardado.error} No se pierden: quedan en este equipo.
+          </p>
+          <button onClick={() => colaGuardado.vaciar()} className="text-[11px] font-bold text-red-700 underline flex-shrink-0">Reintentar</button>
+        </div>
+      )}
+
+      {(esVisualizador || esJefe) && (
+        <div className="bg-white border-b border-gray-200 px-4 pt-2">
+          <div className="flex rounded-xl bg-gray-100 p-1 text-xs font-bold">
+            <button onClick={() => setVistaPropia(false)} className={`flex-1 py-1.5 rounded-lg truncate ${!vistaPropia ? 'bg-white shadow text-gray-800' : 'text-gray-500'}`}>
+              {areaAsignada && areaAsignada !== 'TODAS' ? areaAsignada : 'Todas'}
+            </button>
+            <button onClick={() => setVistaPropia(true)} className={`flex-1 py-1.5 rounded-lg ${vistaPropia ? 'bg-white shadow text-gray-800' : 'text-gray-500'}`}>
+              Mi rol
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white border-b border-gray-200 px-4 py-2.5 space-y-2">
+        {esAdmin && areasConConteo.length > 0 && (
+          <select
+            value={filtroArea}
+            onChange={(e) => { setFiltroArea(e.target.value); setSeleccionados(new Set()); }}
+            className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            aria-label="Filtrar por area"
+          >
+            <option value="TODAS">Todas las areas ({personal.length})</option>
+            {areasConConteo.map(([a, n]) => <option key={a} value={a}>{a} ({n})</option>)}
+          </select>
+        )}
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input 
-            type="text" 
-            value={busqueda} 
-            onChange={(e) => setBusqueda(e.target.value)} 
-            placeholder="Buscar por nombre, grado o DNI..." 
-            className="w-full pl-9 pr-10 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 bg-white" 
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar por nombre, grado o DNI..."
+            className="w-full pl-9 pr-10 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 bg-white"
           />
-          {busqueda && <button onClick={() => setBusqueda('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"><X className="w-4 h-4" /></button>}
+          {busqueda && <button onClick={() => setBusqueda('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 p-1" aria-label="Limpiar busqueda"><X className="w-4 h-4" /></button>}
         </div>
-        <div className="flex items-center justify-between mt-2">
-          <p className="text-[10px] text-gray-400">{personalFiltrado.length} de {personal.length} · S{semanaActual + 1}/{totalSemanas}</p>
-          <button onClick={() => setMostrarImpresion(true)} className="flex items-center gap-1 text-[10px] font-medium text-gray-400 hover:text-gray-600">
-            <FileText className="w-3 h-3" /> Imprimir
+      </div>
+
+      <div className="sticky top-0 z-20 bg-white border-b border-gray-100 shadow-sm">
+        <div className="px-3 py-1.5 flex items-center justify-between">
+          <button onClick={() => setSemanaActual(s => Math.max(0, s - 1))} disabled={semanaActual === 0} className="p-2 hover:bg-gray-100 rounded-lg disabled:opacity-30 active:scale-90 transition-all" aria-label="Semana anterior">
+            <ChevronLeft className="w-5 h-5 text-gray-500" />
+          </button>
+          <div className="flex flex-col items-center">
+            <span className="text-sm font-semibold text-gray-700 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-gray-400" />
+              {diasSemana[0]?.dia} - {diasSemana[diasSemana.length - 1]?.dia} {MESES[mesSeleccionado - 1]}
+            </span>
+            <div className="flex gap-1 mt-1">
+              {Array.from({ length: totalSemanas }).map((_, i) => (
+                <button key={i} onClick={() => setSemanaActual(i)} aria-label={`Semana ${i + 1}`} className={`h-1.5 rounded-full transition-all ${i === semanaActual ? 'w-6 bg-emerald-500' : 'w-2.5 bg-gray-200'}`} />
+              ))}
+            </div>
+          </div>
+          <button onClick={() => setSemanaActual(s => Math.min(totalSemanas - 1, s + 1))} disabled={semanaActual >= totalSemanas - 1} className="p-2 hover:bg-gray-100 rounded-lg disabled:opacity-30 active:scale-90 transition-all" aria-label="Semana siguiente">
+            <ChevronRight className="w-5 h-5 text-gray-500" />
           </button>
         </div>
       </div>
 
-      <div className="bg-white border-b border-gray-100 px-4 py-2 flex items-center justify-between">
-        <button onClick={() => setSemanaActual(s => Math.max(0, s - 1))} disabled={semanaActual === 0} className="p-2 hover:bg-gray-100 rounded-lg disabled:opacity-30 active:scale-90 transition-all">
-          <ChevronLeft className="w-5 h-5 text-gray-500" />
-        </button>
-        <div className="flex items-center gap-2">
-          <Clock className="w-4 h-4 text-gray-400" />
-          <span className="text-sm font-semibold text-gray-700">{diasSemana[0]?.dia} - {diasSemana[diasSemana.length - 1]?.dia} {MESES[mesSeleccionado - 1]}</span>
+      {menuAbierto && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-end justify-center z-[260]" onClick={() => setMenuAbierto(false)}>
+          <div className="bg-white rounded-t-2xl w-full max-w-md pb-4 shadow-2xl safe-area-bottom" onClick={e => e.stopPropagation()}>
+            <div className="w-10 h-1 bg-gray-300 rounded-full mx-auto mt-2 mb-1" />
+            <p className="px-5 pt-2 pb-1 text-[11px] font-semibold text-gray-400 uppercase">{responsable}</p>
+            {accionesMenu.map((a, i) => {
+              const Icono = a.icono;
+              return (
+                <button key={i} onClick={() => { setMenuAbierto(false); a.onClick(); }}
+                  className={`w-full px-5 py-3.5 flex items-center gap-3 text-left text-sm font-medium active:bg-gray-100 ${a.peligro ? 'text-red-600' : 'text-gray-700'}`}>
+                  <Icono className={`w-5 h-5 ${a.peligro ? 'text-red-500' : 'text-gray-400'}`} />
+                  <span className="flex-1">{a.texto}</span>
+                  {a.badge > 0 && <span className="bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[20px] h-5 flex items-center justify-center px-1.5">{a.badge > 99 ? '99+' : a.badge}</span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <button onClick={() => setSemanaActual(s => Math.min(totalSemanas - 1, s + 1))} disabled={semanaActual >= totalSemanas - 1} className="p-2 hover:bg-gray-100 rounded-lg disabled:opacity-30 active:scale-90 transition-all">
-          <ChevronRight className="w-5 h-5 text-gray-500" />
-        </button>
-      </div>
-
-      <div className="bg-white px-4 pb-2 flex gap-1 justify-center">
-        {Array.from({ length: totalSemanas }).map((_, i) => (<div key={i} className={`h-1 rounded-full transition-all ${i === semanaActual ? 'w-6 bg-emerald-500' : 'w-2 bg-gray-200'}`} />))}
-      </div>
+      )}
 
       {rolHabilitado && seleccionados.size > 0 && (
         <div className="bg-emerald-50/70 border-b border-emerald-100 px-4 py-2.5">
@@ -1529,7 +1715,7 @@ const MobileRolView = ({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+      <div className="flex-1 px-3 py-3 space-y-3" onTouchStart={onTouchStartLista} onTouchEnd={onTouchEndLista}>
         {totalFrancosInvalidos > 0 && rolHabilitado && !francosDescartados && (
           <div className="px-4 py-3 rounded-xl text-sm font-medium bg-red-50 border-2 border-red-200 flex items-center gap-2 cursor-pointer hover:bg-red-100 transition-colors" onClick={() => setMostrarModalFrancos(true)}>
             <AlertTriangle className="w-4 h-4 text-red-500 flex-shrink-0" />
@@ -1542,76 +1728,42 @@ const MobileRolView = ({
         {personalFiltrado.length === 0 ? (
           <div className="text-center py-16"><User className="w-16 h-16 text-gray-200 mx-auto mb-4" /><p className="text-gray-400 font-medium">Sin resultados</p></div>
         ) : (
-          personalFiltrado.map(emp => {
-            const horasSemana = getHorasSemana(emp.id);
-            const tieneFrancosInvalidos = idsConFrancosInvalidos.has(emp.id);
-            return (
-              <div key={emp.id} data-empleado-id={emp.id} className={`bg-white rounded-2xl border shadow-sm overflow-hidden transition-all ${tieneFrancosInvalidos ? 'border-red-300 ring-1 ring-red-200' : ''} ${seleccionados.has(emp.id) ? 'border-emerald-400 ring-2 ring-emerald-200' : ''}`}>
-                <div className="px-4 py-3 flex items-center justify-between border-b border-gray-50">
-                  {rolHabilitado && (
-                    <button onClick={() => toggleSeleccion(emp.id)} className={`p-2 rounded-lg flex-shrink-0 transition-colors mr-1 ${seleccionados.has(emp.id) ? 'bg-emerald-100 text-emerald-600' : 'text-gray-300 hover:text-gray-500'}`}>
-                      {seleccionados.has(emp.id) ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5" />}
-                    </button>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-semibold text-gray-500 uppercase">{emp.grado}</p>
-                    <p className="text-sm font-bold text-gray-800 truncate">{emp.nombre}</p>
-                    {emp.dni && <p className="text-[10px] text-gray-400">DNI: {emp.dni}</p>}
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-                    <div className="text-right"><p className="text-lg font-bold" style={{ color: COLOR_PRIMARIO }}>{horasSemana}h</p><p className="text-[10px] text-gray-400">sem</p></div>
-                    {esAdmin && <button onClick={(e) => { e.stopPropagation(); handleAbrirModalCambio(emp); }} className="p-2 hover:bg-amber-50 rounded-lg transition-colors active:scale-90" title="Registrar cambio"><FileText className="w-4 h-4 text-amber-500" /></button>}
-                  </div>
-                </div>
-                <div className="px-4 py-3">
-                  <div className="grid grid-cols-7 gap-1 mb-1.5">
-                    {DIAS_SEMANA_NOMBRES.map((d, i) => (<div key={i} className={`text-center text-[10px] font-semibold ${i === 0 || i === 6 ? 'text-gray-300' : 'text-gray-400'}`}>{d}</div>))}
-                  </div>
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {diasSemana.map(d => {
-                      const codigo = getTurnoDisplay(emp.id, d.fecha);
-                      const turno = TURNO_MAP[codigo];
-                      const dia = parseInt(d.fecha.split('-')[2]);
-                      const infoMod = celdasModificadas.get(`${emp.id}-${dia}`);
-                      return (
-                        <button 
-                          key={d.fecha} 
-                          data-celda={`${emp.id}-${dia}`}
-                          onClick={() => handleDiaClick(emp.id, d.fecha)} 
-                          onKeyDown={(e) => handleKeyDownCelda(e, emp.id, dia)}
-                          disabled={!rolHabilitado}
-                          className={`group/celda relative aspect-square rounded-xl flex flex-col items-center justify-center text-[11px] font-bold transition-all ${d.esHoy ? 'ring-2 ring-emerald-500 ring-offset-1' : ''} ${d.esFinDeSemana && !codigo ? 'opacity-50' : ''} ${!rolHabilitado ? 'opacity-60' : 'active:scale-90'}`}
-                          style={{ backgroundColor: turno?.color || '#f9fafb', color: turno?.texto || '#94a3b8' }}>
-                          {infoMod && (
-                            <>
-                              <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-emerald-500 rounded-full shadow-[0_0_3px_rgba(16,185,129,0.6)]" />
-                              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1.5 bg-gray-900 text-white text-[9px] rounded-lg shadow-xl opacity-0 invisible group-hover/celda:opacity-100 group-hover/celda:visible transition-all duration-200 pointer-events-none z-[9999] whitespace-nowrap border border-gray-700">
-                                <div className="flex items-center gap-1.5">
-                                  <span className={`w-1.5 h-1.5 rounded-full ${infoMod.tipo === 'solicitud' ? 'bg-blue-400' : 'bg-emerald-400'}`} />
-                                  <span className="text-gray-400 line-through">{infoMod.turnoAnterior || infoMod.valorAnterior || '·'}</span>
-                                  <span className="text-gray-500">→</span>
-                                  <span className="font-semibold text-white">{infoMod.turnoNuevo || infoMod.valorNuevo || '·'}</span>
-                                </div>
-                              </div>
-                            </>
-                          )}
-                          <span className="text-[10px] leading-none">{d.dia}</span>
-                          <span className="text-[9px] font-bold leading-none mt-0.5">{codigo || '·'}</span>
-                        </button>
-                      );
-                    })}
-                    {Array.from({ length: 7 - diasSemana.length }).map((_, i) => (<div key={`empty-${i}`} className="aspect-square" />))}
-                  </div>
-                </div>
-              </div>
-            );
-          })
+          <>
+            {personalFiltrado.slice(0, limiteVisible).map(emp => (
+              <FilaEmpleado
+                key={emp.id}
+                emp={emp}
+                turnosEmp={turnos[emp.id]}
+                slots={slotsSemana}
+                celdasModificadas={celdasModificadas}
+                seleccionado={seleccionados.has(emp.id)}
+                francosInvalidos={idsConFrancosInvalidos.has(emp.id)}
+                rolHabilitado={rolHabilitado}
+                esAdmin={esAdmin}
+                onToggle={toggleSeleccion}
+                onDia={handleDiaClick}
+                onKey={handleKeyDownCelda}
+                onCambio={handleAbrirModalCambio}
+              />
+            ))}
+            {personalFiltrado.length > limiteVisible && (
+              <button
+                onClick={() => setLimiteVisible(l => l + 40)}
+                className="w-full py-3 text-sm font-semibold text-emerald-700 bg-white border border-emerald-200 rounded-2xl active:scale-95 transition-all"
+              >
+                Mostrar mas ({personalFiltrado.length - limiteVisible} restantes)
+              </button>
+            )}
+          </>
         )}
       </div>
 
       {rolHabilitado && (
-        <div className="sticky bottom-0 bg-white border-t shadow-lg safe-area-bottom">
-          <div className="px-3 py-2 flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
+        <div className="sticky bottom-0 z-30 bg-white border-t shadow-lg safe-area-bottom">
+          <p className="px-4 pt-1.5 text-[10px] text-gray-500 truncate">
+            Toca un dia para poner <strong className="text-gray-700">{TURNO_MAP[turnoActivo]?.nombre || turnoActivo}</strong> · tocalo otra vez para quitarlo
+          </p>
+          <div className="px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
             <span className="text-[10px] text-gray-400 mr-1 flex-shrink-0 font-medium">Turno:</span>
             {todosLosTurnos.map(codigo => {
               const t = TURNO_MAP[codigo];
@@ -1636,7 +1788,9 @@ const MobileRolView = ({
             <button onClick={handleGuardar} disabled={guardando}
               className="flex-1 py-2.5 text-white rounded-xl text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2 active:scale-95 transition-all"
               style={{ backgroundColor: COLOR_PRIMARIO }}>
-              {guardando ? <><Loader2 className="w-4 h-4 animate-spin" /> Guardando...</> : <><Save className="w-4 h-4" /> {esAdmin ? 'Guardar' : 'Finalizar'}</>}
+              {guardando
+                ? <><Loader2 className="w-4 h-4 animate-spin" /> Guardando...</>
+                : <><Save className="w-4 h-4" /> {esAdmin ? (estadoGuardado.pendientes ? `Guardar (${estadoGuardado.pendientes})` : 'Guardado') : 'Finalizar'}</>}
             </button>
           </div>
         </div>
@@ -1702,7 +1856,7 @@ const MobileRolView = ({
         hoja={hojaSeleccionada}
         mes={mesSeleccionado}
         anio={anioSeleccionado}
-        area={esAdmin ? (todasLasAreas[0] || areaAsignada) : areaAsignada}
+        area={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : (todasLasAreas[0] || areaAsignada)) : areaAsignada}
         userName={user?.nombre || responsable || 'ADMIN'}
         userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
         userAreas={user?.areas || []}

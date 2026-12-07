@@ -208,7 +208,9 @@ class ApiClient {
           throw this._authError(detailRaw || 'No autenticado');
         }
 
-        throw new Error(detailRaw || 'No tiene permisos para realizar esta acción.');
+        const err403 = new Error(detailRaw || 'No tiene permisos para realizar esta acción.');
+        err403.status = 403;
+        throw err403;
       }
 
       // Handle other errors (con reintento automatico en errores transitorios)
@@ -219,10 +221,11 @@ class ApiClient {
           await this._esperar(_retryDelays[intento] ?? 5000);
           continue;
         }
-        if (response.status === 429) {
-          throw new Error('Demasiados intentos en poco tiempo. Espere un momento y vuelva a intentar.');
-        }
-        throw new Error(mensaje);
+        const errHttp = new Error(response.status === 429
+          ? 'Demasiados intentos en poco tiempo. Espere un momento y vuelva a intentar.'
+          : mensaje);
+        errHttp.status = response.status;
+        throw errHttp;
       }
 
       if (response.status === 204) {
@@ -511,8 +514,16 @@ class ApiClient {
   }
 
   /** Token liviano: cambia cuando alguien escribe en el rol (refresco en tiempo real). */
-  async getEstadoCambios(hoja = '') {
-    return this.get('/sheets/estado-cambios', hoja ? { hoja } : {}, { _skipAuthRedirect: true, _timeout: 10000 });
+  async getEstadoCambios(hoja = '', desde = '', esperar = 0, signal = undefined) {
+    const params = {};
+    if (hoja) params.hoja = hoja;
+    // Long-poll: el backend retiene la respuesta hasta que haya un cambio.
+    if (desde && esperar > 0) { params.desde = desde; params.esperar = esperar; }
+    return this.get('/sheets/estado-cambios', params, {
+      _skipAuthRedirect: true,
+      _timeout: (esperar > 0 ? esperar * 1000 : 0) + 10000,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   // ============================================

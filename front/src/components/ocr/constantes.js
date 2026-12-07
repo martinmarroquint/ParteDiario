@@ -98,6 +98,21 @@ TURNOS.forEach(t => { TURNO_MAP[t.codigo] = t; });
 export const NOMBRE_A_CODIGO = {};
 TURNOS.forEach(t => { NOMBRE_A_CODIGO[t.nombre] = t.codigo; });
 
+/** Texto de una celda de la hoja ("MAÑANA", "M", "🎂 CUMPLEAÑOS") -> codigo del turno. */
+export const valorACodigo = (valor) => {
+  const val = String(valor || '').trim();
+  if (!val) return '';
+  let codigo = TURNO_MAP[val] ? val : NOMBRE_A_CODIGO[val];
+  if (!codigo) {
+    const sinEmojis = val.replace(/🥳|🎂/g, '').trim().toUpperCase();
+    if (sinEmojis.includes('CUMPLEAÑOS') || sinEmojis.includes('CUMPLEANOS')) codigo = '🎂';
+  }
+  return codigo || '';
+};
+
+/** Codigo del turno -> texto que se guarda en la hoja ('' borra). */
+export const codigoATexto = (codigo) => (codigo ? (TURNO_MAP[codigo]?.nombre || codigo) : '');
+
 /**
  * Update TURNOS from API data (called on app startup).
  * Mutates TURNO_MAP properties so all existing imports see the update.

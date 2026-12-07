@@ -23,6 +23,7 @@ import { descansosService } from '../components/ocr/services/descansosService';
 import { vacacionesService } from '../components/ocr/services/vacacionesService';
 import { solicitudesService } from '../components/ocr/services/solicitudesService';
 import { invalidateTurnosCache } from '../components/ocr/services/turnosService';
+import { colaGuardado } from '../components/ocr/services/colaGuardado';
 
 const STORAGE_SESION = 'ocr_sesion_activa';
 
@@ -380,6 +381,11 @@ const PanelOCRContent = () => {
   // FUNCIÓN: Logout - MEMOIZADA
   // ============================================================
   const handleLogout = useCallback(async () => {
+    // Antes de borrar el token, terminar de enviar los turnos pendientes.
+    if (colaGuardado.estado.pendientes > 0) {
+      const ok = await colaGuardado.vaciar(20000);
+      if (!ok && !window.confirm('Hay cambios del rol que aun no se confirmaron. Quedaran guardados en este equipo y se enviaran al volver a ingresar. Cerrar sesion igual?')) return;
+    }
     // Intentar cerrar sesion en el backend PRIMERO (antes de borrar token)
     try {
       await apiClient.post('/auth/logout-public', {}, { _skipAuthRedirect: true }).catch(() => {});
