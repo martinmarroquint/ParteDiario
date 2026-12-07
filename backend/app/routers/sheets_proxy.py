@@ -103,9 +103,22 @@ class AppsScriptWriteRequest(BaseModel):
 
 
 # IMPORTANTE: esta ruta va ANTES de "/{sheet_name}" (si no, la capturaria).
+async def _token_cambios(hoja: str) -> tuple[str, str]:
+    heartbeat = ""
+    try:
+        filas = await sheets_service.get_range("CONFIG", "F2", ttl=15)
+        heartbeat = str(filas[0][0]) if filas and filas[0] else ""
+    except Exception:
+        pass
+    local = GoogleSheetsService.version(hoja) if hoja else GoogleSheetsService.version()
+    return f"{local}|{heartbeat}", heartbeat
+
+
 @router.get("/estado-cambios")
 async def estado_cambios(
     hoja: str = Query("", description="Pestana del mes que el panel tiene abierta"),
+    desde: str = Query("", description="Ultimo token conocido por el panel"),
+    esperar: float = Query(0, ge=0, le=25, description="Long-poll: segundos maximos de espera"),
     current_user: User = Depends(get_current_user),
 ):
     """Token barato para el refresco en tiempo real del panel.
@@ -114,15 +127,21 @@ async def estado_cambios(
     Google) con el heartbeat de CONFIG!F2 que el Apps Script actualiza en cada
     escritura (cacheado 15 s, una sola lectura para todos los usuarios).
     Si el token cambia, el panel vuelve a leer la hoja del mes.
+
+    LONG-POLL: con `desde` + `esperar`, la respuesta se retiene hasta que el
+    token cambie (o se agote la espera). Asi cada panel se entera de un
+    cambio de otro usuario en menos de medio segundo sin bombardear el
+    servidor. La comprobacion es en memoria (no toca Google).
     """
-    heartbeat = ""
-    try:
-        filas = await sheets_service.get_range("CONFIG", "F2", ttl=15)
-        heartbeat = str(filas[0][0]) if filas and filas[0] else ""
-    except Exception:
-        pass
-    local = GoogleSheetsService.version(hoja) if hoja else GoogleSheetsService.version()
-    return {"token": f"{local}|{heartbeat}", "heartbeat": heartbeat}
+    token, heartbeat = await _token_cambios(hoja)
+    if desde and esperar > 0 and token == desde:
+        limite = time.monotonic() + esperar
+        while time.monotonic() < limite:
+            await asyncio.sleep(0.3)
+            token, heartbeat = await _token_cambios(hoja)
+            if token != desde:
+                break
+    return {"token": token, "heartbeat": heartbeat}
 
 
 @router.get("/{sheet_name}", response_model=SheetRangeResponse)

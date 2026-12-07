@@ -48,6 +48,11 @@ class GoogleSheetsService:
     # tipo heartbeat: no alteran datos que el panel muestre).
     _NO_INVALIDAN = {"actualizarHeartbeat"}
 
+    # Escrituras que fijan valores (repetirlas da el mismo resultado). Si no
+    # hay confirmacion de Apps Script se informa error para que el panel
+    # reintente, en vez de asumir que se guardo.
+    _IDEMPOTENTES = {"guardarCelda", "guardarLoteCeldas", "guardarIndividual", "guardarLote"}
+
     # Contador de escrituras de ESTE proceso (por hoja y global). El panel lo
     # consulta cada pocos segundos para saber si debe refrescar la hoja del
     # mes: es gratis (no toca Google) y detecta al instante cualquier cambio
@@ -275,19 +280,35 @@ class GoogleSheetsService:
         # Invalidar el cache de la hoja afectada ANTES de escribir: Apps Script
         # ejecuta antes de devolver la respuesta, asi que aunque la conexion
         # falle el dato pudo cambiar — nunca servir lecturas viejas tras eso.
-        if es_escritura and action not in self._NO_INVALIDAN:
-            hoja = data.get("hoja")
-            if action in self._CAMBIAN_ESTRUCTURA or action == "inicializarEstructura":
-                self.invalidate_all()
-            elif hoja:
-                self.invalidate_sheet(hoja)
-            if action in self._TOCAN_CELDA_MODIFICADA:
-                self.invalidate_sheet("CELDA_MODIFICADA")
-            if action in ("marcarFinalizado", "desmarcarFinalizado",
-                          "marcarLoteFinalizado", "desmarcarLoteFinalizado"):
-                self.invalidate_sheet("ESTADOS")
-            self.marcar_cambio(hoja or "")
-        
+        invalida = es_escritura and action not in self._NO_INVALIDAN
+        if invalida:
+            self._invalidar_por_escritura(action, data)
+
+        try:
+            return await self._enviar_apps_script(action, signed_body, es_escritura)
+        finally:
+            # Y otra vez DESPUES de que Apps Script termino: una lectura que
+            # arranco mientras se escribia pudo cachear el valor viejo, y el
+            # aviso de "hay cambios" que dio la primera invalidacion pudo
+            # hacer que otros usuarios releyeran ANTES de la escritura (y se
+            # quedaran con el dato viejo hasta el siguiente cambio).
+            if invalida:
+                self._invalidar_por_escritura(action, data)
+
+    def _invalidar_por_escritura(self, action: str, data: dict) -> None:
+        hoja = data.get("hoja")
+        if action in self._CAMBIAN_ESTRUCTURA or action == "inicializarEstructura":
+            self.invalidate_all()
+        elif hoja:
+            self.invalidate_sheet(hoja)
+        if action in self._TOCAN_CELDA_MODIFICADA:
+            self.invalidate_sheet("CELDA_MODIFICADA")
+        if action in ("marcarFinalizado", "desmarcarFinalizado",
+                      "marcarLoteFinalizado", "desmarcarLoteFinalizado"):
+            self.invalidate_sheet("ESTADOS")
+        self.marcar_cambio(hoja or "")
+
+    async def _enviar_apps_script(self, action: str, signed_body: str, es_escritura: bool) -> dict:
         try:
             async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
                 # Send the EXACT signed body as text/plain — matches what frontend used to do
@@ -306,6 +327,12 @@ class GoogleSheetsService:
                     raise RuntimeError(f"Apps Script: {appscript_error}")
                 return result
         except httpx.HTTPError as e:
+            if action in self._IDEMPOTENTES:
+                # Escribir una celda con un valor fijo se puede repetir sin
+                # riesgo: mejor que el cliente reintente a dar por guardado
+                # algo que quiza nunca llego a la hoja.
+                logger.warning(f"Apps Script connection error on [{action}] - el cliente reintentara: {e}")
+                raise RuntimeError("No se pudo confirmar el guardado. Reintentando.")
             if es_escritura:
                 # Apps Script likely executed before the connection error
                 logger.warning(f"Apps Script connection error on write [{action}] - write probably succeeded: {e}")
@@ -313,6 +340,9 @@ class GoogleSheetsService:
             logger.error(f"Error calling Apps Script for {action}: {e}")
             raise RuntimeError("Error de conexion. Intente nuevamente.")
         except json.JSONDecodeError:
+            if action in self._IDEMPOTENTES:
+                logger.warning(f"Apps Script returned non-JSON on [{action}] - el cliente reintentara")
+                raise RuntimeError("No se pudo confirmar el guardado. Reintentando.")
             if es_escritura:
                 logger.warning(f"Apps Script returned non-JSON on write [{action}] - write probably succeeded")
                 return {"status": "probablemente_exitoso", "accion": action}
