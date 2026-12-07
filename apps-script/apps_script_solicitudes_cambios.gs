@@ -1,5 +1,5 @@
 // Google Apps Script - Sistema de Roles PNP
-// VERSION 14.1 - PADRON DE PERSONAL + HOJAS POR ANIO + FIRMA UTF-8
+// VERSION 14.2 - LOTE DE CELDAS VERIFICADO POR DNI (+ 14.1 padron, hojas por anio, firma UTF-8)
 //
 // NOVEDADES 14.0:
 // - Hoja PERSONAL (padron unico): altas, bajas y traslados se hacen UNA vez y
@@ -283,7 +283,7 @@ function doPost(e) {
 
       // ========== PING / HEALTH CHECK ==========
       case 'ping':
-        resultado = { success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.1', firma: CONFIG.HMAC_SECRET ? 'activa' : 'inactiva' };
+        resultado = { success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.2', firma: CONFIG.HMAC_SECRET ? 'activa' : 'inactiva' };
         break;
 
       default:
@@ -342,13 +342,13 @@ function doGet(e) {
       case 'obtenerHeartbeat':
         return crearRespuesta(obtenerHeartbeat(data));
       case 'ping':
-        return crearRespuesta({ success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.1' });
+        return crearRespuesta({ success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.2' });
       default:
         return crearRespuesta({
           success: true,
           status: 'activo',
           timestamp: new Date().toISOString(),
-          version: '14.1'
+          version: '14.2'
         });
     }
   } catch (error) {
@@ -924,15 +924,38 @@ function guardarLoteCeldas(data, nombreHoja) {
     var celdas = data.celdas || [];
     if (!Array.isArray(celdas) || celdas.length === 0) return { success: false, error: 'No se recibieron celdas' };
 
+    // Verificacion por DNI (opcional, v14.2): si el panel manda el DNI de la
+    // fila y esa fila ya no es de esa persona (se insertaron/movieron filas
+    // despues de que el panel cargo), se busca su fila real. Si no aparece, la
+    // celda NO se escribe y se informa en `noUbicadas`: nunca se escribe el
+    // turno de una persona en la fila de otra.
+    var dnis = null;
+    var necesitaDni = celdas.some(function(c) { return c && String(c.dni || '').trim(); });
+    if (necesitaDni) {
+      var ultima = sheet.getLastRow();
+      dnis = ultima >= 1
+        ? sheet.getRange(1, 1, ultima, 1).getValues().map(function(r) { return String(r[0] || '').trim(); })
+        : [];
+    }
+
     var actualizadas = 0;
+    var noUbicadas = [];
     celdas.forEach(function(celdaData) {
       var fila = parseInt(celdaData.fila);
       var columna = celdaData.columna;
       if (!fila || fila < 2 || !columna) return;
+      var dni = String(celdaData.dni || '').trim();
+      if (dni && dnis) {
+        if (dnis[fila - 1] !== dni) {
+          var real = dnis.indexOf(dni);
+          if (real < 1) { noUbicadas.push({ fila: fila, columna: columna, dni: dni }); return; }
+          fila = real + 1;
+        }
+      }
       sheet.getRange(columna + fila).setValue(String(celdaData.valor || ''));
       actualizadas++;
     });
-    return { success: true, actualizadas: actualizadas };
+    return { success: true, actualizadas: actualizadas, noUbicadas: noUbicadas, version: '14.2' };
   } catch (error) {
     return { success: false, error: error.toString() };
   }
