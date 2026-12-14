@@ -15,7 +15,7 @@ from app.services.sheets_service import GoogleSheetsService
 from app.services.user_service import UserService, HOJA_USUARIOS
 from app.services.role_service import RoleService
 from app.services.suplencia_service import SuplenciaService
-from app.utils.turnos import TURNO_NOMBRE, codigo_de_nombre
+from app.utils.turnos import TURNO_NOMBRE, codigo_de_nombre, texto_vigente
 from app.utils.constants import (
     ESTADO_PENDIENTE, ESTADO_APROBADO, ESTADO_DESAPROBADO, ESTADO_CANCELADO,
 )
@@ -398,6 +398,33 @@ class SolicitudService:
                          if _norm(u.nombre) == nombre]
         return coincidencias[0] if len(coincidencias) == 1 else None
 
+    async def _turnos_bd(self) -> list[str]:
+        """Textos de turno validos: columna A de la pestana BD (la fuente de
+        verdad). Lista vacia si la hoja no responde (no se bloquea por eso)."""
+        try:
+            filas = await self.sheets.get_range("BD", "A:B")
+        except Exception as e:
+            logger.warning(f"No se pudo leer BD para validar turnos: {e}")
+            return []
+        return [str(f[0]).strip() for f in (filas or [])[1:] if f and str(f[0]).strip()]
+
+    async def _validar_turnos_vigentes(self, data: SolicitudCreate) -> None:
+        """El turno pedido debe existir en la hoja BD (misma lista con la que
+        se validan las celdas del rol)."""
+        nombres_bd = await self._turnos_bd()
+        if not nombres_bd:
+            return
+        for participante in data.participantes:
+            for cambio in participante.cambios:
+                pedido = cambio.turno_nuevo_nombre or _nombre_turno(cambio.turno_nuevo)
+                if not pedido:
+                    continue  # dejar la celda sin turno
+                if texto_vigente(pedido, nombres_bd) is None:
+                    raise ValueError(
+                        f"El turno '{pedido}' (dia {cambio.dia}) no esta en la lista de "
+                        "turnos de la hoja BD. Elija un turno vigente."
+                    )
+
     async def _validar_sin_duplicados(self, data: SolicitudCreate) -> None:
         """No se aceptan dos solicitudes PENDIENTES sobre la misma persona y el
         mismo dia: la segunda fallaba recien al aprobar ("el turno cambio")."""
@@ -505,6 +532,7 @@ class SolicitudService:
             raise ValueError("Un usuario de solo lectura no puede registrar solicitudes")
 
         await self._validar_sin_duplicados(data)
+        await self._validar_turnos_vigentes(data)
 
         # Conducto regular: la solicitud sube SOBRE el nivel del solicitante.
         nivel_solicitante = max([r for r in (user.roles or []) if r in (1, 2, 3)], default=0)
@@ -879,6 +907,7 @@ class SolicitudService:
         if invalidar:
             invalidar(hoja)
         filas = await self.sheets.get_range(hoja, "A:AJ")
+        nombres_bd = await self._turnos_bd()
         if not filas:
             return [f"No se encontro la hoja {hoja}"]
 
@@ -894,6 +923,10 @@ class SolicitudService:
                 idx = 4 + cambio.dia  # dia 1 -> columna F (indice 5)
                 en_hoja = (row[idx] if len(row) > idx else "").strip()
                 nuevo = cambio.turno_nuevo_nombre or _nombre_turno(cambio.turno_nuevo)
+                # Se escribe el texto EXACTO de BD (la celda se valida contra esa
+                # lista): 'Mañana' o un alias antiguo quedan como en la hoja.
+                if nuevo and nombres_bd:
+                    nuevo = texto_vigente(nuevo, nombres_bd) or nuevo
                 if _mismo_turno(en_hoja, nuevo):
                     continue  # ya aplicado (p. ej. reintento tras un fallo)
                 if cambio.turno_actual_nombre is not None:

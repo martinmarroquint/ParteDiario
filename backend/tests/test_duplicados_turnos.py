@@ -58,10 +58,11 @@ USUARIOS = [
 class FakeSheets:
     """SOLICITUDES en memoria; append lento para simular el timeout."""
 
-    def __init__(self, demora=0.0):
+    def __init__(self, demora=0.0, bd=None):
         self.solicitudes = [list(mod.SOLICITUDES_HEADER)]
         self.appends = 0
         self.demora = demora
+        self.bd = bd  # filas de la pestana BD (None = sin datos)
 
     async def get_range(self, hoja, rango=""):
         if hoja == mod.HOJA_USUARIOS:
@@ -70,6 +71,8 @@ class FakeSheets:
             return [list(r) for r in self.solicitudes]
         if hoja == "ESTADOS":
             return [["MES", "AREA", "ESTADO"]]
+        if hoja == "BD" and self.bd is not None:
+            return [["HORARIOS", "HORAS"]] + [list(r) for r in self.bd]
         return []
 
     async def find_row(self, hoja, col, valor):
@@ -274,7 +277,33 @@ async def pruebas_turnos():
     check("antigua sin turno -> ahora MAÑANA: conflicto", (len(err), fs.escritas), (1, []))
 
 
+async def pruebas_turnos_bd():
+    print()
+    print("=== TURNO VALIDADO CONTRA LA HOJA BD ===")
+    mod._LOCKS_CREACION.clear()
+    # BD sin TARDE: la solicitud que pide TARDE se rechaza
+    fs = FakeSheets(bd=[["MAÑANA", "6"], ["FRANCO", "0"]])
+    svc = servicio(fs)
+    try:
+        await svc.crear_solicitud(1, nueva("bd000001-aaaa", dia=8))
+        check("turno fuera de BD: rechazado", False, True)
+    except ValueError as e:
+        check("turno fuera de BD: rechazado", "hoja BD" in str(e), True)
+    check("turno fuera de BD: no crea fila", fs.appends, 0)
+    # BD con TARDE (en minusculas incluso): se acepta
+    fs = FakeSheets(bd=[["MAÑANA", "6"], ["Tarde", "6"]])
+    svc = servicio(fs)
+    s = await svc.crear_solicitud(1, nueva("bd000002-bbbb", dia=8))
+    check("turno en BD: se crea", (fs.appends, bool(s.id)), (1, True))
+    # BD no responde (vacia): no se bloquea la solicitud
+    fs = FakeSheets()
+    svc = servicio(fs)
+    await svc.crear_solicitud(1, nueva("bd000003-cccc", dia=8))
+    check("BD sin datos: no bloquea", fs.appends, 1)
+
+
 asyncio.run(pruebas_duplicados())
+asyncio.run(pruebas_turnos_bd())
 asyncio.run(pruebas_turnos())
 
 print(f"\nRESULTADO: {TOTAL - len(FALLAS)}/{TOTAL} pruebas OK")

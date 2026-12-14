@@ -1,9 +1,10 @@
 // src/components/ocr/services/turnosService.js
 // Turnos vigentes desde el backend (GET /roles/turnos).
 //
-// El catalogo unico vive en el backend (app/utils/turnos.py): codigo, nombre,
-// horas y colores. Aqui NO se repite: si la API no responde, se usa la copia
-// de respaldo de constantes.js (TURNOS_BASE), que solo sirve sin conexion.
+// La FUENTE DE VERDAD es la pestana BD del libro de Google Sheets: define que
+// turnos existen, su texto exacto y sus horas. El backend agrega la
+// abreviatura y los colores. Si la API no responde, se usa el respaldo de
+// constantes.js (TURNOS_BASE), que solo sirve sin conexion.
 import apiClient from './apiClient';
 import { TURNOS_BASE } from '../constantes';
 
@@ -14,12 +15,11 @@ const BASE_POR_CODIGO = Object.fromEntries(TURNOS_BASE.map(t => [t.codigo, t]));
 const GRIS = { color: '#E2E8F0', texto: '#2D3748' };
 
 /**
- * Une lo que manda la API con el respaldo local:
- * - colores: los de la API; si un backend antiguo no los envia, los locales.
- * - turnos del respaldo que la API no trae se agregan al final (antes se
- *   perdian, p. ej. CLASE DE DIA si faltaba en la hoja BD).
+ * Normaliza lo que manda la API. Solo existen los turnos que vienen de BD
+ * (no se agregan los del respaldo: si se quita un turno de la hoja, deja de
+ * ofrecerse). Si un backend antiguo no envia colores, se usan los locales.
  */
-export function unirConRespaldo(desdeApi) {
+export function normalizarTurnos(desdeApi) {
   const vistos = new Set();
   const lista = [];
   for (const t of desdeApi || []) {
@@ -34,7 +34,6 @@ export function unirConRespaldo(desdeApi) {
       texto: t.texto || base?.texto || GRIS.texto,
     });
   }
-  for (const t of TURNOS_BASE) if (!vistos.has(t.codigo)) lista.push({ ...t });
   return lista;
 }
 
@@ -46,9 +45,9 @@ export async function loadTurnos() {
   turnosPromise = (async () => {
     try {
       const result = await apiClient.get('/roles/turnos');
-      const lista = result?.turnos || [];
+      const lista = normalizarTurnos(result?.turnos);
       delServidor = lista.length > 0;
-      return delServidor ? unirConRespaldo(lista) : TURNOS_BASE.map(t => ({ ...t }));
+      return delServidor ? lista : TURNOS_BASE.map(t => ({ ...t }));
     } catch (e) {
       console.warn('No se pudieron cargar los turnos del servidor; se usa el respaldo local:', e);
       return TURNOS_BASE.map(t => ({ ...t }));

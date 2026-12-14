@@ -30,8 +30,8 @@ export const MESES_SHEET = {
 // ============================================
 // TURNOS
 // ============================================
-// Respaldo local: la fuente de verdad es el backend (GET /roles/turnos),
-// que se carga al abrir la app (src/services/turnos.js).
+// Respaldo local. La fuente de verdad es la pestana BD de Google Sheets
+// (llega por GET /roles/turnos al abrir la app, src/services/turnos.js).
 export const TURNOS = [
   { codigo: 'M',   nombre: 'MAÑANA',                                    horas: 6,  color: '#C6F6D5', texto: '#22543D' },
   { codigo: 'T',   nombre: 'TARDE',                                     horas: 6,  color: '#FEFCBF', texto: '#744210' },
@@ -48,7 +48,7 @@ export const TURNOS = [
   { codigo: 'C',   nombre: 'COMISION',                                  horas: 0,  color: '#BEE3F8', texto: '#2A4365' },
   { codigo: 'PR',  nombre: 'PERMISO DE RADIACION',                      horas: 0,  color: '#E9D8FD', texto: '#44337A' },
   { codigo: 'AVC', nombre: 'ADAPTACION A LA VIDA CIVIL',                horas: 0,  color: '#FED7E2', texto: '#702459' },
-  { codigo: 'LEGF',nombre: 'LICENCIA ENFERMEDAD GRAVE FAMILIAR',        horas: 0,  color: '#FECACA', texto: '#991B1B' },
+  { codigo: 'LEGF',nombre: 'LICENCIA POR ENFERMEDA GRAVE DE FAMILIAR',  horas: 0,  color: '#FECACA', texto: '#991B1B' },
   { codigo: 'PCV', nombre: 'PERMISO A CUENTA DE VACACIONES',            horas: 0,  color: '#BEE3F8', texto: '#2A4365' },
   { codigo: 'RL',  nombre: 'REFERIDO A LIMA',                           horas: 0,  color: '#E9D8FD', texto: '#44337A' },
   { codigo: 'SL',  nombre: 'SOMETIDO A LEY',                            horas: 0,  color: '#FED7D7', texto: '#9B2C2C' },
@@ -60,7 +60,7 @@ export const TURNOS = [
   { codigo: 'M/N', nombre: 'MAÑANA - 12 HRS N',                         horas: 18, color: '#BEE3F8', texto: '#2A4365' },
   { codigo: 'T/N', nombre: 'TARDE - 12 HRS N',                          horas: 18, color: '#FEFCBF', texto: '#744210' },
   { codigo: 'ADM', nombre: 'ADMINISTRATIVO',                            horas: 8,  color: '#E2E8F0', texto: '#2D3748' },
-  { codigo: 'LFC', nombre: 'LICENCIA FALLECIMIENTO CONYUGUE',           horas: 0,  color: '#FED7D7', texto: '#9B2C2C' },
+  { codigo: 'LFC', nombre: 'LICENCIA POR FALLECIMIENTO DE CONYUGUE',    horas: 0,  color: '#FED7D7', texto: '#9B2C2C' },
   { codigo: 'PP',  nombre: 'PAPELETA DE PERMISO',                       horas: 0,  color: '#C6F6D5', texto: '#22543D' },
   { codigo: 'COU', nombre: 'CAMBIADO OTRA UNIDAD',                      horas: 0,  color: '#E2E8F0', texto: '#2D3748' },
   { codigo: '24M', nombre: '24 HRS MTN',                                horas: 24, color: '#C3D9FF', texto: '#1A365D' },
