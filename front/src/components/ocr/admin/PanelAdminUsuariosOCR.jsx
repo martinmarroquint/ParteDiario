@@ -4,13 +4,11 @@
 // DISEÑO PROFESIONAL - MODAL FLOTANTE
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { 
-  X, Search, Loader2, UserPlus, RefreshCw, 
-  Shield, User, CheckCircle2, XCircle, Edit, 
-  Key, ChevronLeft, ChevronRight,
-  AlertTriangle, Users, Building2, PlusCircle,
-  Save, UserCog, Eye, EyeOff, GraduationCap, MapPin,
-  Pencil, UserMinus, RotateCcw, CalendarPlus, Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown
+import {
+  X, Search, Loader2, UserPlus, RefreshCw, Shield, User, CheckCircle2, XCircle,
+  Edit, Key, ChevronLeft, ChevronRight, AlertTriangle, Users, PlusCircle, Save,
+  UserCog, Eye, EyeOff, MapPin, Pencil, UserMinus, RotateCcw, CalendarPlus,
+  Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown,
 } from 'lucide-react';
 import PanelEncargados from './PanelEncargados';
 import ModalBase, { claseInput, claseLabel, claseBotonPrimario, claseBotonSecundario, COLOR_MODAL } from '../../ui/ModalBase';

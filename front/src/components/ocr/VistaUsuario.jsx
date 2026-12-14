@@ -30,9 +30,6 @@ const VistaUsuario = ({
   DIAS,
   mesSeleccionado,
   anioSeleccionado,
-  areaAsignada,
-  responsable,
-  user,
   onCeldaClick,
   rolHabilitado,
   onMesChange,
@@ -41,7 +38,6 @@ const VistaUsuario = ({
   // (evita el error de cruzar diciembre -> enero en dos pasos).
   hojasDisponibles = [],
   onCambiarHoja,
-  cargando,
   celdasModificadas = new Map(),
 }) => {
   const [hoveredCell, setHoveredCell] = useState(null);
@@ -173,16 +169,6 @@ const VistaUsuario = ({
     if (!turno) return '#E5E7EB';
     return hexToRgba(turno.color, 0.6);
   };
-
-  const navigateMonth = useCallback((direction) => {
-    let newMes = mesSeleccionado + direction;
-    let newAnio = anioSeleccionado;
-    if (newMes > 12) { newMes = 1; newAnio++; }
-    if (newMes < 1) { newMes = 12; newAnio--; }
-    // Solo llamar onAnioChange si el año cambió (evita limpieza redundante de estado)
-    if (newAnio !== anioSeleccionado && onAnioChange) onAnioChange({ target: { value: newAnio } });
-    if (onMesChange) onMesChange({ target: { value: newMes } });
-  }, [mesSeleccionado, anioSeleccionado, onMesChange, onAnioChange]);
 
   const getBadgeStyle = (turno) => {
     if (!turno) return {};
@@ -354,7 +340,7 @@ const VistaUsuario = ({
                       <div key={cell.key} style={{ height: '60px' }} />
                     );
 
-                    const { dia, cod, turno, esFinDeSemana, esHoy } = cell;
+                    const { dia, turno, esFinDeSemana, esHoy } = cell;
                     const infoMod = celdasModificadas.get(`${emp.id}-${dia}`);
 
                     return (

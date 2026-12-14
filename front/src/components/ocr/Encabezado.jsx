@@ -11,7 +11,7 @@ import {
   UserPlus, X, Users, Building2, GraduationCap, Inbox,
   UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays
 } from 'lucide-react';
-import { COLOR_PRIMARIO, MESES, ANIOS, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, parseHoja, aniosDeHojas, mesesDeAnio, hojaParaAnio, nombreHoja } from './constantes';
+import { COLOR_PRIMARIO, MESES, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, parseHoja, aniosDeHojas, mesesDeAnio, hojaParaAnio, nombreHoja } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
 import Diferido, { diferido } from '../ui/Diferido';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
@@ -185,10 +185,9 @@ const SelectPersonalizado = ({ value, onChange, opciones, placeholder, disabled 
 };
 
 const Encabezado = ({
-  esAdmin, areaAsignada, responsable, personalLength, rolHabilitado,
-  onFinalizar, onHabilitar, onGuardar, onImprimir, onSalir, onPanelAdmin, onAbrirCambiosTurno, guardando,
+  esAdmin, areaAsignada, personalLength, rolHabilitado,
+  onGuardar, onImprimir, onSalir, onPanelAdmin, onAbrirCambiosTurno, guardando,
   hojaSeleccionada, hojasDisponibles, onHojaChange,
-  mesSeleccionado, onMesChange, anioSeleccionado, onAnioChange,
   onRecargar, cargando,
   busqueda, onBusquedaChange,
   turnoActivo, onSelectTurno,
@@ -200,11 +199,9 @@ const Encabezado = ({
   personalDisponible, busquedaPersonalAgregar, onBusquedaPersonalAgregarChange,
   onAgregarPersonal,
   onAplicarPatron, onCopiarFila, onAplicarPatronRotativo,
-  onRegistrarDescanso, onRegistrarVacaciones,
-  totalTurnos, completos, totalHorasRol,
+  onRegistrarDescanso,
   onAbrirAdminUsuarios = null,
   onAbrirMesaPartes = null,
-  esTramite = false,
   esVisualizador = false,
   vistaPropia = false,
   onVistaChange = null,
@@ -212,7 +209,6 @@ const Encabezado = ({
   onAbrirCambiarPassword = null,
   onRestartTour = null,
   esJefe = false,
-  esUsuario = false,
   user = null,
   areaSeleccionadaJefe = null,
   pendingSolicitudesCount = 0,
@@ -222,12 +218,10 @@ const Encabezado = ({
   areaSeleccionadaAdmin = null,
   onAreaChangeAdmin = null,
   areasDisponiblesAdmin = [],
-  puedeEditar = false,
   puedeImprimir = false,
   puedeBandeja = false,
   puedeSolicitarCambio = false,
   puedeDescansoMedico = false,
-  puedeVacaciones = false,
   rolGuardado = false,
   usuariosActivos = []
 }) => {
@@ -244,11 +238,6 @@ const Encabezado = ({
     const h = nombreHoja(m, anioHoja);
     if (h && h !== hojaSeleccionada) onHojaChange({ target: { value: h } });
   };
-  const opcionesMeses = MESES.map((nombre, i) => ({ value: i + 1, label: nombre }));
-  const opcionesAnios = ANIOS.map(a => ({ value: a, label: String(a) }));
-  const handleHojaChange = (val) => onHojaChange({ target: { value: val } });
-  const handleMesChange = (val) => onMesChange({ target: { value: val } });
-  const handleAnioChange = (val) => onAnioChange({ target: { value: val } });
 
   // Dedupe defensivo: aunque el dato traiga el area repetida, se muestra una vez.
   const areasJefeUnicas = [...new Map(

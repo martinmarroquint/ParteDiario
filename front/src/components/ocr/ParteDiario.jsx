@@ -10,7 +10,7 @@ import '../../utils/polyfillPdf';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { X, Calendar, ChevronLeft, ChevronRight, Loader2, AlertTriangle, FileDown } from 'lucide-react';
 import { PDFDownloadLink, Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
-import { COLOR_PRIMARIO, TURNO_MAP, MESES, DEFAULT_GOOGLE_CONFIG, obtenerCodigoArea, ANIOS, readSheet, nombreHoja, getSheetMetadata, soloHojasMes, aniosDeHojas, mesesDeAnio } from './constantes';
+import { COLOR_PRIMARIO, TURNO_MAP, MESES, obtenerCodigoArea, ANIOS, readSheet, nombreHoja, getSheetMetadata, soloHojasMes, aniosDeHojas, mesesDeAnio } from './constantes';
 
 // ============================================
 // TIPOS DE GRADO PARA RESUMEN

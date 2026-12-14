@@ -10,9 +10,8 @@
 // Toda la lógica intacta.
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
-  X, User, Stethoscope, Clock,
-  FileText, AlertCircle, CheckCircle2, Loader2,
-  ChevronLeft, ChevronRight, RotateCcw, Search,
+  X, User, Stethoscope, Clock, FileText, AlertCircle, CheckCircle2, Loader2,
+  ChevronLeft, ChevronRight, RotateCcw,
 } from 'lucide-react';
 import { COLOR_PRIMARIO, MESES } from './constantes';
 import SelectorCIE10 from '../hojaReferencia/SelectorCIE10';
@@ -133,12 +132,10 @@ const ModalDescansoMedico = ({
   const [fechaFin, setFechaFin] = useState(null);
   const [seleccionando, setSeleccionando] = useState('inicio');
 
-  const [busquedaPersonal, setBusquedaPersonal] = useState('');
   const [busquedaPersonalInput, setBusquedaPersonalInput] = useState('');
   const [mostrarDropdownPersonal, setMostrarDropdownPersonal] = useState(false);
   const dropdownPersonalRef = useRef(null);
 
-  const [busquedaMedico, setBusquedaMedico] = useState('');
   const [busquedaMedicoInput, setBusquedaMedicoInput] = useState('');
   const [mostrarDropdownMedico, setMostrarDropdownMedico] = useState(false);
   const dropdownMedicoRef = useRef(null);
@@ -167,9 +164,7 @@ const ModalDescansoMedico = ({
     setFechaFin(null);
     setDiagnosticosCIE10([]);
     setObservaciones('');
-    setBusquedaPersonal('');
     setBusquedaPersonalInput('');
-    setBusquedaMedico('');
     setBusquedaMedicoInput('');
     setError('');
     setMostrarDropdownPersonal(false);
@@ -270,7 +265,6 @@ const ModalDescansoMedico = ({
 
   const seleccionarPersonal = (p) => {
     setPersonalId(String(p.id));
-    setBusquedaPersonal(`${p.grado || ''} ${p.nombre}`);
     setBusquedaPersonalInput('');
     setMostrarDropdownPersonal(false);
     setError('');
@@ -278,14 +272,12 @@ const ModalDescansoMedico = ({
 
   const limpiarPersonal = () => {
     setPersonalId('');
-    setBusquedaPersonal('');
     setBusquedaPersonalInput('');
     setError('');
   };
 
   const seleccionarMedico = (m) => {
     setMedicoId(String(m.medico_dni || m.id));
-    setBusquedaMedico(`Dr(a). ${m.medico_nombre || m.nombre}`);
     setBusquedaMedicoInput('');
     setMostrarDropdownMedico(false);
     setError('');
@@ -293,7 +285,6 @@ const ModalDescansoMedico = ({
 
   const limpiarMedico = () => {
     setMedicoId('');
-    setBusquedaMedico('');
     setBusquedaMedicoInput('');
     setError('');
   };

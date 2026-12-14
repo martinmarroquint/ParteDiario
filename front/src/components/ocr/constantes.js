@@ -243,7 +243,7 @@ export const resolverHojaActiva = async (config, hojaSugerida = '') => {
 
 // Elige la hoja inicial para un area validando contra las hojas-mes reales del libro.
 // Siempre inicia en el mes actual para evitar flash al cargar.
-export const hojaInicialParaArea = (area = '', config = {}, hojasMes = []) => {
+export const hojaInicialParaArea = (_area = '', config = {}, hojasMes = []) => {
   const actual = hojaDelMesActual();
   if (hojasMes.includes(actual)) return actual;
   const candidatas = [config?.sheetName, ...hojasMes];

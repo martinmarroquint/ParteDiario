@@ -27,7 +27,7 @@ function limpiar(texto) {
     .replace(/[\u{1F000}-\u{1FAFF}]/gu, '')  // Emoji / pictograficos
     .replace(/[\u{2600}-\u{27BF}]/gu, '')    // Simbolos miscelaneos
     .replace(/[\u{2B00}-\u{2BFF}]/gu, '')    // Flechas / simbolos varios
-    .replace(/[\u{FE0F}\u{200D}\u{20E3}]/gu, '') // Variacion selecc. / joiners
+    .replace(/\u{FE0F}|\u{200D}|\u{20E3}/gu, '') // Variacion selecc. / joiners
     .replace(/[\u{00A9}\u{00AE}\u{2122}]/gu, '') // (c) (r) (tm)
     .replace(/\s+/g, ' ')
     .trim();

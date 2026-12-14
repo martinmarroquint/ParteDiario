@@ -1,11 +1,11 @@
 // src/components/mesapartes/ModalVerDocumento.jsx
 import React, { useState } from 'react';
-import { X, Calendar, FileText, Send, CheckCircle, ArrowLeft, History, Clock, Loader2, Mail, File, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, FileText, Send, CheckCircle, History, ChevronDown, ChevronUp } from 'lucide-react';
 import { COLOR_PRIMARIO, ESTADOS, ESTADOS_DERIVACION } from './constantes';
 import apiClient from '../ocr/services/apiClient';
 import { API_ENDPOINTS } from './constantes';
 
-const ModalVerDocumento = ({ documento, onClose, onDerivar, onRecibir, onDevolver, onCerrar, userAreas, canManage }) => {
+const ModalVerDocumento = ({ documento, onClose, onDerivar, onCerrar, canManage }) => {
   const [historial, setHistorial] = useState([]);
   const [cargandoHist, setCargandoHist] = useState(false);
   const [showHist, setShowHist] = useState(false);

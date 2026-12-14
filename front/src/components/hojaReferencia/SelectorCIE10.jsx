@@ -1,8 +1,7 @@
 // src/components/hojaReferencia/SelectorCIE10.jsx
 // LAZY-LOAD: cie10.json (1.14MB) se carga solo cuando se abre el selector
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Search, X, Plus } from 'lucide-react';
-import { COLOR_PRIMARIO_REF } from './constantes';
 
 // Lazy-load del JSON pesado
 let cie10DataPromise = null;
@@ -18,7 +17,6 @@ const SelectorCIE10 = ({ onSelect, seleccionados = [], maxSelecciones = 10 }) =>
   const [resultados, setResultados] = useState([]);
   const [mostrarDropdown, setMostrarDropdown] = useState(false);
   const [cie10Data, setCie10Data] = useState([]);
-  const [cargando, setCargando] = useState(false);
   const dropdownRef = useRef(null);
   const inputRef = useRef(null);
 

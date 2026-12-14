@@ -32,10 +32,9 @@ const TURNOS_BASE = ['M', 'T', 'N', 'MT', 'F', '24', 'V', 'DM'];
 import {
   TURNO_MAP, NOMBRE_A_CODIGO, HOJA_CAMBIOS, MESES, ANIOS, COLOR_PRIMARIO,
   DEFAULT_GOOGLE_CONFIG, postToAppsScript, readSheet, getSheetMetadata,
-  ordenarPersonalPorGrado, esPersonalCivil,
-  soloHojasMes, hojaInicialParaArea, hojaDelMesActual,
-  nombreHoja, parseHoja, aniosDeHojas, mesesDeAnio, hojaVecina,
-  valorACodigo, codigoATexto
+  ordenarPersonalPorGrado, esPersonalCivil, soloHojasMes, hojaInicialParaArea,
+  hojaDelMesActual, nombreHoja, parseHoja, aniosDeHojas, mesesDeAnio,
+  hojaVecina, codigoATexto,
 } from './constantes';
 import { colaGuardado } from './services/colaGuardado';
 import { escucharCambios } from './services/tiempoReal';
@@ -109,7 +108,6 @@ const MobileRolView = ({
   esAdmin,
   esVisualizador: esVisualizadorProp = false,
   onSalir,
-  onAbrirCambiosTurno,
   todasLasAreas = [],
   medicos = [],
   user = null,

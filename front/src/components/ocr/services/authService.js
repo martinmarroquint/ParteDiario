@@ -61,7 +61,7 @@ export const authService = {
    * @param {string} token - Token JWT a verificar
    * @returns {Promise<{success: boolean, usuario?: object, error?: string}>}
    */
-  async verifyToken(token) {
+  async verifyToken(_token) {
     try {
       const result = await apiClient.get('/users/me', {}, { _skipAuthRedirect: true });
       return {

@@ -5,17 +5,12 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   X, AlertTriangle, Loader2, RefreshCw, CheckCircle2, XCircle, User,
-  Eye, Printer, LogOut, Shield, Undo2, History,
-  Search, Zap, Trash2, Copy, Repeat, ChevronUp, Plus, Minus, SaveIcon,
-  Play, ChevronLeft, ChevronRight, UserPlus, Building2, GraduationCap,
-  EyeOff
 } from 'lucide-react';
 import {
   TURNO_MAP, NOMBRE_A_CODIGO, HOJA_CAMBIOS, COLOR_PRIMARIO, MESES,
   DEFAULT_GOOGLE_CONFIG, postToAppsScript, readSheet, getSheetMetadata,
-  ordenarPersonalPorGrado, esPersonalCivil, soloHojasMes,
-  hojaInicialParaArea, guardarHojaPreferida, hojaDelMesActual,
-  nombreHoja, mesDeHoja, anioDeHoja, valorACodigo, codigoATexto
+  ordenarPersonalPorGrado, esPersonalCivil, soloHojasMes, guardarHojaPreferida,
+  hojaDelMesActual, nombreHoja, mesDeHoja, anioDeHoja, codigoATexto,
 } from './constantes';
 import Encabezado from './Encabezado';
 import TablaRol from './TablaRol';
@@ -66,10 +61,6 @@ const formatearFechaHistorial = (valor) => {
 };
 
 
-const sesionGuardada = (() => {
-  try { const saved = sessionStorage.getItem(STORAGE_SESION); return saved ? JSON.parse(saved) : null; } catch { return null; }
-})();
-
 const guardarSesion = (mes, anio) => {
   try {
     const s = JSON.parse(sessionStorage.getItem(STORAGE_SESION) || '{}');
@@ -110,7 +101,6 @@ const PanelTrabajo = ({
   onSalir,
   todasLasAreas,
   medicos = [],
-  onAbrirCambiosTurno,
   onAbrirAdminUsuarios = null,
   onAbrirMesaPartes = null,
   onRestartTour = null,
@@ -222,9 +212,7 @@ const PanelTrabajo = ({
   const [modalHistorialAbierto, setModalHistorialAbierto] = useState(false);
   const [mostrarImpresion, setMostrarImpresion] = useState(false);
   const [mostrarPanelAdmin, setMostrarPanelAdmin] = useState(false);
-  const [areaDestino, setAreaDestino] = useState('');
   const [mostrarAgregarPersonal, setMostrarAgregarPersonal] = useState(false);
-  const [personalAAgregar, setPersonalAAgregar] = useState('');
   const [busquedaPersonalAgregar, setBusquedaPersonalAgregar] = useState('');
   const [mostrarModalFrancos, setMostrarModalFrancos] = useState(false);
   const [francosDescartados, setFrancosDescartados] = useState(() => {
@@ -249,11 +237,6 @@ const PanelTrabajo = ({
     hojaActualRef.current = hojaSeleccionada;
   }, [hojaSeleccionada]);
 
-  const fechaActual = useMemo(() => new Date(), []);
-  const mesActual = useMemo(() => fechaActual.getMonth() + 1, [fechaActual]);
-  const anioActual = useMemo(() => fechaActual.getFullYear(), [fechaActual]);
-  const nombreMesActual = useMemo(() => MESES[mesActual - 1].toUpperCase(), [mesActual]);
-  const diaActual = useMemo(() => fechaActual.getDate(), [fechaActual]);
 
   const totalDiasMes = useMemo(() => new Date(anioSeleccionado, mesSeleccionado, 0).getDate(), [mesSeleccionado, anioSeleccionado]);
   const DIAS = useMemo(() => Array.from({ length: totalDiasMes }, (_, i) => i + 1), [totalDiasMes]);
@@ -359,10 +342,7 @@ const PanelTrabajo = ({
   // El visualizador ve todo pero NUNCA escribe.
   const puedeEditar = rolHabilitado && (esAdmin || esJefe) && !esVisualizador;
   const puedeAgregarPersonal = (esAdmin || esJefe) && !esVisualizador;
-  const puedeAdministrarUsuarios = esAdmin && !esVisualizador;
-  const puedePanelControl = esAdmin && !esVisualizador;
   const puedeImprimir = esJefe || esAdmin || esVisualizador;
-  const puedeGuardar = (esAdmin || esJefe) && !esVisualizador;
   const puedeRecargar = esAdmin || esJefe || esVisualizador;
   const puedeBandeja = true;
   // Solicitar un cambio no modifica el rol: lo aprueban los jefes.
@@ -726,31 +706,6 @@ const PanelTrabajo = ({
     setModalHistorialAbierto(true);
   }, [cargarHistorialCambios]);
 
-  const registrarEnHistorial = useCallback(async (cambios) => {
-    if (!config.appsScriptUrl || !config.sheetId) return;
-
-    try {
-      const registros = cambios.map(c => ({
-        trabajador: c.trabajador || '',
-        dia: c.dia || 0,
-        turnoAnterior: c.turnoAnterior || '',
-        turnoNuevo: c.turnoNuevoCodigo || '',
-        responsable: responsable || 'ADMIN',
-        area: areaAsignada || '',
-        tipo: c.tipo || 'APROBADO_SOLICITUD'
-      }));
-
-      await postToAppsScript(config.appsScriptUrl, {
-        accion: 'registrarCambiosOficiales',
-        datos: registros
-      });
-
-      console.log('Cambios registrados en historial oficial');
-    } catch (e) {
-      console.error('Error registrando en historial:', e);
-    }
-  }, [config.appsScriptUrl, config.sheetId, responsable, areaAsignada]);
-
   useEffect(() => {
     const handleRegistrarCambios = async (e) => {
       const { solicitud, participantes } = e.detail;
@@ -924,7 +879,6 @@ const PanelTrabajo = ({
     try {
       await cambiarArea(emp, areaActual, true);
 
-      setPersonalAAgregar('');
       setBusquedaPersonalAgregar('');
       setMostrarAgregarPersonal(false);
 
@@ -938,21 +892,6 @@ const PanelTrabajo = ({
 
   const toggleDiaSemana = (di) => { if (!puedeEditar) return; setDiasSeleccionadosSemana(prev => prev.includes(di) ? prev.filter(d => d !== di) : [...prev, di]); };
   const seleccionarGrupo = (g) => { if (!puedeEditar) return; setDiasSeleccionadosSemana(g.dias); };
-
-  const darDeBaja = () => {
-    if (!puedeEditar || seleccionados.size === 0) return;
-    if (!window.confirm(`Mover ${seleccionados.size} personal a SIN_SERVICIO?`)) return;
-    const empleados = personal.filter(p => seleccionados.has(p.id));
-    empleados.forEach(emp => cambiarArea(emp, 'SIN_SERVICIO', true));
-  };
-
-  const moverSeleccionados = () => {
-    if (!puedeEditar || !areaDestino || seleccionados.size === 0) return;
-    if (!window.confirm(`Mover ${seleccionados.size} personal a "${areaDestino}"?`)) return;
-    const empleados = personal.filter(p => seleccionados.has(p.id));
-    empleados.forEach(emp => cambiarArea(emp, areaDestino, true));
-    setAreaDestino('');
-  };
 
   // Cada celda editada va a la cola de guardado: por lotes, en orden (ultimo
   // valor gana), con reintento y persistencia local hasta que el servidor
@@ -982,20 +921,6 @@ const PanelTrabajo = ({
     });
     conValor.forEach(e => guardarCeldaInmediato(e.fila, dia, ''));
     mostrarMensajeTemporal('success', `Dia ${dia} limpiado`, 1500);
-  };
-
-  const deshacerCambios = () => {
-    if (!puedeEditar) return;
-    if (!window.confirm('Restaurar el ultimo estado sincronizado? Se desharan los cambios que aun no se confirmaron.')) return;
-    personal.forEach(emp => {
-      DIAS.forEach(d => {
-        const original = turnosBackup[emp.id]?.[d] || '';
-        if ((turnos[emp.id]?.[d] || '') !== original) guardarCeldaInmediato(emp.fila, d, original);
-      });
-    });
-    setTurnos(JSON.parse(JSON.stringify(turnosBackup)));
-    setHistorialDeshacer([]);
-    mostrarMensajeTemporal('success', 'Restaurado al estado original');
   };
 
   const agregarAlHistorialDeshacer = useCallback((c) => { setHistorialDeshacer(prev => { if (prev.length >= MAX_HISTORIAL_DESHACER) return [c, ...prev.slice(0, MAX_HISTORIAL_DESHACER - 1)]; return [c, ...prev]; }); }, []);
@@ -1041,44 +966,6 @@ const PanelTrabajo = ({
     return () => { activo = false; clearInterval(it); };
   }, [esAdmin]);
 
-
-  // Persistir celda modificada en Google Sheets via Apps Script
-  const persistirCeldaModificada = useCallback((fila, dia, valorAnterior, valorNuevo, tipo = 'directo') => {
-    if (!config.appsScriptUrl || !hojaSeleccionada) return;
-    postToAppsScript(config.appsScriptUrl, {
-      accion: 'registrarCeldaModificada',
-      hoja: hojaSeleccionada,
-      fila, dia,
-      valorAnterior: valorAnterior || '',
-      valorNuevo: valorNuevo || '',
-      responsable: responsable || 'ADMIN',
-      tipo
-    }).catch(() => {});
-  }, [config.appsScriptUrl, hojaSeleccionada, responsable]);
-
-  // Leer celdas modificadas desde Google Sheets API (CORS OK, funciona cross-device)
-  const cargarCeldasModificadasDeSheet = useCallback(async () => {
-    if (!config.sheetId || !config.apiKey || !hojaSeleccionada) return new Map();
-    try {
-      const rows = await readSheet('CELDA_MODIFICADA', 'A:H');
-      const mapa = new Map();
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i];
-        if (String(row[0] || '') !== hojaSeleccionada) continue;
-        const fila = parseInt(row[1]);
-        const dia = parseInt(row[2]);
-        if (!fila || !dia) continue;
-        mapa.set(`${fila}-${dia}`, {
-          valorAnterior: String(row[3] || ''),
-          valorNuevo: String(row[4] || ''),
-          responsable: String(row[5] || ''),
-          fecha: row[6] || '',
-          tipo: String(row[7] || 'directo')
-        });
-      }
-      return mapa;
-    } catch { return new Map(); }
-  }, [hojaSeleccionada]);
 
   // Limpiar celdas modificadas después de guardar (via Apps Script)
   const limpiarCeldasModificadasPersistidas = useCallback(() => {
@@ -1357,7 +1244,6 @@ const PanelTrabajo = ({
     finally { setGuardando(false); }
   };
 
-  const handleVistaPrevia = () => setMostrarVistaPrevia(true);
   const handleConfirmarVistaPrevia = async () => { setMostrarVistaPrevia(false); await handleGuardar(); };
   const handleFinalizar = async () => { if (esAdmin) { await handleGuardar(); return; } if (!window.confirm('Finalizar y guardar el rol? Una vez guardado no podra editarlo.')) return; await handleGuardar(); };
   const handleHabilitar = () => { if (!esAdmin) { mostrarMensajeTemporal('error', 'Solo el administrador puede habilitar.'); return; } if (!window.confirm('Habilitar edicion?')) return; setRolHabilitado(true); actualizarEstadoArea(areaEfectiva, false); desmarcarArea(); setRolGuardado(false); mostrarMensajeTemporal('success', 'Rol habilitado para edicion'); };

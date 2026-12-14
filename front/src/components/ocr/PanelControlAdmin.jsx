@@ -18,7 +18,6 @@ const PanelControlAdmin = ({ isOpen, onClose, areas = [], config, onActualizar, 
   const [busqueda, setBusqueda] = useState('');
   const [mostrarSoloPendientes, setMostrarSoloPendientes] = useState(false);
   const [usuariosActivos, setUsuariosActivos] = useState([]);
-  const [cargandoActivos, setCargandoActivos] = useState(false);
   const prevIsOpen = useRef(false);
 
   // Al abrir el panel, trabajar sobre el mes que el admin tiene visible.
@@ -68,11 +67,9 @@ const PanelControlAdmin = ({ isOpen, onClose, areas = [], config, onActualizar, 
   // ============================================================
   const cargarUsuariosActivos = useCallback(async () => {
     try {
-      setCargandoActivos(true);
       const result = await apiClient.getActiveUsers();
       setUsuariosActivos(result.users || []);
     } catch { /* ignore */ }
-    finally { setCargandoActivos(false); }
   }, []);
 
   useEffect(() => {

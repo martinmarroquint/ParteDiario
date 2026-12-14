@@ -26,7 +26,7 @@ const ModalSolicitudCambioTurno = diferido(() => import('../components/ocr/Modal
 const PanelAdminUsuariosOCR = diferido(() => import('../components/ocr/admin/PanelAdminUsuariosOCR'));
 const MesaDePartes = diferido(() => import('../components/mesapartes/MesaDePartes'));
 const GuidedTour = diferido(() => import('../components/ocr/tour/GuidedTour'));
-import { DEFAULT_GOOGLE_CONFIG, MESES, hojaDelMesActual, nombreHoja, mesActual as mesActualFn, anioActual as anioActualFn, initTurnosDinamicos, postToAppsScript, readSheet, getSheetMetadata } from '../components/ocr/constantes';
+import { DEFAULT_GOOGLE_CONFIG, hojaDelMesActual, nombreHoja, mesActual as mesActualFn, anioActual as anioActualFn, initTurnosDinamicos, postToAppsScript, readSheet, getSheetMetadata } from '../components/ocr/constantes';
 import { apiClient } from '../components/ocr/services/apiClient';
 import { authService } from '../components/ocr/services/authService';
 import { shouldShowTour, resetTour } from '../components/ocr/tour/TourSteps';
@@ -103,8 +103,6 @@ const PanelOCRContent = () => {
   const [esTramite, setEsTramite] = useState(initialSession?.user?.rol === 'tramite_documentario');
   const [esVisualizador, setEsVisualizador] = useState(initialSession?.user?.rol === 'visualizador');
   const [areas, setAreas] = useState([]);
-  const [responsables, setResponsables] = useState([]);
-  const [cargando, setCargando] = useState(false);
   const [todoElPersonal, setTodoElPersonal] = useState([]);
   const [hojasDisponibles, setHojasDisponibles] = useState([]);
   const [mostrarDescansoMedico, setMostrarDescansoMedico] = useState(false);
@@ -116,9 +114,7 @@ const PanelOCRContent = () => {
   const [mostrarCambiosTurno, setMostrarCambiosTurno] = useState(false);
   const [pendingSolicitudesCount, setPendingSolicitudesCount] = useState(0);
   const [pendingMesaPartesCount, setPendingMesaPartesCount] = useState(0);
-  const [gridRefreshKey, setGridRefreshKey] = useState(0);
   const [solicitudAplicada, setSolicitudAplicada] = useState(false);
-  const prevCountRef = useRef(0);
 
   // ============================================================
   // IMPORTANTE: INICIAR EN false - Solo se abre con el botón
@@ -472,7 +468,6 @@ const PanelOCRContent = () => {
     let cancelled = false;
 
     const cargar = async () => {
-      setCargando(true);
       try {
         const [hojas, rows] = await Promise.all([
           getSheetMetadata(),
@@ -504,16 +499,11 @@ const PanelOCRContent = () => {
         setMedicosSistema(medicos);
 
         setAreas([...new Set(rows.slice(1).map(r => r[3]).filter(Boolean))].sort());
-        setResponsables(rows.slice(1).filter(r => r[2]).map(r => ({
-          nombre: r[2].trim(), area: r[3]?.trim() || '', grado: r[1]?.trim() || ''
-        })));
       } catch (e) {
         if (cancelled) return;
         // "No autenticado" es flujo esperado si aún no hay sesión: no es error.
         if (e?.code === 'NOT_AUTHENTICATED') return;
         console.error('Error cargando datos:', e);
-      } finally {
-        if (!cancelled) setCargando(false);
       }
     };
     cargar();
@@ -531,19 +521,6 @@ const PanelOCRContent = () => {
   // ============================================================
   // HANDLERS MEMOIZADOS
   // ============================================================
-  const handleIngresar = useCallback((area, nombreResponsable, admin) => {
-    setAreaSeleccionada(area);
-    setResponsable(nombreResponsable);
-    setEsAdmin(admin);
-    setPantalla('panel');
-    sessionStorage.setItem(STORAGE_SESION, JSON.stringify({
-      area,
-      responsable: nombreResponsable,
-      esAdmin: admin,
-      timestamp: Date.now()
-    }));
-  }, []);
-
   const handleSalir = useCallback(() => {
     handleLogout();
   }, [handleLogout]);
@@ -776,11 +753,8 @@ const PanelOCRContent = () => {
   const cerrarAdminUsuarios = useCallback(() => setMostrarAdminUsuarios(false), []);
   const abrirMesaPartes = useCallback(() => setMostrarMesaPartes(true), []);
   const cerrarMesaPartes = useCallback(() => setMostrarMesaPartes(false), []);
-  const abrirDescansoMedico = useCallback(() => setMostrarDescansoMedico(true), []);
   const cerrarDescansoMedico = useCallback(() => setMostrarDescansoMedico(false), []);
-  const abrirVacaciones = useCallback(() => setMostrarVacaciones(true), []);
   const cerrarVacaciones = useCallback(() => setMostrarVacaciones(false), []);
-  const abrirParteDiario = useCallback(() => setMostrarParteDiario(true), []);
   const cerrarParteDiario = useCallback(() => setMostrarParteDiario(false), []);
   const cerrarCambiosTurno = useCallback(() => {
     setMostrarCambiosTurno(false);
@@ -790,7 +764,6 @@ const PanelOCRContent = () => {
   // Callback when a solicitude is approved → refresh the grid
   const handleCambioAplicado = useCallback(() => {
     setSolicitudAplicada(true);
-    setGridRefreshKey(prev => prev + 1);
     // Invalidate turno cache so next load gets fresh data
     invalidateTurnosCache();
     initTurnosDinamicos();

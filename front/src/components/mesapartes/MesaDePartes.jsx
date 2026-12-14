@@ -1,12 +1,11 @@
 // src/components/mesapartes/MesaDePartes.jsx
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  ArrowLeft, Search, Plus, Send, Calendar, User, Inbox,
-  X, SlidersHorizontal, ChevronLeft, ChevronRight, FileText,
-  CheckCircle, Clock, Mail, File, ArrowDownLeft, CheckSquare
+  ArrowLeft, Search, Plus, Send, Calendar, User, Inbox, X, SlidersHorizontal,
+  ChevronLeft, ChevronRight, FileText, Clock, Mail, File, CheckSquare,
 } from 'lucide-react';
 import apiClient from '../ocr/services/apiClient';
-import { COLOR_PRIMARIO, API_ENDPOINTS, ESTADOS, ESTADOS_DERIVACION, FUENTES } from './constantes';
+import { COLOR_PRIMARIO, API_ENDPOINTS, ESTADOS, ESTADOS_DERIVACION } from './constantes';
 import RegistroDocumento from './RegistroDocumento';
 import ModalVerDocumento from './ModalVerDocumento';
 import ModalDerivarDocumento from './ModalDerivarDocumento';
@@ -299,7 +298,6 @@ const MesaDePartes = ({ onSalir, esAdmin, esTramite, user }) => {
                   {docsPaginados.map((doc) => {
                     const style = ESTADOS[doc.estado] || ESTADOS.REGISTRADO;
                     const derivaciones = doc.derivaciones || [];
-                    const movimientos = doc.movimientos || [];
                     const todasDevueltas = derivaciones.length > 0 && derivaciones.every(d => d.estado === 'DEVUELTO');
                     const algunaPendiente = derivaciones.some(d => d.estado === 'DERIVADO');
 
