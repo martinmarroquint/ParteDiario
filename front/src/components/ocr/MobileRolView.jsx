@@ -333,7 +333,7 @@ const MobileRolView = ({
     guardarSesion(nuevoMes, nuevoAnio);
     cargadoRef.current = false;
     cargandoRef.current = false;
-  }, [mesNavegacion, anioNavegacion]);
+  }, []);
 
   /** Mes vecino que existe en el libro ({mes, anio}) o null. */
   const mesVecino = useCallback((direction) => {
@@ -480,7 +480,7 @@ const MobileRolView = ({
       cargandoRef.current = false;
       setCargando(false);
     }
-  }, [config.sheetId, config.apiKey, hojaSeleccionada, totalDiasMes, areaAsignada, esAdmin, esVisualizador, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, esJefe, esUsuario, user]);
+  }, [config.sheetId, hojaSeleccionada, totalDiasMes, areaAsignada, esAdmin, esVisualizador, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, esJefe, esUsuario, user]);
 
   // Guardar referencia a cargarDatos
   useEffect(() => {
@@ -720,6 +720,9 @@ const MobileRolView = ({
     Object.values(turnos).forEach(f => Object.values(f || {}).forEach(c => { if (c) cnt.set(c, (cnt.get(c) || 0) + 1); }));
     const top = [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
     return [...new Set([...top.slice(0, 8), ...TURNOS_BASE])].filter(c => TURNO_MAP[c]).slice(0, 12);
+    // Solo al cambiar el personal (carga del mes): con `turnos` la barra se
+    // reordenaria en cada toque y el boton cambiaria de lugar bajo el dedo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personal]);
 
   // Deslizar el dedo a izquierda/derecha cambia de semana.

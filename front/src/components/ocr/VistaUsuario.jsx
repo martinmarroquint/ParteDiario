@@ -114,7 +114,7 @@ const VistaUsuario = ({
 
   // Sin persona: los hooks igual se ejecutan (mismo orden en cada render) y
   // recien despues se devuelve null. Antes el return iba antes de los hooks.
-  const turnosEmpleado = (emp && turnos[emp.id]) || {};
+  const turnosEmpleado = useMemo(() => (emp && turnos[emp.id]) || {}, [emp, turnos]);
 
   // Stats
   const stats = useMemo(() => {

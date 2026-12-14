@@ -461,8 +461,9 @@ const PanelOCRContent = () => {
   // cuando el usuario aun no se logueo (consola limpia, sin red).
   // Se re-dispara al loguearse (dependencia [token]).
   // ============================================================
+  const tokenSesion = apiClient.getToken();
   useEffect(() => {
-    const token = apiClient.getToken();
+    const token = tokenSesion;
     if (!token) return;
 
     let cancelled = false;
@@ -509,7 +510,7 @@ const PanelOCRContent = () => {
     cargar();
 
     return () => { cancelled = true; };
-  }, [apiClient.getToken()]);
+  }, [tokenSesion, hojaActiva]);
 
   // Un visualizador global no tiene areas asignadas: arrancar en la primera.
   useEffect(() => {
@@ -832,7 +833,10 @@ const PanelOCRContent = () => {
     user,
     medicosSistema,
     pendingSolicitudesCount,
-    pendingMesaPartesCount
+    pendingMesaPartesCount,
+    abrirAdminUsuarios,
+    abrirMesaPartes,
+    handleRestartTour,
   ]);
 
   // ============================================================

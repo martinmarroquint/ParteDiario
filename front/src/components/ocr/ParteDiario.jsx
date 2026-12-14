@@ -321,7 +321,7 @@ const ParteDiario = ({ isOpen, onClose, todasLasAreas }) => {
       }
       setPersonal(todos); setTurnos(tObj);
     } catch (e) { setError(e.message); } finally { setCargando(false); }
-  }, [mesSeleccionado, totalDiasMes]);
+  }, [mesSeleccionado, anioSeleccionado, totalDiasMes]);
 
   useEffect(() => { if (isOpen) cargarDatos(); }, [isOpen, cargarDatos]);
 

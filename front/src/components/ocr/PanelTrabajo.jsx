@@ -424,8 +424,6 @@ const PanelTrabajo = ({
     } catch (e) { console.error('Error al desmarcar area:', e); }
   }, [config.appsScriptUrl, areaEfectiva, hojaSeleccionada]);
 
-  const hojaAMes = useCallback((hoja) => mesDeHoja(hoja), []);
-
   const cargarHojas = useCallback(async () => {
     try {
       const h = await getSheetMetadata();
@@ -491,7 +489,7 @@ const PanelTrabajo = ({
       cargadoRef.current = true;
     } catch (e) { console.error('Error al cargar datos:', e); setErrorCarga(e.message); }
     finally { cargandoRef.current = false; setCargando(false); }
-  }, [config.sheetId, config.apiKey, hojaSeleccionada, totalDiasMes, areaEfectiva, esAdmin, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, esJefe, esUsuario, user]);
+  }, [hojaSeleccionada, totalDiasMes, areaEfectiva, areaAsignada, areaSeleccionadaJefe, esAdmin, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, esJefe, esUsuario, user]);
 
   // Guardar referencia a cargarDatosIniciales para uso en otros handlers
   useEffect(() => {
@@ -601,7 +599,7 @@ const PanelTrabajo = ({
     if (cargandoRef.current) return;
     cargadoRef.current = false;
     await cargarDatosIniciales();
-  }, [cargarDatosIniciales, cargando]);
+  }, [cargarDatosIniciales]);
 
   const handleHojaChange = useCallback((e) => {
     if (cargandoRef.current) return;
@@ -625,7 +623,7 @@ const PanelTrabajo = ({
     setErrorCarga(null);
     cargadoRef.current = false;
     cargandoRef.current = false;
-  }, [hojaAMes, anioSeleccionado, areaEfectiva]);
+  }, [areaEfectiva]);
 
   const handleAreaChangeJefe = useCallback((nuevaArea) => {
     if (nuevaArea !== areaSeleccionadaJefe) {
@@ -691,7 +689,7 @@ const PanelTrabajo = ({
       }
       setHistorialCambios(lista);
     } catch { console.error('Error al cargar historial de cambios'); }
-  }, []);
+  }, [config.sheetId, config.apiKey]);
 
   const handleAbrirHistorial = useCallback(() => {
     cargarHistorialCambios();
@@ -1135,7 +1133,7 @@ const PanelTrabajo = ({
     setErrorCarga(null);
     cargadoRef.current = false;
     cargandoRef.current = false;
-  }, [anioSeleccionado, areaAsignada, areaEfectiva]);
+  }, [anioSeleccionado, areaEfectiva]);
 
   const handleAnioChangeUsuario = useCallback((e) => {
     if (cargandoRef.current) return;

@@ -74,7 +74,7 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
       attempts++;
       if (attempts > steps.length) {
         // Todos fallaron, terminar tour
-        handleFinish();
+        finalizarRef.current();
         return;
       }
       // Saltar al siguiente paso
@@ -118,6 +118,10 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
     setTargetRect(null);
     if (onComplete) onComplete();
   };
+  // Version siempre actual para el efecto de ubicacion (sin reiniciarlo en
+  // cada render, que es lo que pasaria con handleFinish en las dependencias).
+  const finalizarRef = useRef(handleFinish);
+  finalizarRef.current = handleFinish;
 
   const handleSkip = () => {
     markTourCompleted(user);
