@@ -28,7 +28,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from app.services.sheets_service import GoogleSheetsService
-from app.utils.hojas import es_hoja_mes, hoja_actual
+from app.utils.hojas import es_hoja_mes, hoja_actual, hoy_lima
 
 logger = logging.getLogger(__name__)
 
@@ -323,14 +323,26 @@ async def rol_servicio(
         except (TypeError, ValueError):
             col_plantilla = None
 
+        # Por defecto: HOY en hora de Lima. La plantilla (A1/A2) solo se usa si
+        # la pestana del mes actual aun no existe; antes era el default y,
+        # con la cache de 15 min o A2 sin recalcular, mostraba otro dia.
+        hoy = hoy_lima()
+        mes_hoy = hoja_actual()
         if mes:
             mes_efectivo = mes.strip().upper()
             if not es_hoja_mes(mes_efectivo):
                 raise HTTPException(status_code=400, detail="Mes invalido. Use el nombre de la pestana (ej. NOVIEMBRE o ENERO 2027)")
         else:
-            mes_efectivo = (mes_plantilla or "").strip().upper()
-            if not es_hoja_mes(mes_efectivo):
-                mes_efectivo = hoja_actual()
+            # Lista de pestanas con cache de 5 min (no consulta Google en cada peticion).
+            existentes = (await meses_disponibles()).get("meses") or [mes_hoy]
+            if mes_hoy in existentes:
+                mes_efectivo = mes_hoy
+            else:
+                mes_efectivo = (mes_plantilla or "").strip().upper()
+                if not es_hoja_mes(mes_efectivo):
+                    mes_efectivo = mes_hoy
+        if dia is None and mes_efectivo == mes_hoy:
+            dia = hoy.day
 
         # ------------------------------------------------------------
         # 2) MES (A1:AJ300) y BD (X1:AC500) en PARALELO.
