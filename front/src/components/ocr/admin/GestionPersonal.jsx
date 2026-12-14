@@ -8,10 +8,11 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  X, Loader2, Save, AlertTriangle, CheckCircle2, CalendarPlus, Database, UserPlus,
+  Loader2, Save, AlertTriangle, CheckCircle2, CalendarPlus, Database, UserPlus,
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import { parseHoja, etiquetaHoja, soloHojasMes, MESES } from '../constantes';
+import ModalBase, { claseInput, claseLabel, claseBotonPrimario, claseBotonSecundario } from '../../ui/ModalBase';
 
 const VERDE = '#188C5D';
 
@@ -25,25 +26,8 @@ export const hojasVigentes = (hojas = [], hojaActual = '') => {
   return futuras.length ? futuras : lista.slice(-1);
 };
 
-function Encabezado({ icono: Icono, titulo, subtitulo, onClose }) {
-  return (
-    <div className="px-4 py-3 sm:px-5 sm:py-4 text-white flex items-center justify-between flex-shrink-0" style={{ backgroundColor: VERDE }}>
-      <div className="flex items-center gap-3 min-w-0">
-        <Icono className="w-5 h-5 flex-shrink-0" />
-        <div className="min-w-0">
-          <h3 className="font-bold text-sm sm:text-base">{titulo}</h3>
-          {subtitulo && <p className="text-[10px] sm:text-xs text-white/70 truncate">{subtitulo}</p>}
-        </div>
-      </div>
-      <button onClick={onClose} className="p-1.5 hover:bg-white/20 rounded-lg transition-colors" aria-label="Cerrar">
-        <X className="w-5 h-5" />
-      </button>
-    </div>
-  );
-}
-
-const inputCls = 'w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 bg-white';
-const labelCls = 'block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5';
+const inputCls = claseInput;
+const labelCls = claseLabel;
 
 // ============================================================
 // BANNER: el padron aun no existe
@@ -80,14 +64,16 @@ export function BannerPadron({ origen, hojas, onCreado }) {
           El padrón <strong>PERSONAL</strong> aún no existe. Se muestra el personal de <strong>{etiquetaHoja(origen) || '—'}</strong>.
           Créelo para registrar altas, bajas y traslados una sola vez.
         </p>
-        <select value={hoja} onChange={e => setHoja(e.target.value)} className="px-3 py-2 border border-amber-300 rounded-xl text-sm bg-white">
-          {opciones.map(h => <option key={h} value={h}>{etiquetaHoja(h)}</option>)}
-        </select>
-        <button onClick={crear} disabled={trabajando || !hoja}
-          className="px-4 py-2 text-white rounded-xl text-sm font-semibold disabled:opacity-50 flex items-center gap-2" style={{ backgroundColor: VERDE }}>
-          {trabajando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
-          Crear padrón
-        </button>
+        <div className="flex gap-2 w-full sm:w-auto">
+          <select value={hoja} onChange={e => setHoja(e.target.value)} className="flex-1 sm:flex-none h-11 px-3 border border-amber-300 rounded-xl text-sm bg-white" aria-label="Mes de origen">
+            {opciones.map(h => <option key={h} value={h}>{etiquetaHoja(h)}</option>)}
+          </select>
+          <button onClick={crear} disabled={trabajando || !hoja}
+            className="h-11 px-4 text-white rounded-xl text-sm font-bold disabled:opacity-50 flex items-center gap-2 flex-shrink-0" style={{ backgroundColor: VERDE }}>
+            {trabajando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
+            Crear padrón
+          </button>
+        </div>
       </div>
       {error && <p className="text-xs text-red-600 mt-2">{error}</p>}
       {resultado && <ResumenInicializacion r={resultado} />}
@@ -160,69 +146,75 @@ export function ModalPersona({ modo, persona, areas, grados, hojas, hojaActual, 
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[550] p-2 sm:p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[95vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
-        <Encabezado icono={UserPlus} titulo={titulo} subtitulo={persona?.nombre} onClose={onClose} />
-        <div className="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1">
-          {modo !== 'reactivar' && (
-            <>
-              <div>
-                <label className={labelCls}>DNI {modo === 'alta' && <span className="text-red-400">*</span>}</label>
-                <input value={form.dni} onChange={set('dni')} inputMode="numeric" maxLength={12} className={`${inputCls} font-mono`} placeholder="Ej: 45678912" />
-                {modo === 'alta' && <p className="text-[10px] text-gray-400 mt-1">Será también su usuario de acceso.</p>}
-              </div>
-              <div>
-                <label className={labelCls}>Grado <span className="text-red-400">*</span></label>
-                <input value={form.grado} onChange={set('grado')} list="lista-grados" className={inputCls} placeholder="Ej: SO2 PNP, CIVIL" />
-                <datalist id="lista-grados">{grados.map(g => <option key={g} value={g} />)}</datalist>
-              </div>
-              <div>
-                <label className={labelCls}>Apellidos y nombres <span className="text-red-400">*</span></label>
-                <input value={form.nombre} onChange={set('nombre')} className={inputCls} placeholder="APELLIDO APELLIDO, NOMBRES" />
-              </div>
-            </>
-          )}
-          <div>
-            <label className={labelCls}>Área <span className="text-red-400">*</span></label>
-            <input value={form.area} onChange={set('area')} list="lista-areas" className={inputCls} placeholder="Escriba o elija un área" />
-            <datalist id="lista-areas">{areas.filter(a => a !== 'SIN_SERVICIO').map(a => <option key={a} value={a} />)}</datalist>
-          </div>
-          {modo !== 'reactivar' && (
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <input type="checkbox" checked={form.medico} onChange={set('medico')} className="w-4 h-4 text-emerald-600 rounded" />
-              Es médico
-            </label>
-          )}
-          <div>
-            <label className={labelCls}>Rige desde</label>
-            <select value={desde} onChange={e => setDesde(e.target.value)} className={inputCls}>
-              {vigentes.map(h => <option key={h} value={h}>{etiquetaHoja(h)}</option>)}
-            </select>
-            <p className="text-[10px] text-gray-400 mt-1">
-              Se aplica a esa pestaña y a las siguientes que ya existan. Los meses anteriores no cambian.
-            </p>
-          </div>
-          {modo === 'alta' && (
-            <label className="flex items-center gap-2 text-sm text-gray-700 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2">
-              <input type="checkbox" checked={crearUsuario} onChange={e => setCrearUsuario(e.target.checked)} className="w-4 h-4 text-emerald-600 rounded" />
-              Crear también su usuario de acceso (rol y permisos)
-            </label>
-          )}
-          {error && (
-            <div className="p-3 bg-red-50 border border-red-100 rounded-xl flex items-start gap-2 text-sm text-red-600">
-              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" /><span>{error}</span>
-            </div>
-          )}
-        </div>
-        <div className="px-4 sm:px-5 py-3 border-t border-gray-200 bg-gray-50 flex justify-end gap-2 flex-shrink-0">
-          <button onClick={onClose} className="px-4 py-2.5 border border-gray-200 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-100">Cancelar</button>
-          <button onClick={guardar} disabled={guardando || !desde}
-            className="px-5 py-2.5 text-white rounded-xl text-sm font-bold disabled:opacity-50 flex items-center gap-2" style={{ backgroundColor: VERDE }}>
+    <ModalBase
+      onClose={onClose}
+      bloqueado={guardando}
+      titulo={titulo}
+      subtitulo={persona?.nombre}
+      icono={UserPlus}
+      ancho="sm:max-w-md"
+      z="z-[550]"
+      pie={(
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} disabled={guardando} className={`${claseBotonSecundario} flex-1 sm:flex-none`}>Cancelar</button>
+          <button type="button" onClick={guardar} disabled={guardando || !desde} className={`${claseBotonPrimario} flex-[2] sm:flex-none sm:ml-auto`} style={{ backgroundColor: VERDE }}>
             {guardando ? <><Loader2 className="w-4 h-4 animate-spin" /> Guardando...</> : <><Save className="w-4 h-4" /> Guardar</>}
           </button>
         </div>
+      )}
+    >
+      <div className="space-y-4">
+        {modo !== 'reactivar' && (
+          <>
+            <div>
+              <label htmlFor="gp-dni" className={labelCls}>DNI {modo === 'alta' && <span className="text-red-500">*</span>}</label>
+              <input id="gp-dni" value={form.dni} onChange={set('dni')} inputMode="numeric" maxLength={12} autoComplete="off" className={`${inputCls} font-mono`} placeholder="Ej: 45678912" />
+              {modo === 'alta' && <p className="text-[12px] text-slate-400 mt-1.5">Será también su usuario de acceso.</p>}
+            </div>
+            <div>
+              <label htmlFor="gp-grado" className={labelCls}>Grado <span className="text-red-500">*</span></label>
+              <input id="gp-grado" value={form.grado} onChange={set('grado')} list="lista-grados" autoCapitalize="characters" className={inputCls} placeholder="Ej: SO2 PNP, CIVIL" />
+              <datalist id="lista-grados">{grados.map(g => <option key={g} value={g} />)}</datalist>
+            </div>
+            <div>
+              <label htmlFor="gp-nombre" className={labelCls}>Apellidos y nombres <span className="text-red-500">*</span></label>
+              <input id="gp-nombre" value={form.nombre} onChange={set('nombre')} autoCapitalize="characters" autoComplete="off" className={inputCls} placeholder="APELLIDO APELLIDO, NOMBRES" />
+            </div>
+          </>
+        )}
+        <div>
+          <label htmlFor="gp-area" className={labelCls}>Área <span className="text-red-500">*</span></label>
+          <input id="gp-area" value={form.area} onChange={set('area')} list="lista-areas" autoCapitalize="characters" autoComplete="off" className={inputCls} placeholder="Escriba o elija un área" />
+          <datalist id="lista-areas">{areas.filter(a => a !== 'SIN_SERVICIO').map(a => <option key={a} value={a} />)}</datalist>
+        </div>
+        {modo !== 'reactivar' && (
+          <label className="flex items-center gap-3 min-h-[48px] px-3 rounded-xl border border-slate-200 text-[15px] sm:text-sm font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={form.medico} onChange={set('medico')} className="w-5 h-5 text-emerald-600 rounded" />
+            Es médico
+          </label>
+        )}
+        <div>
+          <label htmlFor="gp-desde" className={labelCls}>Rige desde</label>
+          <select id="gp-desde" value={desde} onChange={e => setDesde(e.target.value)} className={inputCls}>
+            {vigentes.map(h => <option key={h} value={h}>{etiquetaHoja(h)}</option>)}
+          </select>
+          <p className="text-[12px] text-slate-400 mt-1.5">
+            Se aplica a esa pestaña y a las siguientes que ya existan. Los meses anteriores no cambian.
+          </p>
+        </div>
+        {modo === 'alta' && (
+          <label className="flex items-center gap-3 min-h-[48px] px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[14px] sm:text-sm font-semibold text-emerald-900 cursor-pointer">
+            <input type="checkbox" checked={crearUsuario} onChange={e => setCrearUsuario(e.target.checked)} className="w-5 h-5 text-emerald-600 rounded flex-shrink-0" />
+            Darle también acceso al sistema (usuario y contraseña)
+          </label>
+        )}
+        {error && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-sm font-semibold text-red-700" role="alert">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" /><span>{error}</span>
+          </div>
+        )}
       </div>
-    </div>
+    </ModalBase>
   );
 }
 
@@ -286,10 +278,28 @@ export function ModalPrepararAnio({ hojas, onClose, onGenerado }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[550] p-2 sm:p-4" onClick={trabajando ? undefined : onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[95vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
-        <Encabezado icono={CalendarPlus} titulo="Preparar año" subtitulo="Crea las pestañas de cada mes con el personal del padrón" onClose={trabajando ? () => {} : onClose} />
-        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+    <ModalBase
+      onClose={onClose}
+      bloqueado={trabajando}
+      titulo="Preparar año"
+      subtitulo="Crea las pestañas de cada mes con el personal del padrón"
+      icono={CalendarPlus}
+      ancho="sm:max-w-lg"
+      z="z-[550]"
+      pie={(
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <span className="text-[13px] sm:text-xs font-semibold text-slate-500 text-center sm:text-left">{faltantes.length ? `${faltantes.length} mes(es) por crear` : `${anio} completo`}</span>
+          <div className="flex gap-2 sm:ml-auto">
+            <button type="button" onClick={onClose} disabled={trabajando} className={`${claseBotonSecundario} flex-1 sm:flex-none`}>Cerrar</button>
+            <button type="button" onClick={generar} disabled={trabajando || cargando || !faltantes.length || !plantilla}
+              className={`${claseBotonPrimario} flex-[2] sm:flex-none`} style={{ backgroundColor: VERDE }}>
+              {trabajando ? <><Loader2 className="w-4 h-4 animate-spin" /> Generando...</> : <><CalendarPlus className="w-4 h-4" /> Generar meses</>}
+            </button>
+          </div>
+        </div>
+      )}
+    >
+        <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelCls}>Año</label>
@@ -325,17 +335,6 @@ export function ModalPrepararAnio({ hojas, onClose, onGenerado }) {
             </div>
           )}
         </div>
-        <div className="px-4 sm:px-5 py-3 border-t border-gray-200 bg-gray-50 flex items-center justify-between gap-2 flex-shrink-0">
-          <span className="text-xs text-gray-500">{faltantes.length ? `${faltantes.length} mes(es) por crear` : `${anio} completo`}</span>
-          <div className="flex gap-2">
-            <button onClick={onClose} disabled={trabajando} className="px-4 py-2.5 border border-gray-200 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-100 disabled:opacity-50">Cerrar</button>
-            <button onClick={generar} disabled={trabajando || cargando || !faltantes.length || !plantilla}
-              className="px-5 py-2.5 text-white rounded-xl text-sm font-bold disabled:opacity-50 flex items-center gap-2" style={{ backgroundColor: VERDE }}>
-              {trabajando ? <><Loader2 className="w-4 h-4 animate-spin" /> Generando...</> : <><CalendarPlus className="w-4 h-4" /> Generar meses</>}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    </ModalBase>
   );
 }

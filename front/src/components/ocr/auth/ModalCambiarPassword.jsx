@@ -1,24 +1,25 @@
 // src/components/ocr/auth/ModalCambiarPassword.jsx
-// Modal para cambiar contraseña del usuario autenticado
+// Cambiar la contrasena del usuario autenticado.
 
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Loader2, Eye, EyeOff, CheckCircle2, AlertCircle, Key } from 'lucide-react';
+import { Loader2, Key, CheckCircle2, Lock } from 'lucide-react';
+import ModalBase, {
+  CampoClave, MedidorClave, Aviso, claseLabel, claseBotonPrimario, claseBotonSecundario, COLOR_MODAL,
+} from '../../ui/ModalBase';
 
-const ModalCambiarPassword = ({ 
-  isOpen, 
-  onClose, 
+const ModalCambiarPassword = ({
+  isOpen,
+  onClose,
   onCambiarPassword,
   usuarioNombre = '',
-  loading = false
 }) => {
   const [passwordActual, setPasswordActual] = useState('');
   const [passwordNueva, setPasswordNueva] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [mostrarPassword, setMostrarPassword] = useState(false);
+  const [ver, setVer] = useState(false);
   const [error, setError] = useState('');
   const [exito, setExito] = useState(false);
   const [guardando, setGuardando] = useState(false);
-
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -29,197 +30,94 @@ const ModalCambiarPassword = ({
       setError('');
       setExito(false);
       setGuardando(false);
-      setTimeout(() => inputRef.current?.focus(), 100);
+      setVer(false);
+      if (window.matchMedia?.('(min-width: 640px)').matches) setTimeout(() => inputRef.current?.focus(), 120);
     }
   }, [isOpen]);
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     setError('');
-
-    if (!passwordActual || passwordActual.length < 3) {
-      setError('La contraseña actual es obligatoria');
-      return;
-    }
-
-    if (!passwordNueva || passwordNueva.length < 6) {
-      setError('La nueva contraseña debe tener al menos 6 caracteres');
-      return;
-    }
-
-    if (passwordNueva !== confirmPassword) {
-      setError('Las contraseñas no coinciden');
-      return;
-    }
-
-    if (passwordNueva === passwordActual) {
-      setError('La nueva contraseña debe ser diferente a la actual');
-      return;
-    }
+    if (!passwordActual || passwordActual.length < 3) { setError('Ingrese su contraseña actual'); return; }
+    if (!passwordNueva || passwordNueva.length < 6) { setError('La nueva contraseña debe tener al menos 6 caracteres'); return; }
+    if (passwordNueva !== confirmPassword) { setError('Las contraseñas nuevas no coinciden'); return; }
+    if (passwordNueva === passwordActual) { setError('La nueva contraseña debe ser diferente a la actual'); return; }
 
     setGuardando(true);
-
     try {
       const result = await onCambiarPassword(passwordActual, passwordNueva);
-      
-      if (result.success) {
+      if (result?.success) {
         setExito(true);
-        setTimeout(() => {
-          onClose();
-        }, 2000);
+        setTimeout(() => onClose(), 1800);
       } else {
-        setError(result.error || 'Error al cambiar la contraseña');
+        setError(result?.error || 'No se pudo cambiar la contraseña');
       }
     } catch (err) {
-      setError(err.message || 'Error al cambiar la contraseña');
+      setError(err.message || 'No se pudo cambiar la contraseña');
     } finally {
       setGuardando(false);
     }
   };
 
   if (!isOpen) return null;
+  const noCoinciden = confirmPassword && passwordNueva !== confirmPassword;
 
   return (
-    <div 
-      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[500] p-2 sm:p-4"
-      onClick={onClose}
-    >
-      <div 
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[95vh] overflow-hidden flex flex-col"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Encabezado */}
-        <div 
-          className="px-4 py-3 sm:px-5 sm:py-4 text-white flex items-center justify-between flex-shrink-0"
-          style={{ backgroundColor: '#188C5D' }}
-        >
-          <div className="flex items-center gap-3">
-            <Key className="w-5 h-5" />
-            <div>
-              <h3 className="font-bold text-sm sm:text-base">Cambiar Contraseña</h3>
-              <p className="text-[10px] sm:text-xs text-white/70 truncate">
-                {usuarioNombre || 'Usuario'}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
-            disabled={guardando}
-          >
-            <X className="w-5 h-5" />
+    <ModalBase
+      onClose={onClose}
+      bloqueado={guardando}
+      titulo="Cambiar contraseña"
+      subtitulo={usuarioNombre || 'Mi cuenta'}
+      icono={Key}
+      ancho="sm:max-w-md"
+      z="z-[500]"
+      pie={exito ? null : (
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} disabled={guardando} className={`${claseBotonSecundario} flex-1 sm:flex-none`}>Cancelar</button>
+          <button type="button" onClick={handleSubmit} disabled={guardando} className={`${claseBotonPrimario} flex-[2] sm:flex-none sm:ml-auto`} style={{ backgroundColor: COLOR_MODAL }}>
+            {guardando ? <><Loader2 className="w-4 h-4 animate-spin" /> Actualizando...</> : <><Lock className="w-4 h-4" /> Cambiar contraseña</>}
           </button>
         </div>
-
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
-          {/* Contraseña Actual */}
+      )}
+    >
+      {exito ? (
+        <div className="py-8 text-center" role="status">
+          <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 grid place-items-center mx-auto mb-3">
+            <CheckCircle2 className="w-9 h-9" />
+          </div>
+          <p className="text-lg font-extrabold text-slate-900">Contraseña actualizada</p>
+          <p className="text-sm text-slate-500 mt-1">Úsela la próxima vez que inicie sesión.</p>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Campo oculto para que el gestor de contrasenas asocie la cuenta */}
+          <input type="text" name="username" autoComplete="username" value={usuarioNombre} readOnly hidden />
           <div>
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-              Contraseña Actual <span className="text-red-400">*</span>
-            </label>
-            <div className="relative">
-              <input
-                ref={inputRef}
-                type={mostrarPassword ? 'text' : 'password'}
-                value={passwordActual}
-                onChange={e => setPasswordActual(e.target.value)}
-                placeholder="Ingresa tu contraseña actual"
-                className="w-full px-3 py-2.5 pr-10 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 bg-white"
-                disabled={guardando || exito}
-              />
-              <button
-                type="button"
-                onClick={() => setMostrarPassword(!mostrarPassword)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100"
-              >
-                {mostrarPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
+            <label htmlFor="cp-actual" className={claseLabel}>Contraseña actual</label>
+            <CampoClave id="cp-actual" ref={inputRef} value={passwordActual} autoComplete="current-password"
+              onChange={e => { setPasswordActual(e.target.value); setError(''); }}
+              placeholder="Su contraseña actual" disabled={guardando} visible={ver} onVisible={setVer} />
           </div>
-
-          {/* Nueva Contraseña */}
           <div>
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-              Nueva Contraseña <span className="text-red-400">*</span>
-            </label>
-            <div className="relative">
-              <input
-                type={mostrarPassword ? 'text' : 'password'}
-                value={passwordNueva}
-                onChange={e => setPasswordNueva(e.target.value)}
-                placeholder="Mínimo 6 caracteres"
-                className="w-full px-3 py-2.5 pr-10 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 bg-white font-mono"
-                disabled={guardando || exito}
-              />
-              <button
-                type="button"
-                onClick={() => setMostrarPassword(!mostrarPassword)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100"
-              >
-                {mostrarPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-            <p className="text-[10px] text-gray-400 mt-1">
-              Elige una contraseña que puedas recordar. Mínimo 6 caracteres.
-            </p>
+            <label htmlFor="cp-nueva" className={claseLabel}>Nueva contraseña</label>
+            <CampoClave id="cp-nueva" value={passwordNueva} autoComplete="new-password"
+              onChange={e => { setPasswordNueva(e.target.value); setError(''); }}
+              placeholder="Mínimo 6 caracteres" disabled={guardando} visible={ver} onVisible={setVer} />
+            <MedidorClave clave={passwordNueva} />
           </div>
-
-          {/* Confirmar Contraseña */}
           <div>
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-              Confirmar Contraseña <span className="text-red-400">*</span>
-            </label>
-            <input
-              type={mostrarPassword ? 'text' : 'password'}
-              value={confirmPassword}
-              onChange={e => setConfirmPassword(e.target.value)}
-              placeholder="Confirma la nueva contraseña"
-              className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 bg-white font-mono"
-              disabled={guardando || exito}
-            />
+            <label htmlFor="cp-confirmar" className={claseLabel}>Repetir nueva contraseña</label>
+            <CampoClave id="cp-confirmar" value={confirmPassword} autoComplete="new-password"
+              onChange={e => { setConfirmPassword(e.target.value); setError(''); }}
+              placeholder="Escríbala otra vez" disabled={guardando} visible={ver} onVisible={setVer} error={noCoinciden} />
+            {noCoinciden && <p className="text-[13px] text-red-600 mt-1.5">No coincide con la nueva contraseña.</p>}
           </div>
-
-          {/* Mensajes */}
-          {error && (
-            <div className="p-3 bg-red-50 border border-red-100 rounded-xl flex items-start gap-2 text-sm text-red-600">
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <span className="font-medium">{error}</span>
-            </div>
-          )}
-
-          {exito && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-sm text-emerald-700">
-              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-              <span className="font-medium">Contraseña actualizada exitosamente</span>
-            </div>
-          )}
-
-          {/* Botones */}
-          <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 border border-gray-200 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-100 transition-colors"
-              disabled={guardando}
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={guardando || exito}
-              className="px-5 py-2.5 text-white rounded-xl text-sm font-bold transition-all disabled:opacity-50 shadow-md hover:shadow-lg flex items-center gap-2"
-              style={{ backgroundColor: '#188C5D' }}
-            >
-              {guardando ? (
-                <><Loader2 className="w-4 h-4 animate-spin" /> Actualizando...</>
-              ) : (
-                <><Key className="w-4 h-4" /> Cambiar Contraseña</>
-              )}
-            </button>
-          </div>
+          {error && <Aviso>{error}</Aviso>}
+          <p className="text-[12px] text-slate-500">Consejo: combine letras y números, y no use su DNI.</p>
+          <button type="submit" className="hidden" tabIndex={-1} aria-hidden="true" />
         </form>
-      </div>
-    </div>
+      )}
+    </ModalBase>
   );
 };
 

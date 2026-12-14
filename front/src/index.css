@@ -18,6 +18,31 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* ============================================================
+   MODALES (components/ui/ModalBase.jsx)
+   Celular: sube desde abajo. PC: aparece centrado.
+   ============================================================ */
+@keyframes modal-fondo-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modal-hoja-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes modal-pop-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+.modal-fondo { animation: modal-fondo-in 0.2s ease-out; }
+.modal-panel { animation: modal-hoja-in 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
+@media (min-width: 640px) {
+  .modal-panel { animation: modal-pop-in 0.2s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-fondo, .modal-panel { animation: none; }
+}
+
+/* Celular: campos a 16px para que iOS no haga zoom al tocarlos. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* Mesa de Partes animations */
 @keyframes slide-up {
   from { transform: translateY(40px); opacity: 0.8; }

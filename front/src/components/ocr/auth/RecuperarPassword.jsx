@@ -1,95 +1,48 @@
 // src/components/ocr/auth/RecuperarPassword.jsx
-// Modal informativo: contactar al encargado para recuperar contraseña
+// Informativo: como recuperar el acceso (lo restablece el administrador).
 
-import React, { useEffect, useRef } from 'react';
-import { X, Shield, ArrowLeft, Phone, MessageSquare } from 'lucide-react';
+import React from 'react';
+import { ShieldQuestion, ArrowLeft, UserCog, IdCard, KeyRound } from 'lucide-react';
+import ModalBase, { claseBotonPrimario, COLOR_MODAL } from '../../ui/ModalBase';
 
-const RecuperarPassword = ({ 
-  isOpen, 
-  onClose, 
-  onVolverLogin 
-}) => {
-  const closedRef = useRef(null);
+const PASOS = [
+  { icono: UserCog, titulo: 'Contacte al administrador', texto: 'Comuníquese con el encargado del sistema de su unidad.' },
+  { icono: IdCard, titulo: 'Indique su DNI', texto: 'Su usuario de ingreso normalmente es su número de DNI.' },
+  { icono: KeyRound, titulo: 'Reciba una clave temporal', texto: 'Al ingresar, el sistema le pedirá crear una nueva contraseña.' },
+];
 
-  useEffect(() => {
-    if (isOpen) {
-      closedRef.current?.focus();
-    }
-  }, [isOpen]);
-
+const RecuperarPassword = ({ isOpen, onClose, onVolverLogin }) => {
   if (!isOpen) return null;
-
   return (
-    <div 
-      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[500] p-2 sm:p-4"
-      onClick={onClose}
+    <ModalBase
+      onClose={onClose}
+      titulo="¿Olvidó su contraseña?"
+      subtitulo="El administrador restablece el acceso"
+      icono={ShieldQuestion}
+      ancho="sm:max-w-md"
+      z="z-[500]"
+      pie={(
+        <button type="button" onClick={onVolverLogin} className={`${claseBotonPrimario} w-full`} style={{ backgroundColor: COLOR_MODAL }}>
+          <ArrowLeft className="w-5 h-5" /> Volver al inicio de sesión
+        </button>
+      )}
     >
-      <div 
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Encabezado */}
-        <div 
-          className="px-4 py-3 sm:px-5 sm:py-4 text-white flex items-center justify-between"
-          style={{ backgroundColor: '#188C5D' }}
-        >
-          <div className="flex items-center gap-3">
-            <Shield className="w-5 h-5" />
-            <div>
-              <h3 className="font-bold text-sm sm:text-base">Recuperar Contraseña</h3>
-              <p className="text-[10px] sm:text-xs text-white/70">
-                Contacta al administrador del sistema
-              </p>
-            </div>
-          </div>
-          <button
-            ref={closedRef}
-            onClick={onClose}
-            className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Contenido */}
-        <div className="p-5 space-y-4">
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
-            <p className="text-sm text-blue-800 font-medium mb-2">
-              Para recuperar tu contraseña, comunícate directamente con el encargado del sistema.
-            </p>
-            <p className="text-xs text-blue-600">
-              El administrador podrá restablecer tu acceso de forma segura.
-            </p>
-          </div>
-
-          <div className="bg-gray-50 rounded-xl p-4 space-y-3">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-              Encargado del Sistema
-            </p>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center">
-                <Shield className="w-5 h-5 text-emerald-600" />
-              </div>
-              <div>
-                <p className="text-sm font-bold text-gray-800">Administrador OCR</p>
-                <p className="text-xs text-gray-500">Hospital Regional Policial Arequipa</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <button
-              ref={closedRef}
-              onClick={onVolverLogin}
-              className="w-full py-2.5 text-white rounded-xl text-sm font-bold transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2"
-              style={{ backgroundColor: '#188C5D' }}
-            >
-              <ArrowLeft className="w-4 h-4" /> Volver al inicio de sesión
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      <ol className="space-y-3">
+        {PASOS.map(({ icono: Icono, titulo, texto }, i) => (
+          <li key={titulo} className="flex gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-100">
+            <span className="relative w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 grid place-items-center flex-shrink-0">
+              <Icono className="w-5 h-5" />
+              <span className="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full bg-white border border-emerald-200 text-[11px] font-extrabold text-emerald-700 grid place-items-center">{i + 1}</span>
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[15px] sm:text-sm font-bold text-slate-900">{titulo}</span>
+              <span className="block text-[13px] text-slate-500 mt-0.5">{texto}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-4 text-[13px] text-slate-500 text-center">Hospital Regional Policial Arequipa · Administrador OCR</p>
+    </ModalBase>
   );
 };
 

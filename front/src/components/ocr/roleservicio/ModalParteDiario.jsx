@@ -11,7 +11,7 @@ import { X, Loader2, FileDown, AlertTriangle, FileWarning } from 'lucide-react';
 import { usePDF } from '@react-pdf/renderer';
 import apiClient from '../services/apiClient';
 import RolServicioPDF from '@/pages/RolServicioPDF';
-import DocumentoRol, { useMesesLibro, etiquetaMesLibro, formatearDia } from './DocumentoRol';
+import DocumentoRol, { useMesesLibro, etiquetaMesLibro, formatearDia, hoyParteDiario, esParteDeHoy } from './DocumentoRol';
 
 // Descarga un blob URL creando un <a> temporal
 function descargarUrl(url, filename) {
@@ -64,16 +64,41 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
       setData(res);
       setMes(res.mes);
       setDia(String(res.dia));
+      return true;
     } catch (e) {
       setError(e.message || 'No se pudo cargar el rol de servicio.');
+      return false;
     } finally {
       setLoading(false);
     }
   }, []);
 
+  // Siempre se pide HOY explicitamente (hora de Lima). Si la pestana del mes
+  // aun no existe, se cae al dia por defecto del backend.
+  const cargarHoy = useCallback(async () => {
+    const h = hoyParteDiario();
+    const ok = await cargar(h.mes, h.dia);
+    if (!ok) await cargar('', '');
+  }, [cargar]);
+
+  // Si se estaba viendo HOY y cambia la fecha (pasada la medianoche, o al
+  // volver a la pestana otro dia), se pasa solo al nuevo dia.
+  const seguirHoyRef = useRef(true);
+  useEffect(() => { if (data) seguirHoyRef.current = esParteDeHoy(data); }, [data]);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const revisar = () => {
+      if (document.visibilityState !== 'visible' || !seguirHoyRef.current) return;
+      if (data && !esParteDeHoy(data)) cargarHoy();
+    };
+    const id = setInterval(revisar, 60000);
+    document.addEventListener('visibilitychange', revisar);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', revisar); };
+  }, [isOpen, data, cargarHoy]);
+
   // Carga al abrir el modal
   useEffect(() => {
-    if (isOpen) cargar('', '');
+    if (isOpen) cargarHoy();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -134,10 +159,10 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
   const generando = pdf.loading && descargarPendiente;
 
   return (
-    <div className="fixed inset-0 z-[300] bg-black/50 backdrop-blur-sm flex items-center justify-center p-2">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[92vh] overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-[400] bg-slate-900/55 modal-fondo flex items-stretch sm:items-center justify-center sm:p-4">
+      <div className="modal-panel bg-white sm:rounded-2xl shadow-2xl w-full sm:max-w-6xl h-[100dvh] sm:h-auto sm:max-h-[92vh] overflow-hidden flex flex-col">
         {/* HEADER del modal */}
-        <div className="px-5 py-3 flex items-center justify-between border-b border-gray-200 bg-gray-50">
+        <div className="flex-shrink-0 px-4 sm:px-5 pt-[max(env(safe-area-inset-top),12px)] pb-3 sm:py-3 flex items-center justify-between border-b border-gray-200 bg-gray-50">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">ROL</div>
             <div>
@@ -146,20 +171,20 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={onClose} className="p-2 hover:bg-gray-200 rounded-lg transition-colors" title="Cerrar">
+            <button onClick={onClose} className="w-10 h-10 grid place-items-center hover:bg-gray-200 rounded-full transition-colors" title="Cerrar" aria-label="Cerrar">
               <X className="w-5 h-5 text-gray-600" />
             </button>
           </div>
         </div>
 
         {/* CONTROLES mes/dia */}
-        <div className="px-5 py-2.5 border-b border-gray-200 bg-white flex items-center gap-3 flex-wrap">
-          <label className="flex items-center gap-1.5 text-xs text-gray-600">
+        <div className="flex-shrink-0 px-4 sm:px-5 py-2.5 border-b border-gray-200 bg-white grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3 sm:flex-wrap">
+          <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold sm:font-normal text-gray-600">
             Mes
             <select
               value={mes}
               onChange={(e) => cambiarMes(e.target.value)}
-              className="border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none"
+              className="w-full sm:w-auto h-11 sm:h-auto border border-gray-300 rounded-xl sm:rounded-lg px-2 sm:py-1.5 text-sm sm:text-xs bg-white focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none"
             >
               {mesesLibro.map((m) => (
                 <option key={m} value={m}>{etiquetaMesLibro(m)}</option>
@@ -167,12 +192,12 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
             </select>
           </label>
 
-          <label className="flex items-center gap-1.5 text-xs text-gray-600">
+          <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold sm:font-normal text-gray-600">
             Dia
             <select
               value={dia}
               onChange={(e) => cambiarDia(e.target.value)}
-              className="border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none"
+              className="w-full sm:w-auto h-11 sm:h-auto border border-gray-300 rounded-xl sm:rounded-lg px-2 sm:py-1.5 text-sm sm:text-xs bg-white focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none"
             >
               {(data?.dias_disponibles || []).map((d) => (
                 <option key={d.dia} value={String(d.dia)}>{formatearDia(d.header)}</option>
@@ -180,12 +205,19 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
             </select>
           </label>
 
+          {data && !esParteDeHoy(data) && (
+            <button onClick={cargarHoy} disabled={loading}
+              className="col-span-2 sm:col-auto h-11 sm:h-auto px-3 sm:py-1.5 rounded-xl sm:rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 text-sm sm:text-xs font-bold disabled:opacity-60">
+              Ir a hoy
+            </button>
+          )}
+
           {/* Descarga PDF — se genera SOLO al hacer clic */}
           {data && (
             <button
               onClick={manejarDescarga}
               disabled={generando}
-              className="ml-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-60 disabled:cursor-wait"
+              className="col-span-2 sm:ml-auto h-11 sm:h-auto px-4 sm:py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl sm:rounded-lg text-sm sm:text-xs font-bold sm:font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 disabled:cursor-wait"
               title="Genera y descarga el PDF del parte diario"
             >
               {generando ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
@@ -197,7 +229,7 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
         </div>
 
         {/* CONTENIDO con scroll — solo vertical, nunca horizontal */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 bg-gray-100">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-4 pb-[max(env(safe-area-inset-bottom),8px)] bg-gray-100">
           {loading && !data ? (
             <div className="flex items-center justify-center h-64">
               <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />

@@ -283,15 +283,16 @@ const ModalRegistroVacaciones = ({
 
   return (
     <div 
-      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[250] p-2 sm:p-4" 
+      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] modal-fondo flex items-end sm:items-center justify-center z-[250] sm:p-4" 
       onClick={() => { resetForm(); onClose(); }}
     >
       <div 
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[95vh] sm:max-h-[90vh] overflow-hidden flex flex-col" 
+        className="modal-panel bg-white rounded-t-[28px] sm:rounded-2xl shadow-2xl w-full sm:max-w-lg max-h-[92dvh] sm:max-h-[90vh] overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)] sm:pb-0" 
         onClick={e => e.stopPropagation()}
       >
         
-        <div className="px-4 py-3 sm:px-5 sm:py-4 text-white flex items-center justify-between" style={{ backgroundColor: COLOR_PRIMARIO }}>
+        <div className="relative flex-shrink-0 px-4 pt-5 pb-3.5 sm:px-5 sm:py-4 text-white flex items-center justify-between" style={{ backgroundColor: COLOR_PRIMARIO }}>
+          <span className="sm:hidden absolute top-2 left-1/2 -translate-x-1/2 w-10 h-1.5 rounded-full bg-white/40" aria-hidden="true" />
           <div className="flex items-center gap-2">
             <Umbrella className="w-5 h-5" />
             <div>

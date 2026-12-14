@@ -9,17 +9,32 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  Search, X, ChevronLeft, ChevronRight, Save,
-  CheckCircle2, AlertTriangle, Clock, User, Loader2, Shield, FileText, Inbox,
-  History, RefreshCw, XCircle, Square, CheckSquare, Trash2,
-  ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer
+  Search, X, Save, CheckCircle2, AlertTriangle, User, Loader2, Shield, FileText, Inbox,
+  History, RefreshCw, XCircle, Trash2, ArrowLeft, Repeat, Stethoscope, LayoutGrid,
+  ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer, Info, Lock, Eye,
+  ChevronDown, ClipboardList
 } from 'lucide-react';
+import {
+  SEMANA, slotsSemana as calcularSlotsSemana, semanaInicial, semanaDelDia, totalSemanasMes, rangoSemana,
+} from './movil/calendario';
+import {
+  FilaEmpleado, CabeceraSemana, NavegadorMes, SelectorMes, PaletaTurnos, VistaMiRol,
+  HojaInferior, EsqueletoLista, vibrar, SelectorArea,
+} from './movil/MovilUI';
+
+/** Dia con el que abre un mes: hoy si es el mes actual; si no, el 1. */
+const diaInicialMes = (mes, anio) => {
+  const h = new Date();
+  return h.getMonth() + 1 === mes && h.getFullYear() === anio ? h.getDate() : 1;
+};
+/** Turnos que siempre aparecen en la barra rapida. */
+const TURNOS_BASE = ['M', 'T', 'N', 'MT', 'F', '24', 'V', 'DM'];
 import {
   TURNO_MAP, NOMBRE_A_CODIGO, HOJA_CAMBIOS, MESES, ANIOS, COLOR_PRIMARIO,
   DEFAULT_GOOGLE_CONFIG, postToAppsScript, readSheet, getSheetMetadata,
   ordenarPersonalPorGrado, esPersonalCivil,
   soloHojasMes, hojaInicialParaArea, hojaDelMesActual,
-  nombreHoja, parseHoja, aniosDeHojas, mesesDeAnio, hojaVecina, hojaParaAnio,
+  nombreHoja, parseHoja, aniosDeHojas, mesesDeAnio, hojaVecina,
   valorACodigo, codigoATexto
 } from './constantes';
 import { colaGuardado } from './services/colaGuardado';
@@ -30,6 +45,7 @@ import ModalSolicitudCambioTurno from './ModalSolicitudCambioTurno';
 import ModalDescansoMedico from './ModalDescansoMedico';
 import PanelControlAdmin from './PanelControlAdmin';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
+import ModalParteDiario from './roleservicio/ModalParteDiario';
 import ImpresionRol from './ImpresionRol';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import PanelAdminUsuariosOCR from './admin/PanelAdminUsuariosOCR';
@@ -63,43 +79,6 @@ const guardarSesion = (mes, anio) => {
   } catch { void 0; }
 };
 
-/**
- * Semana de calendario (Domingo..Sabado) numero `semana` del mes de `fechaBase`.
- * Devuelve 7 posiciones: null para los dias que caen en otro mes, asi cada
- * dia queda bajo la letra correcta (antes la semana 1 era siempre 1..7 y, si
- * el mes empezaba en martes, el dia 1 aparecia bajo la "D").
- */
-const getSlotsSemana = (fechaBase, semana) => {
-  const dias = [];
-  const inicio = new Date(fechaBase.getFullYear(), fechaBase.getMonth(), 1);
-  inicio.setDate(1 - inicio.getDay() + semana * 7);
-  const mesActual = fechaBase.getMonth();
-  for (let i = 0; i < 7; i++) {
-    const fecha = new Date(inicio);
-    fecha.setDate(fecha.getDate() + i);
-    if (fecha.getMonth() !== mesActual) { dias.push(null); continue; }
-    dias.push({
-      fecha: `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`,
-      dia: fecha.getDate(),
-      diaSemana: fecha.getDay(),
-      esFinDeSemana: fecha.getDay() === 0 || fecha.getDay() === 6,
-      esHoy: fecha.toDateString() === new Date().toDateString()
-    });
-  }
-  return dias;
-};
-
-/** Semana (0..) que contiene el dia de hoy si el mes es el actual; si no, 0. */
-const semanaInicial = (mes, anio) => {
-  const hoy = new Date();
-  if (hoy.getMonth() + 1 !== mes || hoy.getFullYear() !== anio) return 0;
-  const primerDow = new Date(anio, mes - 1, 1).getDay();
-  return Math.floor((hoy.getDate() - 1 + primerDow) / 7);
-};
-
-const DIAS_SEMANA_NOMBRES = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
-const DIAS_SEMANA_COMPLETOS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-
 const columnaLetra = (numero) => {
   let letra = ''; let n = numero;
   while (n >= 0) { letra = String.fromCharCode(65 + (n % 26)) + letra; n = Math.floor(n / 26) - 1; }
@@ -117,78 +96,6 @@ const esFilaPropia = (persona, usuario) => {
   const nombre = String(usuario.nombre || '').trim().toLowerCase();
   return !!nombre && String(persona.nombre || '').trim().toLowerCase() === nombre;
 };
-
-// ============================================
-// TARJETA DE UN TRABAJADOR (memorizada)
-// ============================================
-// Solo se vuelve a dibujar si cambian SUS turnos, la semana o su seleccion:
-// con cientos de personas en pantalla (admin) cada toque queda instantaneo.
-const FilaEmpleado = React.memo(function FilaEmpleado({
-  emp, turnosEmp, slots, celdasModificadas, seleccionado, francosInvalidos,
-  rolHabilitado, esAdmin, onToggle, onDia, onKey, onCambio,
-}) {
-  let horasSemana = 0;
-  slots.forEach(d => { if (d) { const t = TURNO_MAP[turnosEmp?.[d.dia] || '']; if (t?.horas) horasSemana += t.horas; } });
-  return (
-    <div data-empleado-id={emp.id} className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${francosInvalidos ? 'border-red-300 ring-1 ring-red-200' : ''} ${seleccionado ? 'border-emerald-400 ring-2 ring-emerald-200' : ''}`}>
-      <div className="px-3 py-2.5 flex items-center justify-between border-b border-gray-50">
-        {rolHabilitado && (
-          <button onClick={() => onToggle(emp.id)} aria-label="Seleccionar" className={`p-2 rounded-lg flex-shrink-0 transition-colors mr-1 ${seleccionado ? 'bg-emerald-100 text-emerald-600' : 'text-gray-300'}`}>
-            {seleccionado ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5" />}
-          </button>
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-semibold text-gray-500 uppercase truncate">{emp.grado}{esAdmin && emp.area ? ` · ${emp.area}` : ''}</p>
-          <p className="text-sm font-bold text-gray-800 truncate">{emp.nombre}</p>
-          {emp.dni && <p className="text-[10px] text-gray-400">DNI: {emp.dni}</p>}
-        </div>
-        <div className="flex items-center gap-1 flex-shrink-0 ml-2">
-          <div className="text-right"><p className="text-lg font-bold" style={{ color: COLOR_PRIMARIO }}>{horasSemana}h</p><p className="text-[10px] text-gray-400 -mt-1">sem</p></div>
-          {esAdmin && <button onClick={(e) => { e.stopPropagation(); onCambio(emp); }} className="p-2 hover:bg-amber-50 rounded-lg transition-colors active:scale-90" title="Registrar cambio con historial" aria-label="Registrar cambio"><FileText className="w-4 h-4 text-amber-500" /></button>}
-        </div>
-      </div>
-      <div className="px-3 py-2.5">
-        <div className="grid grid-cols-7 gap-1 mb-1">
-          {DIAS_SEMANA_NOMBRES.map((d, i) => (<div key={i} className={`text-center text-[10px] font-semibold ${i === 0 || i === 6 ? 'text-gray-300' : 'text-gray-400'}`}>{d}</div>))}
-        </div>
-        <div className="grid grid-cols-7 gap-1.5">
-          {slots.map((d, i) => {
-            if (!d) return <div key={`vacio-${i}`} className="aspect-square" />;
-            const codigo = turnosEmp?.[d.dia] || '';
-            const turno = TURNO_MAP[codigo];
-            const infoMod = celdasModificadas.get(`${emp.id}-${d.dia}`);
-            return (
-              <button
-                key={d.fecha}
-                data-celda={`${emp.id}-${d.dia}`}
-                onClick={() => onDia(emp.id, d.fecha)}
-                onKeyDown={(e) => onKey(e, emp.id, d.dia)}
-                disabled={!rolHabilitado}
-                style={{ backgroundColor: turno?.color || '#f9fafb', color: turno?.texto || '#94a3b8', touchAction: 'manipulation' }}
-                className={`group/celda relative aspect-square rounded-xl flex flex-col items-center justify-center text-[11px] font-bold select-none ${d.esHoy ? 'ring-2 ring-emerald-500 ring-offset-1' : ''} ${d.esFinDeSemana && !codigo ? 'opacity-50' : ''} ${!rolHabilitado ? 'opacity-60' : 'active:scale-90 transition-transform'}`}>
-                {infoMod && (
-                  <>
-                    <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-emerald-500 rounded-full shadow-[0_0_3px_rgba(16,185,129,0.6)]" />
-                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1.5 bg-gray-900 text-white text-[9px] rounded-lg shadow-xl opacity-0 invisible group-hover/celda:opacity-100 group-hover/celda:visible transition-all duration-200 pointer-events-none z-[9999] whitespace-nowrap border border-gray-700">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`w-1.5 h-1.5 rounded-full ${infoMod.tipo === 'solicitud' ? 'bg-blue-400' : 'bg-emerald-400'}`} />
-                        <span className="text-gray-400 line-through">{infoMod.turnoAnterior || infoMod.valorAnterior || '·'}</span>
-                        <span className="text-gray-500">→</span>
-                        <span className="font-semibold text-white">{infoMod.turnoNuevo || infoMod.valorNuevo || '·'}</span>
-                      </div>
-                    </div>
-                  </>
-                )}
-                <span className="text-[10px] leading-none">{d.dia}</span>
-                <span className="text-[10px] font-bold leading-none mt-0.5">{codigo || '·'}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-});
 
 const MobileRolView = ({
   areaAsignada,
@@ -227,6 +134,10 @@ const MobileRolView = ({
       .safe-area-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
       @keyframes slide-down { from { transform: translateY(-100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
       .animate-slide-down { animation: slide-down 0.3s ease-out; }
+      @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+      .animate-sheet-up { animation: sheet-up 0.28s cubic-bezier(0.32, 0.72, 0, 1); }
+      @keyframes lista-in { from { opacity: 0.35; } to { opacity: 1; } }
+      .animate-lista-in { animation: lista-in 0.22s ease-out; }
     `;
     document.head.appendChild(style);
     return () => {
@@ -277,6 +188,11 @@ const MobileRolView = ({
   const [guardando, setGuardando] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [semanaActual, setSemanaActual] = useState(() => semanaInicial(new Date().getMonth() + 1, new Date().getFullYear()));
+  const [yaCargo, setYaCargo] = useState(false);
+  const [selectorMesAbierto, setSelectorMesAbierto] = useState(false);
+  const [paletaAbierta, setPaletaAbierta] = useState(false);
+  const [selectorAreaAbierto, setSelectorAreaAbierto] = useState(false);
+  const [mostrarParteDiario, setMostrarParteDiario] = useState(false);
   const [toast, setToast] = useState(null);
   // Estado de la cola de guardado: {pendientes, enviando, error, ultimoOk}
   const [estadoGuardado, setEstadoGuardado] = useState(colaGuardado.estado);
@@ -352,7 +268,6 @@ const MobileRolView = ({
   const totalDiasMes = useMemo(() => new Date(anioSeleccionado, mesSeleccionado, 0).getDate(), [mesSeleccionado, anioSeleccionado]);
   // Navegacion: solo anios y meses que tienen pestana en el libro.
   const aniosNavMovil = hojasDisponibles.length ? aniosDeHojas(hojasDisponibles) : ANIOS;
-  const mesesNavMovil = hojasDisponibles.length ? mesesDeAnio(hojasDisponibles, anioSeleccionado) : MESES.map((_, i) => i + 1);
 
   // ============================================
   // REFERENCIAS ACTUALIZADAS
@@ -398,10 +313,16 @@ const MobileRolView = ({
   // ============================================
   // NAVEGACIÓN MES/AÑO — HANDLERS
   // ============================================
-  const resetNavegacion = useCallback((nuevoMes, nuevoAnio) => {
+  /**
+   * Cambia de mes. `destino`: null = hoy (o el 1), 'inicio' = dia 1,
+   * 'fin' = ultimo dia (al retroceder dia a dia o semana a semana).
+   */
+  const resetNavegacion = useCallback((nuevoMes, nuevoAnio, destino = null) => {
+    const dia = destino === 'fin' ? new Date(nuevoAnio, nuevoMes, 0).getDate()
+      : destino === 'inicio' ? 1 : diaInicialMes(nuevoMes, nuevoAnio);
     setMesNavegacion(nuevoMes);
     setAnioNavegacion(nuevoAnio);
-    setSemanaActual(semanaInicial(nuevoMes, nuevoAnio));
+    setSemanaActual(semanaDelDia(nuevoAnio, nuevoMes, dia));
     setPersonal([]);
     setTodoElPersonal([]);
     setTurnos({}); setTurnosTexto({});
@@ -416,35 +337,25 @@ const MobileRolView = ({
     cargandoRef.current = false;
   }, [mesNavegacion, anioNavegacion]);
 
-  const handleMesChangeUsuario = useCallback((nuevoMes) => {
-    if (nuevoMes === mesNavegacion) return;
-    resetNavegacion(nuevoMes, anioNavegacion);
-  }, [mesNavegacion, anioNavegacion, resetNavegacion]);
-
-  const handleAnioChangeUsuario = useCallback((nuevoAnio) => {
-    if (nuevoAnio === anioNavegacion) return;
-    // Mismo mes en el otro anio si existe; si no, el primer mes disponible.
-    const h = hojasDisponibles.length ? hojaParaAnio(hojasDisponibles, nuevoAnio, mesNavegacion) : null;
-    const p = h ? parseHoja(h) : { mes: mesActualNum, anio: nuevoAnio };
-    resetNavegacion(p.mes, p.anio);
-  }, [anioNavegacion, mesNavegacion, mesActualNum, resetNavegacion, hojasDisponibles]);
-
-  const navigateMonth = useCallback((direction) => {
-    // Salta a la pestana anterior/siguiente que exista (dic 2026 -> ene 2027).
+  /** Mes vecino que existe en el libro ({mes, anio}) o null. */
+  const mesVecino = useCallback((direction) => {
     if (hojasDisponibles.length) {
       const h = hojaVecina(hojasDisponibles, nombreHoja(mesNavegacion, anioNavegacion), direction);
-      if (!h) return;
-      const p = parseHoja(h);
-      resetNavegacion(p.mes, p.anio);
-      return;
+      return h ? parseHoja(h) : null;
     }
-    let nuevoMes = mesNavegacion + direction;
-    let nuevoAnio = anioNavegacion;
-    if (nuevoMes < 1) { nuevoMes = 12; nuevoAnio--; }
-    if (nuevoMes > 12) { nuevoMes = 1; nuevoAnio++; }
-    if (nuevoMes === mesNavegacion && nuevoAnio === anioNavegacion) return;
-    resetNavegacion(nuevoMes, nuevoAnio);
-  }, [mesNavegacion, anioNavegacion, resetNavegacion, hojasDisponibles]);
+    let mes = mesNavegacion + direction, anio = anioNavegacion;
+    if (mes < 1) { mes = 12; anio--; }
+    if (mes > 12) { mes = 1; anio++; }
+    return { mes, anio };
+  }, [hojasDisponibles, mesNavegacion, anioNavegacion]);
+
+  const navigateMonth = useCallback((direction, destino = null) => {
+    // Salta a la pestana anterior/siguiente que exista (dic 2026 -> ene 2027).
+    const p = mesVecino(direction);
+    if (!p || (p.mes === mesNavegacion && p.anio === anioNavegacion)) return false;
+    resetNavegacion(p.mes, p.anio, destino);
+    return true;
+  }, [mesVecino, mesNavegacion, anioNavegacion, resetNavegacion]);
 
   // ============================================
   // CARGA DE HOJAS
@@ -617,8 +528,9 @@ const MobileRolView = ({
       } catch (e) { console.error('Error cargando CELDA_MODIFICADA:', e); }
       
       cargadoRef.current = true;
-      
-    } catch (e) { 
+      setYaCargo(true);
+
+    } catch (e) {
       console.error('Error al cargar datos:', e); 
       setErrorCarga(e.message);
     }
@@ -799,17 +711,40 @@ const MobileRolView = ({
   // ============================================
   // CÁLCULOS
   // ============================================
-  const fechaBase = useMemo(() => new Date(anioSeleccionado, mesSeleccionado - 1, 1), [anioSeleccionado, mesSeleccionado]);
-  
-  const totalSemanas = useMemo(() => {
-    const ultimoDia = new Date(anioSeleccionado, mesSeleccionado, 0);
-    const primerDiaSemana = new Date(anioSeleccionado, mesSeleccionado - 1, 1).getDay();
-    return Math.ceil((ultimoDia.getDate() + primerDiaSemana) / 7);
-  }, [anioSeleccionado, mesSeleccionado]);
-  
-  const slotsSemana = useMemo(() => getSlotsSemana(fechaBase, semanaActual), [fechaBase, semanaActual]);
-  const diasSemana = useMemo(() => slotsSemana.filter(Boolean), [slotsSemana]);
-  const diasAfectados = useMemo(() => diasSemana.filter(d => diasSeleccionadosSemana.includes(d.diaSemana)).map(d => d.dia), [diasSemana, diasSeleccionadosSemana]);
+  // Semanas de LUNES a DOMINGO calculadas con el calendario real del mes/anio.
+  const totalSemanas = useMemo(() => totalSemanasMes(anioSeleccionado, mesSeleccionado), [anioSeleccionado, mesSeleccionado]);
+  const slotsSemana = useMemo(() => calcularSlotsSemana(anioSeleccionado, mesSeleccionado, semanaActual), [anioSeleccionado, mesSeleccionado, semanaActual]);
+  const diasSemana = useMemo(() => slotsSemana.filter(s => !s.fuera), [slotsSemana]);
+  // Dias de la semana visible a los que se aplica una accion en bloque.
+  const diasAfectados = useMemo(
+    () => diasSemana.filter(d => diasSeleccionadosSemana.includes(d.diaSemana)).map(d => d.dia),
+    [diasSemana, diasSeleccionadosSemana],
+  );
+
+  const hoyFecha = new Date();
+  const esMesHoy = hoyFecha.getMonth() + 1 === mesSeleccionado && hoyFecha.getFullYear() === anioSeleccionado;
+  const hayMesAnterior = !!mesVecino(-1);
+  const hayMesSiguiente = !!mesVecino(1);
+
+  /** Semana anterior/siguiente; en los bordes pasa al mes vecino. */
+  const irSemana = useCallback((delta) => {
+    const n = semanaActual + delta;
+    if (n >= 0 && n < totalSemanas) {
+      setSemanaActual(n);
+      return;
+    }
+    navigateMonth(delta, delta > 0 ? 'inicio' : 'fin');
+  }, [semanaActual, totalSemanas, navigateMonth]);
+
+  /** Volver a hoy (mismo mes: solo mueve dia/semana, sin recargar). */
+  const irHoy = useCallback(() => {
+    const h = new Date();
+    if (h.getMonth() + 1 === mesNavegacion && h.getFullYear() === anioNavegacion) setSemanaActual(semanaInicial(mesNavegacion, anioNavegacion));
+    else resetNavegacion(h.getMonth() + 1, h.getFullYear());
+  }, [mesNavegacion, anioNavegacion, resetNavegacion]);
+
+  const enHoy = esMesHoy && slotsSemana.some(s => s.esHoy);
+
 
   const personalFiltrado = useMemo(() => {
     let r = personal;
@@ -857,8 +792,21 @@ const MobileRolView = ({
     }
   }, [areasConConteo, filtroArea, personal.length]);
 
+  const listaVisible = personalFiltrado;
+
+  // Turnos de la barra rapida: los mas usados del mes + los basicos.
+  // Se calculan al cargar el mes (no en cada toque) para que no se reordenen.
+  const turnosRapidos = useMemo(() => {
+    const cnt = new Map();
+    Object.values(turnos).forEach(f => Object.values(f || {}).forEach(c => { if (c) cnt.set(c, (cnt.get(c) || 0) + 1); }));
+    const top = [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    return [...new Set([...top.slice(0, 8), ...TURNOS_BASE])].filter(c => TURNO_MAP[c]).slice(0, 12);
+  }, [personal]);
+
   // Deslizar el dedo a izquierda/derecha cambia de semana.
   const toqueRef = useRef(null);
+  const deslizarRef = useRef(null);
+  deslizarRef.current = irSemana;
   const onTouchStartLista = useCallback((e) => {
     const t = e.touches?.[0];
     toqueRef.current = t ? { x: t.clientX, y: t.clientY, ts: Date.now() } : null;
@@ -868,12 +816,9 @@ const MobileRolView = ({
     const t = e.changedTouches?.[0];
     if (!ini || !t) return;
     const dx = t.clientX - ini.x, dy = t.clientY - ini.y;
-    if (Math.abs(dx) < 70 || Math.abs(dy) > 45 || Date.now() - ini.ts > 600) return;
-    setSemanaActual(s => {
-      const max = Math.ceil((new Date(anioNavegacion, mesNavegacion, 0).getDate() + new Date(anioNavegacion, mesNavegacion - 1, 1).getDay()) / 7) - 1;
-      return dx < 0 ? Math.min(max, s + 1) : Math.max(0, s - 1);
-    });
-  }, [anioNavegacion, mesNavegacion]);
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - ini.ts > 600) return;
+    deslizarRef.current?.(dx < 0 ? 1 : -1);
+  }, []);
 
   // Usar hook compartido para francos invalidos
   const francosInvalidos = useFrancosInvalidos(personal, turnos, totalDiasMes, esPersonalCivil);
@@ -925,6 +870,7 @@ const MobileRolView = ({
     if (!rolHabilitado) { mostrarToast('Rol cerrado: solo lectura', 'warning'); return; }
     const dia = parseInt(fechaStr.split('-')[2]);
     const actual = turnosRef.current[empId]?.[dia] || '';
+    vibrar();
     // Tocar con el mismo turno lo quita; con otro, lo reemplaza.
     aplicarCeldas([{ empId, dia, codigo: actual === turnoActivo ? '' : turnoActivo }]);
   }, [rolHabilitado, turnoActivo, aplicarCeldas, mostrarToast]);
@@ -964,8 +910,8 @@ const MobileRolView = ({
 
   const seleccionarTodos = useCallback(() => { 
     if (!rolHabilitado && !esAdmin) return; 
-    setSeleccionados(new Set(personalFiltrado.map(e => e.id))); 
-  }, [rolHabilitado, esAdmin, personalFiltrado]);
+    setSeleccionados(new Set(listaVisible.map(e => e.id)));
+  }, [rolHabilitado, esAdmin, listaVisible]);
 
   const limpiarSeleccion = useCallback(() => setSeleccionados(new Set()), []);
   const toggleDiaSemana = useCallback((di) => { 
@@ -1219,158 +1165,17 @@ const MobileRolView = ({
   };
 
   // ============================================
-  // VISTA DE USUARIO MEJORADA
-  // ============================================
-  const renderUsuarioVista = () => {
-    const emp = personalFiltrado[0] || personal[0];
-    if (!emp) return null;
-
-    const firstDay = new Date(anioSeleccionado, mesSeleccionado - 1, 1).getDay();
-    const offset = firstDay; // Domingo=0, Lunes=1, Martes=2, etc. (calendario Domingo-primero)
-    const cells = [];
-    
-    for (let i = 0; i < offset; i++) cells.push({ empty: true, key: `e${i}` });
-    for (let d = 1; d <= totalDiasMes; d++) {
-      const cod = turnos[emp.id]?.[d] || '';
-      const t = TURNO_MAP[cod];
-      const fecha = new Date(anioSeleccionado, mesSeleccionado - 1, d);
-      const dow = fecha.getDay();
-      const esHoy = d === new Date().getDate() && mesSeleccionado === new Date().getMonth() + 1 && anioSeleccionado === new Date().getFullYear();
-      const infoMod = celdasModificadas.get(`${emp.id}-${d}`);
-      cells.push({
-        empty: false, dia: d, cod, turno: t,
-        esFinDeSemana: dow === 0 || dow === 6,
-        esHoy,
-        infoMod,
-        key: d,
-        diaSemana: dow
-      });
-    }
-    while (cells.length % 7 !== 0) cells.push({ empty: true, key: `t${cells.length}` });
-
-    const weeks = [];
-    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
-
-    let horas = 0, turnosCount = 0, francos = 0;
-    for (let d = 1; d <= totalDiasMes; d++) {
-      const cod = turnos[emp.id]?.[d] || '';
-      const t = TURNO_MAP[cod];
-      if (!t) continue;
-      if (t.horas > 0) horas += t.horas;
-      if (cod === 'F' || cod === 'FE') francos++;
-      else if (t.horas > 0) turnosCount++;
-    }
-
-    const hexToRgba = (hex, alpha) => {
-      if (!hex || !hex.startsWith('#')) return hex;
-      const r = parseInt(hex.slice(1, 3), 16);
-      const g = parseInt(hex.slice(3, 5), 16);
-      const b = parseInt(hex.slice(5, 7), 16);
-      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    };
-
-    return (
-      <div className="flex-1 overflow-y-auto p-4">
-        <div className="bg-white rounded-2xl border shadow-sm max-w-md mx-auto overflow-hidden">
-          <div className="p-4 border-b">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-                <User className="w-6 h-6 text-gray-400" />
-              </div>
-              <div>
-                <p className="text-sm font-bold text-gray-800">{emp.grado} {emp.nombre}</p>
-                <p className="text-xs text-gray-400">DNI: {emp.dni}</p>
-                <p className="text-xs text-emerald-600 font-medium">{horas}h este mes · {turnosCount} turnos</p>
-              </div>
-            </div>
-            {!rolHabilitado && (
-              <div className="mt-2 pt-2 border-t">
-                <span className="text-xs text-gray-400">Solo consulta</span>
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-3 gap-1 p-2 bg-gray-50/50">
-            <div className="text-center p-2 bg-white rounded-lg border">
-              <p className="text-lg font-bold text-gray-700">{turnosCount}</p>
-              <p className="text-[10px] text-gray-400">Turnos</p>
-            </div>
-            <div className="text-center p-2 bg-white rounded-lg border">
-              <p className="text-lg font-bold text-gray-700">{francos}</p>
-              <p className="text-[10px] text-gray-400">Francos</p>
-            </div>
-            <div className="text-center p-2 bg-white rounded-lg border">
-              <p className="text-lg font-bold" style={{ color: COLOR_PRIMARIO }}>{horas}h</p>
-              <p className="text-[10px] text-gray-400">Horas</p>
-            </div>
-          </div>
-
-          <div className="p-3">
-            <div className="grid grid-cols-7 gap-1 mb-2">
-              {DIAS_SEMANA_NOMBRES.map((d, i) => (
-                <div key={i} className={`text-center text-[9px] font-semibold uppercase ${i === 0 || i === 6 ? 'text-gray-300' : 'text-gray-400'}`}>
-                  {d}
-                </div>
-              ))}
-            </div>
-
-            {weeks.map((week, wi) => (
-              <div key={wi} className="grid grid-cols-7 gap-1 mb-1">
-                {week.map((cell) => {
-                  if (cell.empty) return <div key={cell.key} className="aspect-square" />;
-                  
-                  const { dia, cod, turno, esFinDeSemana, esHoy, infoMod } = cell;
-                  const bgColor = turno ? hexToRgba(turno.color, esFinDeSemana ? 0.35 : 0.5) : (esFinDeSemana ? '#f3f4f6' : '#ffffff');
-                  
-                  return (
-                    <div
-                      key={cell.key}
-                      className={`group/celda relative aspect-square rounded-xl flex flex-col items-center justify-center transition-all ${esHoy ? 'ring-2 ring-emerald-500 ring-offset-1' : ''}`}
-                      style={{ backgroundColor: bgColor }}
-                    >
-                      {infoMod && (
-                        <>
-                          <span className="absolute top-0.5 right-0.5 w-2 h-2 bg-emerald-500 rounded-full shadow-[0_0_4px_rgba(16,185,129,0.6)]" />
-                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1.5 bg-gray-900 text-white text-[9px] rounded-lg shadow-xl opacity-0 invisible group-hover/celda:opacity-100 group-hover/celda:visible transition-all duration-200 pointer-events-none z-[9999] whitespace-nowrap border border-gray-700">
-                            <div className="flex items-center gap-1.5">
-                              <span className={`w-1.5 h-1.5 rounded-full ${infoMod.tipo === 'solicitud' ? 'bg-blue-400' : 'bg-emerald-400'}`} />
-                              <span className="text-gray-400 line-through">{infoMod.turnoAnterior || infoMod.valorAnterior || '·'}</span>
-                              <span className="text-gray-500">→</span>
-                              <span className="font-semibold text-white">{infoMod.turnoNuevo || infoMod.valorNuevo || '·'}</span>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                      
-                      <span className={`text-[11px] font-medium ${esHoy ? 'text-emerald-600 font-bold' : turno ? 'text-gray-700' : 'text-gray-300'}`}>
-                        {dia}
-                      </span>
-                      {turno && (
-                        <span className="text-[6px] font-bold leading-none mt-0.5" style={{ color: turno.texto }}>
-                          {turno.nombre}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  // ============================================
   // RENDER
   // ============================================
-  if (cargando) {
+  if (cargando && !yaCargo) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-white" style={{ background: `linear-gradient(160deg, ${COLOR_PRIMARIO} 0%, #0f5f3f 100%)` }}>
+        <div className="w-16 h-16 rounded-3xl bg-white/15 grid place-items-center">
+          <Loader2 className="w-8 h-8 animate-spin" />
+        </div>
         <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin mx-auto mb-4" style={{ color: COLOR_PRIMARIO }} />
-          <p className="text-gray-500 font-medium">Cargando datos...</p>
-          <p className="text-xs text-gray-400 mt-1">{areaAsignada}</p>
+          <p className="font-bold">Cargando rol de servicio</p>
+          <p className="text-xs text-white/70 mt-1">{MESES[mesSeleccionado - 1]} {anioSeleccionado}{areaAsignada ? ` · ${areaAsignada}` : ''}</p>
         </div>
       </div>
     );
@@ -1378,77 +1183,168 @@ const MobileRolView = ({
 
   if (errorCarga && !cargando) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
-        <div className="text-center max-w-md w-full">
-          <XCircle className="w-16 h-16 text-red-400 mx-auto mb-4" />
-          <h3 className="text-lg font-bold text-gray-800 mb-2">Error al cargar datos</h3>
-          <p className="text-sm text-gray-600 mb-6">{errorCarga}</p>
-          <button onClick={() => { setErrorCarga(null); setCargando(true); cargarDatos().finally(() => setCargando(false)); }} className="px-6 py-3 text-white rounded-xl font-bold flex items-center justify-center gap-2 mx-auto" style={{ backgroundColor: COLOR_PRIMARIO }}>
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="text-center max-w-sm w-full bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+          <XCircle className="w-14 h-14 text-rose-400 mx-auto mb-3" />
+          <h3 className="text-lg font-bold text-slate-900 mb-1">No se pudo cargar el rol</h3>
+          <p className="text-sm text-slate-500 mb-5">{errorCarga}</p>
+          <button onClick={() => { setErrorCarga(null); cargadoRef.current = false; cargarDatos(); }} className="w-full h-12 text-white rounded-2xl font-bold flex items-center justify-center gap-2 active:scale-95 transition" style={{ backgroundColor: COLOR_PRIMARIO }}>
             <RefreshCw className="w-5 h-5" /> Reintentar
           </button>
+          {!esMesHoy && (
+            <button onClick={() => { setErrorCarga(null); irHoy(); }} className="w-full h-11 mt-2 rounded-2xl font-semibold text-slate-600 bg-slate-100 active:scale-95 transition">Ir al mes actual</button>
+          )}
         </div>
       </div>
     );
   }
 
+  // ---------- piezas compartidas ----------
+  const indicadorGuardado = (() => {
+    const { pendientes, enviando, error } = estadoGuardado;
+    if (error && pendientes > 0) return { icono: CloudOff, texto: `${pendientes} sin guardar`, clase: 'bg-rose-500 text-white', titulo: error };
+    if (pendientes > 0 || enviando) return { icono: Loader2, texto: pendientes > 1 ? `Guardando ${pendientes}` : 'Guardando', clase: 'bg-white/20 text-white', girar: true, titulo: 'Enviando cambios al servidor' };
+    return { icono: Cloud, texto: 'Guardado', clase: 'bg-white/15 text-white/90', titulo: 'Todos los cambios estan guardados' };
+  })();
+  const IconoGuardado = indicadorGuardado.icono;
+
+  const accionesMenu = [
+    esAdmin && { icono: Shield, texto: 'Control de areas (abrir / cerrar rol)', onClick: () => setMostrarPanelAdmin(true) },
+    esAdmin && { icono: History, texto: 'Historial de cambios', onClick: handleAbrirHistorial },
+    esAdmin && { icono: UserCog, texto: 'Administrar usuarios', onClick: () => setMostrarAdminUsuarios(true) },
+    (esAdmin || esTramite) && onAbrirMesaPartes && { icono: FileText, texto: 'Mesa de Partes', badge: pendingMesaPartesCount, onClick: onAbrirMesaPartes },
+    { icono: Inbox, texto: esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes', badge: pendingSolicitudesCount, onClick: () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); } },
+    { icono: ClipboardList, texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
+    { icono: Printer, texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
+    { icono: RefreshCw, texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
+    { icono: Key, texto: 'Cambiar contraseña', onClick: () => setMostrarCambiarPassword(true) },
+    { icono: LogOut, texto: 'Cerrar sesión', peligro: true, onClick: async () => {
+      if (colaGuardado.estado.pendientes > 0) {
+        mostrarToast('Guardando cambios antes de salir...', 'info');
+        const ok = await colaGuardado.vaciar(20000);
+        if (!ok && !window.confirm('Hay cambios que aun no se confirmaron. Quedaran guardados en este equipo y se enviaran al volver a ingresar. Salir igual?')) return;
+      }
+      onSalir();
+    } },
+  ].filter(Boolean);
+
+  const toastEl = toast && (
+    <div className="fixed top-[max(env(safe-area-inset-top),12px)] left-3 right-3 z-[300] animate-slide-down pointer-events-none flex justify-center" role="status" aria-live="polite">
+      <div className={`max-w-md w-full px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 ${
+        toast.tipo === 'success' ? 'bg-emerald-600 text-white' : toast.tipo === 'warning' ? 'bg-amber-500 text-white' : toast.tipo === 'info' ? 'bg-slate-900 text-white' : 'bg-rose-600 text-white'}`}>
+        {toast.tipo === 'error' || toast.tipo === 'warning' ? <AlertTriangle className="w-5 h-5 flex-shrink-0" /> : toast.tipo === 'info' ? <Info className="w-5 h-5 flex-shrink-0" /> : <CheckCircle2 className="w-5 h-5 flex-shrink-0" />}
+        <span className="text-sm font-semibold">{toast.mensaje}</span>
+      </div>
+    </div>
+  );
+
+  const cabecera = ({ titulo, subtitulo, icono = null, atras = null, mostrarHoy, derecha = null }) => (
+    <header className="text-white px-3 pb-3 pt-[max(env(safe-area-inset-top),10px)]" style={{ background: `linear-gradient(160deg, ${COLOR_PRIMARIO} 0%, #12704a 100%)` }}>
+      <div className="flex items-center gap-1.5">
+        {atras && (
+          <button onClick={atras} className="w-10 h-10 -ml-1 grid place-items-center rounded-full active:bg-white/20" aria-label="Volver"><ArrowLeft className="w-5 h-5" /></button>
+        )}
+        <div className="min-w-0 flex-1 pl-1">
+          <h1 className="text-[17px] font-extrabold truncate flex items-center gap-1.5 leading-tight">{icono}<span className="truncate">{titulo}</span></h1>
+          <p className="text-[12px] text-white/75 truncate flex items-center gap-1">{subtitulo}</p>
+        </div>
+        {derecha}
+        <button onClick={() => setMostrarParteDiario(true)} className="w-10 h-10 grid place-items-center rounded-full active:bg-white/20" aria-label="Parte diario (rol de servicio del día)" title="Parte diario">
+          <ClipboardList className="w-5 h-5" />
+        </button>
+        <button onClick={() => setMenuAbierto(true)} className="relative w-10 h-10 grid place-items-center rounded-full active:bg-white/20" aria-label="Mas opciones">
+          <MoreVertical className="w-5 h-5" />
+          {(pendingSolicitudesCount > 0 || ((esAdmin || esTramite) && pendingMesaPartesCount > 0)) && <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-emerald-700" />}
+        </button>
+      </div>
+      <div className="mt-2.5">
+        <NavegadorMes
+          mes={mesSeleccionado} anio={anioSeleccionado}
+          onPrev={() => navigateMonth(-1)} onNext={() => navigateMonth(1)}
+          puedePrev={hayMesAnterior} puedeNext={hayMesSiguiente}
+          onAbrirSelector={() => setSelectorMesAbierto(true)}
+          mostrarHoy={mostrarHoy} onHoy={irHoy}
+        />
+      </div>
+    </header>
+  );
+
+  const hojasComunes = (
+    <>
+      <ModalParteDiario isOpen={mostrarParteDiario} onClose={() => setMostrarParteDiario(false)} />
+      {esAdmin && (
+        <SelectorArea
+          abierto={selectorAreaAbierto} onClose={() => setSelectorAreaAbierto(false)}
+          areas={areasConConteo} valor={filtroArea} total={personal.length}
+          onElegir={(a) => { setFiltroArea(a); setSeleccionados(new Set()); }}
+        />
+      )}
+      <SelectorMes
+        abierto={selectorMesAbierto} onClose={() => setSelectorMesAbierto(false)}
+        mes={mesSeleccionado} anio={anioSeleccionado} anios={aniosNavMovil}
+        mesesDisponibles={(a) => (hojasDisponibles.length ? mesesDeAnio(hojasDisponibles, a) : MESES.map((_, i) => i + 1))}
+        onElegir={(m, a) => { if (m !== mesNavegacion || a !== anioNavegacion) resetNavegacion(m, a); }}
+      />
+      <HojaInferior abierto={menuAbierto} onClose={() => setMenuAbierto(false)} titulo={responsable || 'Opciones'} subtitulo={esAdmin ? 'Administrador' : esJefe ? `Jefe · ${areaAsignada}` : esVisualizador ? 'Solo lectura' : areaAsignada}>
+        <div className="pb-4">
+          {accionesMenu.map((a, i) => {
+            const Icono = a.icono;
+            return (
+              <button key={i} onClick={() => { setMenuAbierto(false); a.onClick(); }}
+                className={`w-full px-5 h-14 flex items-center gap-3.5 text-left text-[15px] font-semibold active:bg-slate-50 ${a.peligro ? 'text-rose-600' : 'text-slate-800'}`}>
+                <span className={`w-9 h-9 rounded-xl grid place-items-center ${a.peligro ? 'bg-rose-50' : 'bg-slate-100'}`}><Icono className={`w-[18px] h-[18px] ${a.peligro ? 'text-rose-500' : 'text-slate-500'}`} /></span>
+                <span className="flex-1">{a.texto}</span>
+                {a.badge > 0 && <span className="bg-rose-500 text-white text-[11px] font-bold rounded-full min-w-[22px] h-[22px] grid place-items-center px-1.5">{a.badge > 99 ? '99+' : a.badge}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </HojaInferior>
+    </>
+  );
+
   // ============================================
-  // VISTA DE USUARIO
+  // VISTA "MI ROL" (usuario, o jefe/lector viendo su propio horario)
   // ============================================
-  if ((esUsuario || vistaPropia) && personalFiltrado.length === 1) {
+  if ((esUsuario || vistaPropia) && (personalFiltrado.length === 1 || cargando)) {
+    const emp = personalFiltrado[0];
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col">
-        <div className="text-white px-4 pt-4 pb-3 shadow-lg" style={{ backgroundColor: COLOR_PRIMARIO }}>
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1 mr-3">
-              <h1 className="text-lg font-bold truncate">Mi Rol</h1>
-              <p className="text-xs text-white/70 truncate">{responsable}</p>
-            </div>
-            <div className="flex items-center gap-1.5 flex-shrink-0">
-              <span className="text-[10px] font-medium px-2 py-1 rounded-full bg-white/20 text-white">Usuario</span>
-              <button onClick={onSalir} className="p-1.5 hover:bg-white/20 rounded-lg"><X className="w-4 h-4" /></button>
-            </div>
+      <div className="min-h-screen bg-slate-100 flex flex-col">
+        {toastEl}
+        {cabecera({
+          titulo: 'Mi rol',
+          subtitulo: responsable,
+          atras: vistaPropia && !esUsuario ? () => setVistaPropia(false) : null,
+          mostrarHoy: !esMesHoy,
+        })}
+        {cargando || !emp ? (
+          <div className="p-4 space-y-3 max-w-md w-full mx-auto animate-pulse">
+            <div className="h-36 rounded-3xl bg-white" /><div className="h-24 rounded-3xl bg-white" /><div className="h-80 rounded-3xl bg-white" />
           </div>
-
-          <div className="flex items-center justify-center gap-3 mt-3">
-            <button onClick={() => navigateMonth(-1)} className="p-1.5 hover:bg-white/20 rounded-lg active:scale-90 transition-all">
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <select
-              value={anioNavegacion}
-              onChange={(e) => handleAnioChangeUsuario(parseInt(e.target.value))}
-              className="bg-white/15 text-white text-xs font-bold px-2 py-1 rounded-lg border border-white/20 focus:outline-none"
-            >
-              {aniosNavMovil.map(a => <option key={a} value={a} className="text-gray-800">{a}</option>)}
-            </select>
-            <select
-              value={mesNavegacion}
-              onChange={(e) => handleMesChangeUsuario(parseInt(e.target.value))}
-              className="bg-white/15 text-white text-xs font-bold px-3 py-1 rounded-lg border border-white/20 focus:outline-none"
-            >
-              {mesesNavMovil.map(m => <option key={m} value={m} className="text-gray-800">{MESES[m - 1]}</option>)}
-            </select>
-            <button onClick={() => navigateMonth(1)} className="p-1.5 hover:bg-white/20 rounded-lg active:scale-90 transition-all">
-              <ChevronRight className="w-5 h-5" />
-            </button>
+        ) : (
+          <div className="flex-1 flex flex-col" onTouchStart={onTouchStartLista} onTouchEnd={(e) => {
+            const ini = toqueRef.current; toqueRef.current = null;
+            const t = e.changedTouches?.[0];
+            if (!ini || !t) return;
+            const dx = t.clientX - ini.x, dy = t.clientY - ini.y;
+            if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - ini.ts > 600) return;
+            navigateMonth(dx < 0 ? 1 : -1);
+          }}>
+            <VistaMiRol emp={emp} turnosEmp={turnos[emp.id] || {}} anio={anioSeleccionado} mes={mesSeleccionado} celdasModificadas={celdasModificadas} />
           </div>
-          <div className="text-center mt-1">
-            <p className="text-xs text-white/50">
-              {MESES[mesSeleccionado - 1]} {anioSeleccionado}
-            </p>
-          </div>
-        </div>
+        )}
 
-        {renderUsuarioVista()}
-
-        <div className="sticky bottom-0 bg-white border-t shadow-lg safe-area-bottom">
-          <div className="px-4 py-2.5">
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 safe-area-bottom">
+          <div className="max-w-md mx-auto px-4 py-3">
             <button onClick={() => { setVistaInicialSolicitud('registro'); setModalSolicitudAbierto(true); }}
-              className="w-full py-3 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 active:scale-95 transition-all"
+              className="w-full h-12 text-white rounded-2xl text-[15px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition shadow-lg shadow-emerald-900/10"
               style={{ backgroundColor: COLOR_PRIMARIO }}>
-              <ArrowRightLeft className="w-4 h-4" /> Solicitud de cambio de turno
+              <ArrowRightLeft className="w-5 h-5" /> Solicitar cambio de turno
             </button>
           </div>
         </div>
+
+        {hojasComunes}
 
         <ModalSolicitudCambioTurno
           isOpen={modalSolicitudAbierto}
@@ -1467,364 +1363,282 @@ const MobileRolView = ({
           turnosMap={turnos}
           turnosTexto={turnosTexto}
         />
+        <ImpresionRol
+          isOpen={mostrarImpresion} onClose={() => setMostrarImpresion(false)}
+          area={areaAsignada} mes={mesSeleccionado} anio={anioSeleccionado}
+          personal={personalFiltrado} turnos={turnos} responsable={responsable} totalDiasMes={totalDiasMes}
+        />
+        <ModalCambiarPassword
+          isOpen={mostrarCambiarPassword} onClose={() => setMostrarCambiarPassword(false)}
+          onCambiarPassword={handleCambiarPassword} usuarioNombre={responsable}
+        />
       </div>
     );
   }
 
   // ============================================
-  // RENDER NORMAL
+  // VISTA PRINCIPAL (admin / jefe / lector)
   // ============================================
-  // Indicador de guardado (siempre visible para quien edita).
-  const indicadorGuardado = (() => {
-    const { pendientes, enviando, error } = estadoGuardado;
-    if (error && pendientes > 0) {
-      return { icono: CloudOff, texto: `${pendientes} sin guardar`, clase: 'bg-red-500 text-white', titulo: error };
-    }
-    if (pendientes > 0 || enviando) {
-      return { icono: Loader2, texto: pendientes > 1 ? `Guardando ${pendientes}` : 'Guardando', clase: 'bg-white/20 text-white', girar: true, titulo: 'Enviando cambios al servidor' };
-    }
-    return { icono: Cloud, texto: 'Guardado', clase: 'bg-white/15 text-white/90', titulo: 'Todos los cambios estan guardados' };
-  })();
-  const IconoGuardado = indicadorGuardado.icono;
   const tituloArea = esAdmin
-    ? (filtroArea === 'TODAS' ? 'Todas las areas' : filtroArea)
-    : (esVisualizador && !(user?.areas || []).filter(Boolean).length ? 'Todas las areas' : areaAsignada);
-
-  const accionesMenu = [
-    esAdmin && { icono: Shield, texto: 'Control de areas (abrir / cerrar rol)', onClick: () => setMostrarPanelAdmin(true) },
-    esAdmin && { icono: History, texto: 'Historial de cambios', onClick: handleAbrirHistorial },
-    esAdmin && { icono: UserCog, texto: 'Administrar usuarios', onClick: () => setMostrarAdminUsuarios(true) },
-    (esAdmin || esTramite) && onAbrirMesaPartes && { icono: FileText, texto: 'Mesa de Partes', badge: pendingMesaPartesCount, onClick: onAbrirMesaPartes },
-    { icono: Printer, texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
-    { icono: RefreshCw, texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
-    { icono: Key, texto: 'Cambiar contrasena', onClick: () => setMostrarCambiarPassword(true) },
-    { icono: LogOut, texto: 'Cerrar sesion', peligro: true, onClick: async () => {
-      if (colaGuardado.estado.pendientes > 0) {
-        mostrarToast('Guardando cambios antes de salir...', 'info');
-        const ok = await colaGuardado.vaciar(20000);
-        if (!ok && !window.confirm('Hay cambios que aun no se confirmaron. Quedaran guardados en este equipo y se enviaran al volver a ingresar. Salir igual?')) return;
-      }
-      onSalir();
-    } },
-  ].filter(Boolean);
+    ? (filtroArea === 'TODAS' ? 'Todas las áreas' : filtroArea)
+    : (esVisualizador && !(user?.areas || []).filter(Boolean).length ? 'Todas las áreas' : areaAsignada);
+  const estadoRol = esVisualizador
+    ? <><Eye className="w-3 h-3" /> Solo lectura</>
+    : rolHabilitado ? <><span className="w-1.5 h-1.5 rounded-full bg-emerald-300" /> Rol abierto</> : <><Lock className="w-3 h-3" /> Rol cerrado</>;
+  const turnoAct = TURNO_MAP[turnoActivo];
+  const chipsRapidos = turnosRapidos.includes(turnoActivo) ? turnosRapidos : [turnoActivo, ...turnosRapidos];
+  const seleccionActiva = rolHabilitado && seleccionados.size > 0;
+  const restantes = listaVisible.length - limiteVisible;
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-slate-100 flex flex-col">
+      {toastEl}
 
-      {toast && (
-        <div className="fixed top-3 left-3 right-3 z-[300] animate-slide-down pointer-events-none">
-          <div className={`px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 ${
-            toast.tipo === 'success' ? 'bg-emerald-500 text-white' : toast.tipo === 'warning' ? 'bg-amber-500 text-white' : toast.tipo === 'info' ? 'bg-gray-800 text-white' : 'bg-red-500 text-white'
-          }`}>
-            {toast.tipo === 'error' ? <AlertTriangle className="w-4 h-4 flex-shrink-0" /> : <CheckCircle2 className="w-4 h-4 flex-shrink-0" />}
-            <span className="text-sm font-medium">{toast.mensaje}</span>
-          </div>
-        </div>
-      )}
-
-      <div className="text-white px-4 pt-3 pb-3 shadow-lg" style={{ backgroundColor: COLOR_PRIMARIO }}>
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-base font-bold truncate flex items-center gap-1.5">
-              {esAdmin && <Shield className="w-4 h-4 text-yellow-200 flex-shrink-0" />}
-              <span className="truncate">{tituloArea}</span>
-            </h1>
-            <p className="text-[11px] text-white/70 truncate">{responsable}</p>
-          </div>
-          <div className="flex items-center gap-1 flex-shrink-0">
-            {!esVisualizador && (
-              <span title={indicadorGuardado.titulo} className={`text-[10px] font-semibold px-2 py-1 rounded-full flex items-center gap-1 ${indicadorGuardado.clase}`}>
-                <IconoGuardado className={`w-3 h-3 ${indicadorGuardado.girar ? 'animate-spin' : ''}`} />
-                {indicadorGuardado.texto}
-              </span>
-            )}
-            <button onClick={() => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); }} className="relative p-2 hover:bg-white/20 rounded-lg" title={esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes'} aria-label="Solicitudes">
-              <Inbox className="w-5 h-5" />
-              {pendingSolicitudesCount > 0 && <span className="absolute top-0 right-0 bg-red-500 text-white text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1">{pendingSolicitudesCount > 99 ? '99+' : pendingSolicitudesCount}</span>}
-            </button>
-            <button onClick={() => setMenuAbierto(true)} className="relative p-2 hover:bg-white/20 rounded-lg" title="Mas opciones" aria-label="Mas opciones">
-              <MoreVertical className="w-5 h-5" />
-              {(esAdmin || esTramite) && pendingMesaPartesCount > 0 && <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-red-500 rounded-full" />}
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-center gap-2 mt-2.5">
-          <button onClick={() => navigateMonth(-1)} className="p-2 hover:bg-white/20 rounded-lg active:scale-90 transition-all" aria-label="Mes anterior">
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <select
-            value={mesNavegacion}
-            onChange={(e) => handleMesChangeUsuario(parseInt(e.target.value))}
-            className="bg-white/15 text-white text-sm font-bold px-2 py-1.5 rounded-lg border border-white/20 focus:outline-none"
-          >
-            {mesesNavMovil.map(m => <option key={m} value={m} className="text-gray-800">{MESES[m - 1]}</option>)}
-          </select>
-          <select
-            value={anioNavegacion}
-            onChange={(e) => handleAnioChangeUsuario(parseInt(e.target.value))}
-            className="bg-white/15 text-white text-sm font-bold px-2 py-1.5 rounded-lg border border-white/20 focus:outline-none"
-          >
-            {aniosNavMovil.map(a => <option key={a} value={a} className="text-gray-800">{a}</option>)}
-          </select>
-          <button onClick={() => navigateMonth(1)} className="p-2 hover:bg-white/20 rounded-lg active:scale-90 transition-all" aria-label="Mes siguiente">
-            <ChevronRight className="w-5 h-5" />
-          </button>
-          {(mesNavegacion !== mesActualNum || anioNavegacion !== anioActualNum) && (
-            <button
-              onClick={() => resetNavegacion(mesActualNum, anioActualNum)}
-              className="text-[11px] font-semibold bg-white/20 px-2 py-1 rounded-lg whitespace-nowrap"
-            >
-              Hoy
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between mt-2 gap-2">
-          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${esVisualizador ? 'bg-sky-400/30' : rolHabilitado ? 'bg-white/20' : 'bg-red-400/40'}`}>
-            {esVisualizador ? 'Solo lectura' : (rolHabilitado ? 'Rol abierto' : 'Rol cerrado')}
+      {cabecera({
+        titulo: tituloArea,
+        icono: esAdmin ? <Shield className="w-4 h-4 text-amber-200 flex-shrink-0" /> : null,
+        subtitulo: <>{estadoRol}<span className="opacity-60">·</span>{personalFiltrado.length} personas</>,
+        mostrarHoy: !enHoy,
+        derecha: !esVisualizador && (
+          <span title={indicadorGuardado.titulo} className={`h-7 text-[11px] font-bold px-2.5 rounded-full flex items-center gap-1 ${indicadorGuardado.clase}`}>
+            <IconoGuardado className={`w-3.5 h-3.5 ${indicadorGuardado.girar ? 'animate-spin' : ''}`} />
+            <span className="hidden min-[360px]:inline">{indicadorGuardado.texto}</span>
           </span>
-          <p className="text-[10px] text-white/60 truncate">
-            {personalFiltrado.length}{personalFiltrado.length !== personal.length ? ` de ${personal.length}` : ''} personal · {totalDiasMes} dias
-          </p>
-        </div>
-      </div>
+        ),
+      })}
 
       {appsScriptError && (
-        <div className="px-3 py-2 bg-amber-100 border-b-2 border-amber-300 flex items-start gap-2">
+        <div className="px-3 py-2 bg-amber-100 border-b border-amber-300 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-          <p className="text-[11px] font-medium text-amber-800"><strong>Apps Script:</strong> {appsScriptError}</p>
+          <p className="text-[12px] font-medium text-amber-800"><strong>Apps Script:</strong> {appsScriptError}</p>
         </div>
       )}
 
       {!esVisualizador && estadoGuardado.error && estadoGuardado.pendientes > 0 && (
-        <div className="px-4 py-2 bg-red-50 border-b border-red-200 flex items-center gap-2">
-          <CloudOff className="w-4 h-4 text-red-500 flex-shrink-0" />
-          <p className="text-[11px] text-red-700 flex-1">
+        <div className="px-3 py-2.5 bg-rose-50 border-b border-rose-200 flex items-center gap-2">
+          <CloudOff className="w-4 h-4 text-rose-500 flex-shrink-0" />
+          <p className="text-[12px] text-rose-800 flex-1 leading-snug">
             <strong>{estadoGuardado.pendientes} cambio(s) pendientes.</strong> {estadoGuardado.error} No se pierden: quedan en este equipo.
           </p>
-          <button onClick={() => colaGuardado.vaciar()} className="text-[11px] font-bold text-red-700 underline flex-shrink-0">Reintentar</button>
+          <button onClick={() => colaGuardado.vaciar()} className="h-8 px-3 rounded-lg bg-rose-600 text-white text-[12px] font-bold flex-shrink-0">Reintentar</button>
         </div>
       )}
 
-      {(esVisualizador || esJefe) && (
-        <div className="bg-white border-b border-gray-200 px-4 pt-2">
-          <div className="flex rounded-xl bg-gray-100 p-1 text-xs font-bold">
-            <button onClick={() => setVistaPropia(false)} className={`flex-1 py-1.5 rounded-lg truncate ${!vistaPropia ? 'bg-white shadow text-gray-800' : 'text-gray-500'}`}>
-              {areaAsignada && areaAsignada !== 'TODAS' ? areaAsignada : 'Todas'}
-            </button>
-            <button onClick={() => setVistaPropia(true)} className={`flex-1 py-1.5 rounded-lg ${vistaPropia ? 'bg-white shadow text-gray-800' : 'text-gray-500'}`}>
-              Mi rol
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div className="bg-white border-b border-gray-200 px-4 py-2.5 space-y-2">
-        {esAdmin && areasConConteo.length > 0 && (
-          <select
-            value={filtroArea}
-            onChange={(e) => { setFiltroArea(e.target.value); setSeleccionados(new Set()); }}
-            className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-            aria-label="Filtrar por area"
-          >
-            <option value="TODAS">Todas las areas ({personal.length})</option>
-            {areasConConteo.map(([a, n]) => <option key={a} value={a}>{a} ({n})</option>)}
-          </select>
-        )}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+      {/* Barra de herramientas: busqueda y area */}
+      <div className="bg-white px-3 py-2.5 border-b border-slate-200 flex gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
-            type="search"
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por nombre, grado o DNI..."
-            className="w-full pl-9 pr-10 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 bg-white"
+            type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar nombre, grado o DNI"
+            className="w-full h-11 pl-9 pr-9 rounded-xl bg-slate-100 text-[14px] placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/30"
           />
-          {busqueda && <button onClick={() => setBusqueda('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 p-1" aria-label="Limpiar busqueda"><X className="w-4 h-4" /></button>}
+          {busqueda && <button onClick={() => setBusqueda('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 grid place-items-center text-slate-400" aria-label="Limpiar busqueda"><X className="w-4 h-4" /></button>}
         </div>
+        {esAdmin && areasConConteo.length > 0 && (
+          <button onClick={() => setSelectorAreaAbierto(true)} aria-label="Filtrar por area"
+            className={`h-11 min-w-0 max-w-[42%] pl-3 pr-2 rounded-xl border flex items-center gap-1 text-[13px] font-bold ${filtroArea !== 'TODAS' ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700'}`}>
+            <span className="truncate">{filtroArea === 'TODAS' ? 'Áreas' : filtroArea}</span>
+            <ChevronDown className="w-4 h-4 flex-shrink-0 opacity-60" />
+          </button>
+        )}
+        {(esJefe || esVisualizador) && (
+          <button onClick={() => setVistaPropia(true)} className="h-11 px-3.5 rounded-xl border border-slate-200 text-[13px] font-bold text-slate-700 active:bg-slate-50 flex-shrink-0">Mi rol</button>
+        )}
       </div>
 
-      <div className="sticky top-0 z-20 bg-white border-b border-gray-100 shadow-sm">
-        <div className="px-3 py-1.5 flex items-center justify-between">
-          <button onClick={() => setSemanaActual(s => Math.max(0, s - 1))} disabled={semanaActual === 0} className="p-2 hover:bg-gray-100 rounded-lg disabled:opacity-30 active:scale-90 transition-all" aria-label="Semana anterior">
-            <ChevronLeft className="w-5 h-5 text-gray-500" />
-          </button>
-          <div className="flex flex-col items-center">
-            <span className="text-sm font-semibold text-gray-700 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-gray-400" />
-              {diasSemana[0]?.dia} - {diasSemana[diasSemana.length - 1]?.dia} {MESES[mesSeleccionado - 1]}
-            </span>
-            <div className="flex gap-1 mt-1">
-              {Array.from({ length: totalSemanas }).map((_, i) => (
-                <button key={i} onClick={() => setSemanaActual(i)} aria-label={`Semana ${i + 1}`} className={`h-1.5 rounded-full transition-all ${i === semanaActual ? 'w-6 bg-emerald-500' : 'w-2.5 bg-gray-200'}`} />
-              ))}
-            </div>
+      <CabeceraSemana
+        slots={slotsSemana} semana={semanaActual} totalSemanas={totalSemanas} rango={rangoSemana(slotsSemana)}
+        onPrev={() => irSemana(-1)} onNext={() => irSemana(1)}
+        onIr={(i) => irSemana(i - semanaActual)}
+        puedePrev={semanaActual > 0 || hayMesAnterior} puedeNext={semanaActual < totalSemanas - 1 || hayMesSiguiente}
+      />
+
+      <main className="flex-1 px-3 pt-3 pb-4" onTouchStart={onTouchStartLista} onTouchEnd={onTouchEndLista}>
+        {totalFrancosInvalidos > 0 && rolHabilitado && !francosDescartados && (
+          <div className="mb-3 px-3 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-500 flex-shrink-0" />
+            <button onClick={() => setMostrarModalFrancos(true)} className="text-rose-800 text-[12px] text-left flex-1 leading-snug">
+              <strong>{totalFrancosInvalidos}</strong> persona(s) con 3+ francos seguidos ({totalInfraccionesFrancos}) · <span className="underline font-bold">Ver</span>
+            </button>
+            <button onClick={descartarFrancos} className="w-8 h-8 grid place-items-center rounded-full text-rose-400 active:bg-rose-100 flex-shrink-0" aria-label="Ocultar aviso"><X className="w-4 h-4" /></button>
           </div>
-          <button onClick={() => setSemanaActual(s => Math.min(totalSemanas - 1, s + 1))} disabled={semanaActual >= totalSemanas - 1} className="p-2 hover:bg-gray-100 rounded-lg disabled:opacity-30 active:scale-90 transition-all" aria-label="Semana siguiente">
-            <ChevronRight className="w-5 h-5 text-gray-500" />
-          </button>
-        </div>
-      </div>
+        )}
 
-      {menuAbierto && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-end justify-center z-[260]" onClick={() => setMenuAbierto(false)}>
-          <div className="bg-white rounded-t-2xl w-full max-w-md pb-4 shadow-2xl safe-area-bottom" onClick={e => e.stopPropagation()}>
-            <div className="w-10 h-1 bg-gray-300 rounded-full mx-auto mt-2 mb-1" />
-            <p className="px-5 pt-2 pb-1 text-[11px] font-semibold text-gray-400 uppercase">{responsable}</p>
-            {accionesMenu.map((a, i) => {
-              const Icono = a.icono;
+        {cargando ? (
+          <EsqueletoLista n={4} />
+        ) : listaVisible.length === 0 ? (
+          <div className="text-center py-16 px-6">
+            <div className="w-16 h-16 rounded-3xl bg-white border border-slate-200 grid place-items-center mx-auto mb-3"><User className="w-8 h-8 text-slate-300" /></div>
+            <p className="text-slate-700 font-bold">Sin resultados</p>
+            <p className="text-sm text-slate-400 mt-1">{busqueda ? 'Prueba con otro nombre, grado o DNI.' : 'No hay personal para mostrar.'}</p>
+            {busqueda && (
+              <button onClick={() => setBusqueda('')} className="mt-4 h-10 px-4 rounded-xl bg-white border border-slate-200 text-sm font-bold text-slate-700">Quitar filtros</button>
+            )}
+          </div>
+        ) : (
+          <div key={`s${semanaActual}`} className="animate-lista-in space-y-2.5">
+            {listaVisible.slice(0, limiteVisible).map((emp) => {
+              const te = turnos[emp.id];
               return (
-                <button key={i} onClick={() => { setMenuAbierto(false); a.onClick(); }}
-                  className={`w-full px-5 py-3.5 flex items-center gap-3 text-left text-sm font-medium active:bg-gray-100 ${a.peligro ? 'text-red-600' : 'text-gray-700'}`}>
-                  <Icono className={`w-5 h-5 ${a.peligro ? 'text-red-500' : 'text-gray-400'}`} />
-                  <span className="flex-1">{a.texto}</span>
-                  {a.badge > 0 && <span className="bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[20px] h-5 flex items-center justify-center px-1.5">{a.badge > 99 ? '99+' : a.badge}</span>}
-                </button>
+                <FilaEmpleado
+                  key={emp.id}
+                  emp={emp}
+                  turnosEmp={te}
+                  slots={slotsSemana}
+                  celdasModificadas={celdasModificadas}
+                  seleccionado={seleccionados.has(emp.id)}
+                  francosInvalidos={idsConFrancosInvalidos.has(emp.id)}
+                  rolHabilitado={rolHabilitado}
+                  esAdmin={esAdmin}
+                  onToggle={toggleSeleccion}
+                  onDia={handleDiaClick}
+                  onKey={handleKeyDownCelda}
+                  onCambio={handleAbrirModalCambio}
+                />
               );
             })}
-          </div>
-        </div>
-      )}
-
-      {rolHabilitado && seleccionados.size > 0 && (
-        <div className="bg-emerald-50/70 border-b border-emerald-100 px-4 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-bold text-emerald-700 flex-shrink-0">{seleccionados.size} sel.</span>
-              <button onClick={seleccionarTodos} className="text-[10px] font-medium text-emerald-600 hover:underline flex-shrink-0">Todos</button>
-              <button onClick={limpiarSeleccion} className="text-[10px] font-medium text-gray-400 hover:underline flex-shrink-0">Cancelar</button>
-            </div>
-            <div className="flex items-center gap-1.5 flex-shrink-0">
-              <button onClick={limpiarTurnosSeleccionados} className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg"><Trash2 className="w-3.5 h-3.5" /></button>
-              <button onClick={() => setModoPatron(true)} className="px-2.5 py-1.5 text-[10px] font-bold text-emerald-700 bg-white border border-emerald-200 rounded-lg active:scale-95 transition-all">Patron</button>
-              <button onClick={aplicarTurnoSeleccion} className="px-3 py-1.5 text-[10px] font-bold text-white rounded-lg active:scale-95 transition-all" style={{ backgroundColor: COLOR_PRIMARIO }}>Aplicar</button>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 mt-2 overflow-x-auto scrollbar-hide">
-            {DIAS_SEMANA_NOMBRES.map((inicial, di) => {
-              const sel = diasSeleccionadosSemana.includes(di);
-              return (<button key={di} onClick={() => toggleDiaSemana(di)} className={`w-9 h-9 rounded-lg text-[11px] font-bold flex-shrink-0 border transition-all active:scale-90 ${sel ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-400 border-gray-200'}`}>{inicial}</button>);
-            })}
-            <div className="w-px h-5 bg-emerald-100 mx-1 flex-shrink-0" />
-            {[{ nombre: 'L-V', dias: [1, 2, 3, 4, 5] }, { nombre: 'FDS', dias: [0, 6] }, { nombre: 'Todos', dias: [0, 1, 2, 3, 4, 5, 6] }].map(g => (
-              <button key={g.nombre} onClick={() => seleccionarGrupo(g)} className="px-2.5 h-9 rounded-lg text-[10px] font-semibold text-gray-500 bg-gray-50 border border-gray-200 flex-shrink-0 active:scale-95 transition-all">{g.nombre}</button>
-            ))}
-            <span className="text-[10px] text-gray-400 ml-auto flex-shrink-0">{diasAfectados.length} dia{diasAfectados.length !== 1 ? 's' : ''}</span>
-          </div>
-        </div>
-      )}
-
-      <div className="flex-1 px-3 py-3 space-y-3" onTouchStart={onTouchStartLista} onTouchEnd={onTouchEndLista}>
-        {totalFrancosInvalidos > 0 && rolHabilitado && !francosDescartados && (
-          <div className="px-4 py-3 rounded-xl text-sm font-medium bg-red-50 border-2 border-red-200 flex items-center gap-2 cursor-pointer hover:bg-red-100 transition-colors" onClick={() => setMostrarModalFrancos(true)}>
-            <AlertTriangle className="w-4 h-4 text-red-500 flex-shrink-0" />
-            <span className="text-red-700 text-xs"><strong>{totalFrancosInvalidos}</strong> con 3+ francos ({totalInfraccionesFrancos} infracciones)</span>
-            <span className="text-xs text-red-500 underline ml-auto flex-shrink-0">Ver</span>
-            <button onClick={(e) => { e.stopPropagation(); descartarFrancos(); }} className="ml-2 px-2 py-1 text-xs text-red-600 border border-red-300 rounded hover:bg-red-200 transition-colors flex-shrink-0">Ocultar</button>
-          </div>
-        )}
-
-        {personalFiltrado.length === 0 ? (
-          <div className="text-center py-16"><User className="w-16 h-16 text-gray-200 mx-auto mb-4" /><p className="text-gray-400 font-medium">Sin resultados</p></div>
-        ) : (
-          <>
-            {personalFiltrado.slice(0, limiteVisible).map(emp => (
-              <FilaEmpleado
-                key={emp.id}
-                emp={emp}
-                turnosEmp={turnos[emp.id]}
-                slots={slotsSemana}
-                celdasModificadas={celdasModificadas}
-                seleccionado={seleccionados.has(emp.id)}
-                francosInvalidos={idsConFrancosInvalidos.has(emp.id)}
-                rolHabilitado={rolHabilitado}
-                esAdmin={esAdmin}
-                onToggle={toggleSeleccion}
-                onDia={handleDiaClick}
-                onKey={handleKeyDownCelda}
-                onCambio={handleAbrirModalCambio}
-              />
-            ))}
-            {personalFiltrado.length > limiteVisible && (
-              <button
-                onClick={() => setLimiteVisible(l => l + 40)}
-                className="w-full py-3 text-sm font-semibold text-emerald-700 bg-white border border-emerald-200 rounded-2xl active:scale-95 transition-all"
-              >
-                Mostrar mas ({personalFiltrado.length - limiteVisible} restantes)
+            {restantes > 0 && (
+              <button onClick={() => setLimiteVisible(l => l + 60)}
+                className="w-full h-12 mt-1 text-sm font-bold rounded-2xl bg-white border border-slate-200 active:scale-[0.98] transition" style={{ color: COLOR_PRIMARIO }}>
+                Mostrar {Math.min(60, restantes)} más · quedan {restantes}
               </button>
             )}
-          </>
+          </div>
         )}
-      </div>
+      </main>
 
+      {/* Dock inferior: turno activo, seleccion multiple y acciones */}
       {rolHabilitado && (
-        <div className="sticky bottom-0 z-30 bg-white border-t shadow-lg safe-area-bottom">
-          <p className="px-4 pt-1.5 text-[10px] text-gray-500 truncate">
-            Toca un dia para poner <strong className="text-gray-700">{TURNO_MAP[turnoActivo]?.nombre || turnoActivo}</strong> · tocalo otra vez para quitarlo
-          </p>
-          <div className="px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
-            <span className="text-[10px] text-gray-400 mr-1 flex-shrink-0 font-medium">Turno:</span>
-            {todosLosTurnos.map(codigo => {
-              const t = TURNO_MAP[codigo];
-              if (!t) return null;
-              const activo = turnoActivo === codigo;
-              return (
-                <button key={codigo} onClick={() => setTurnoActivo(codigo)}
-                  className={`flex-shrink-0 w-10 h-10 rounded-xl text-[11px] font-bold transition-all active:scale-90 ${activo ? 'ring-2 ring-emerald-500 scale-110 shadow-md' : 'opacity-70'}`}
-                  style={{ backgroundColor: t.color, color: t.texto }}>{codigo}</button>
-              );
-            })}
-          </div>
-          <div className="px-4 py-2.5 border-t flex gap-2">
-            <button onClick={() => setModalDescansoAbierto(true)}
-              className="flex-1 py-2.5 text-blue-600 bg-blue-50 rounded-xl text-sm font-bold flex items-center justify-center gap-2 active:scale-95 transition-all">
-              <FileText className="w-4 h-4" /> Descanso
-            </button>
-            <button onClick={() => { setVistaInicialSolicitud('registro'); setModalSolicitudAbierto(true); }}
-              className="flex-1 py-2.5 text-gray-600 bg-gray-100 rounded-xl text-sm font-bold flex items-center justify-center gap-2 active:scale-95 transition-all">
-              <FileText className="w-4 h-4" /> Solicitud
-            </button>
-            <button onClick={handleGuardar} disabled={guardando}
-              className="flex-1 py-2.5 text-white rounded-xl text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2 active:scale-95 transition-all"
-              style={{ backgroundColor: COLOR_PRIMARIO }}>
-              {guardando
-                ? <><Loader2 className="w-4 h-4 animate-spin" /> Guardando...</>
-                : <><Save className="w-4 h-4" /> {esAdmin ? (estadoGuardado.pendientes ? `Guardar (${estadoGuardado.pendientes})` : 'Guardado') : 'Finalizar'}</>}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {modoPatron && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-end justify-center z-[250]" onClick={() => setModoPatron(false)}>
-          <div className="bg-white rounded-t-2xl w-full max-w-md p-4 pb-6 shadow-2xl" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-bold text-gray-800">Patron rotativo</h3>
-              <button onClick={() => setModoPatron(false)} className="p-2 hover:bg-gray-100 rounded-lg"><X className="w-4 h-4" /></button>
-            </div>
-            <p className="text-[10px] text-gray-400 mb-3">Se repetira sobre {diasAfectados.length} dia(s) · {seleccionados.size} personal.</p>
-            <div className="flex gap-2 flex-wrap mb-4">
-              {patronRotativo.map((codigo, i) => {
-                const t = TURNO_MAP[codigo];
-                return (
-                  <select key={i} value={codigo} onChange={(e) => setPatronRotativo(prev => prev.map((c, idx) => idx === i ? e.target.value : c))}
-                    className="h-10 px-3 rounded-xl text-[11px] font-bold border border-gray-200 bg-white focus:outline-none" style={{ color: t?.texto, backgroundColor: t?.color }}>
-                    {todosLosTurnos.map(c => <option key={c} value={c} style={{ color: TURNO_MAP[c]?.texto, backgroundColor: TURNO_MAP[c]?.color }}>{c}</option>)}
-                  </select>
-                );
-              })}
-              {patronRotativo.length < 7 && (
-                <button onClick={() => setPatronRotativo(prev => [...prev, 'M'])} className="h-10 px-4 rounded-xl text-[11px] font-medium text-gray-500 border border-dashed border-gray-300 active:scale-95 transition-all">+</button>
+        <div className="sticky bottom-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] safe-area-bottom">
+          {seleccionActiva && (
+            <div className="px-3 pt-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[13px] font-extrabold text-emerald-700">{seleccionados.size} seleccionado{seleccionados.size !== 1 ? 's' : ''}</span>
+                {seleccionados.size < listaVisible.length && (
+                  <button onClick={seleccionarTodos} className="h-7 px-2.5 rounded-full bg-emerald-50 text-emerald-700 text-[12px] font-bold">Todos ({listaVisible.length})</button>
+                )}
+                <button onClick={limpiarSeleccion} className="ml-auto h-7 px-2.5 rounded-full text-slate-500 text-[12px] font-bold active:bg-slate-100">Cancelar</button>
+              </div>
+              {(
+                <div className="flex items-center gap-1.5 mt-2 overflow-x-auto scrollbar-hide">
+                  {SEMANA.map(s => {
+                    const sel = diasSeleccionadosSemana.includes(s.dow);
+                    return (
+                      <button key={s.dow} onClick={() => toggleDiaSemana(s.dow)} aria-pressed={sel} aria-label={s.largo}
+                        className={`w-9 h-9 rounded-xl text-[12px] font-extrabold flex-shrink-0 border transition active:scale-90 ${sel ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-slate-400 border-slate-200'}`}>{s.ini}</button>
+                    );
+                  })}
+                  <span className="w-px h-6 bg-slate-200 mx-0.5 flex-shrink-0" />
+                  {[{ nombre: 'L-V', dias: [1, 2, 3, 4, 5] }, { nombre: 'S-D', dias: [6, 0] }, { nombre: 'Todos', dias: [0, 1, 2, 3, 4, 5, 6] }].map(g => (
+                    <button key={g.nombre} onClick={() => seleccionarGrupo(g)} className="px-2.5 h-9 rounded-xl text-[12px] font-bold text-slate-600 bg-slate-100 flex-shrink-0 active:scale-95">{g.nombre}</button>
+                  ))}
+                </div>
               )}
             </div>
-            <button onClick={aplicarPatronRotativo} disabled={diasAfectados.length === 0 || seleccionados.size === 0}
-              className="w-full py-3 text-white rounded-xl text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2 active:scale-95 transition-all" style={{ backgroundColor: COLOR_PRIMARIO }}>
-              <CheckCircle2 className="w-4 h-4" /> Aplicar patron
+          )}
+
+          <div className="flex items-center gap-2 px-3 pt-2.5">
+            <button onClick={() => setPaletaAbierta(true)} aria-label="Elegir turno"
+              className="flex items-center gap-2 h-12 pl-1.5 pr-2.5 rounded-2xl border border-slate-200 bg-white flex-shrink-0 max-w-[46%] active:scale-95 transition">
+              <span className={`w-9 h-9 rounded-xl grid place-items-center font-extrabold flex-shrink-0 ${turnoActivo.length >= 3 ? 'text-[10px]' : 'text-[13px]'}`} style={{ backgroundColor: turnoAct?.color, color: turnoAct?.texto }}>{turnoActivo}</span>
+              <span className="min-w-0 text-left">
+                <span className="block text-[10px] font-bold uppercase text-slate-400 leading-none">Turno</span>
+                <span className="block text-[12px] font-bold text-slate-800 truncate leading-tight mt-0.5">{turnoAct?.nombre || turnoActivo}</span>
+              </span>
             </button>
+            <div className="flex-1 min-w-0 flex gap-1.5 overflow-x-auto scrollbar-hide py-1">
+              {chipsRapidos.map(codigo => {
+                const t = TURNO_MAP[codigo];
+                if (!t) return null;
+                const activo = turnoActivo === codigo;
+                return (
+                  <button key={codigo} onClick={() => { setTurnoActivo(codigo); vibrar(); }} aria-label={t.nombre} aria-pressed={activo}
+                    className={`flex-shrink-0 w-10 h-10 rounded-xl font-extrabold transition active:scale-90 ${codigo.length >= 3 ? 'text-[9px]' : 'text-[12px]'} ${activo ? 'ring-2 ring-inset ring-slate-900/70' : ''}`}
+                    style={{ backgroundColor: t.color, color: t.texto }}>{codigo}</button>
+                );
+              })}
+              <button onClick={() => setPaletaAbierta(true)} className="flex-shrink-0 w-10 h-10 rounded-xl border border-dashed border-slate-300 text-slate-500 grid place-items-center active:scale-90" aria-label="Ver todos los turnos"><LayoutGrid className="w-4 h-4" /></button>
+            </div>
+          </div>
+
+          <div className="px-3 pt-2 pb-2.5 flex gap-2">
+            {seleccionActiva ? (
+              <>
+                <button onClick={limpiarTurnosSeleccionados} className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 grid place-items-center flex-shrink-0 active:scale-95" aria-label="Borrar turnos del mes" title="Borrar todos los turnos del mes"><Trash2 className="w-5 h-5" /></button>
+                {(
+                  <button onClick={() => setModoPatron(true)} className="h-12 px-3.5 rounded-2xl bg-slate-100 text-slate-700 text-[13px] font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95"><Repeat className="w-4 h-4" />Patrón</button>
+                )}
+                <button onClick={aplicarTurnoSeleccion} disabled={!diasAfectados.length}
+                  className="flex-1 h-12 rounded-2xl text-white text-[14px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-40" style={{ backgroundColor: COLOR_PRIMARIO }}>
+                  <CheckCircle2 className="w-5 h-5" /> Aplicar {turnoActivo} · {diasAfectados.length} día{diasAfectados.length !== 1 ? 's' : ''}
+                </button>
+              </>
+            ) : (
+              <>
+                <button onClick={() => setModalDescansoAbierto(true)}
+                  className="flex-1 h-12 rounded-2xl bg-sky-50 text-sky-700 text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                  <Stethoscope className="w-4 h-4" /> Descanso
+                </button>
+                <button onClick={() => { setVistaInicialSolicitud('registro'); setModalSolicitudAbierto(true); }}
+                  className="flex-1 h-12 rounded-2xl bg-slate-100 text-slate-700 text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                  <ArrowRightLeft className="w-4 h-4" /> Cambio
+                </button>
+                {/* El admin guarda en tiempo real (estado en la cabecera); solo el jefe finaliza su area. */}
+                {!esAdmin && (
+                  <button onClick={handleGuardar} disabled={guardando}
+                    className="flex-1 h-12 rounded-2xl text-white text-[13px] font-bold disabled:opacity-50 flex items-center justify-center gap-1.5 active:scale-95 transition"
+                    style={{ backgroundColor: COLOR_PRIMARIO }}>
+                    {guardando
+                      ? <><Loader2 className="w-4 h-4 animate-spin" /> Finalizando</>
+                      : <><Save className="w-4 h-4" /> Finalizar</>}
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
+
+      {!rolHabilitado && !esVisualizador && (
+        <div className="sticky bottom-0 z-30 bg-slate-900 text-white px-4 py-3 safe-area-bottom flex items-center gap-2 text-[13px] font-semibold">
+          <Lock className="w-4 h-4 flex-shrink-0" /> Rol cerrado: solo lectura. Para cambios, use una solicitud.
+          <button onClick={() => { setVistaInicialSolicitud('registro'); setModalSolicitudAbierto(true); }} className="ml-auto h-9 px-3 rounded-xl bg-white text-slate-900 font-bold flex-shrink-0">Solicitar</button>
+        </div>
+      )}
+
+      {hojasComunes}
+
+      <PaletaTurnos abierto={paletaAbierta} onClose={() => setPaletaAbierta(false)} turnoActivo={turnoActivo} onElegir={(c) => { setTurnoActivo(c); vibrar(); }} />
+
+      <HojaInferior abierto={modoPatron} onClose={() => setModoPatron(false)} titulo="Patrón rotativo" subtitulo={`Se repite sobre ${diasAfectados.length} día(s) · ${seleccionados.size} persona(s)`} z="z-[250]">
+        <div className="px-5 pb-6">
+          <div className="flex gap-2 flex-wrap mb-4">
+            {patronRotativo.map((codigo, i) => {
+              const t = TURNO_MAP[codigo];
+              return (
+                <div key={i} className="relative">
+                  <select value={codigo} onChange={(e) => setPatronRotativo(prev => prev.map((c, idx) => idx === i ? e.target.value : c))}
+                    className="h-12 pl-3 pr-2 rounded-xl text-[13px] font-extrabold border border-slate-200 focus:outline-none" style={{ color: t?.texto, backgroundColor: t?.color }}
+                    aria-label={`Paso ${i + 1} del patron`}>
+                    {todosLosTurnos.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  {patronRotativo.length > 1 && (
+                    <button onClick={() => setPatronRotativo(prev => prev.filter((_, idx) => idx !== i))} className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-slate-700 text-white grid place-items-center" aria-label="Quitar paso"><X className="w-3 h-3" /></button>
+                  )}
+                </div>
+              );
+            })}
+            {patronRotativo.length < 7 && (
+              <button onClick={() => setPatronRotativo(prev => [...prev, 'M'])} className="h-12 px-4 rounded-xl text-sm font-bold text-slate-500 border border-dashed border-slate-300 active:scale-95">+ Paso</button>
+            )}
+          </div>
+          <button onClick={aplicarPatronRotativo} disabled={diasAfectados.length === 0 || seleccionados.size === 0}
+            className="w-full h-12 text-white rounded-2xl text-[15px] font-bold disabled:opacity-50 flex items-center justify-center gap-2 active:scale-[0.98]" style={{ backgroundColor: COLOR_PRIMARIO }}>
+            <CheckCircle2 className="w-5 h-5" /> Aplicar patrón
+          </button>
+        </div>
+      </HojaInferior>
 
       {esAdmin && (
         <ModalCambioTurno 

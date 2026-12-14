@@ -3,15 +3,17 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   Search, Loader2, AlertTriangle, User,
-  Shield, MapPin, X, Calendar, Clock, ChevronRight,
+  Shield, MapPin, X, Calendar, ChevronRight,
   LogIn, Eye, Key, CheckCircle2, FileText, Umbrella, ArrowRightLeft
 } from 'lucide-react';
 import { 
   COLOR_PRIMARIO, TURNO_MAP, MESES, 
   NOMBRE_A_CODIGO, DEFAULT_GOOGLE_CONFIG, mesDeHoja, anioDeHoja, etiquetaHoja, resolverHojaActiva, soloHojasMes,
-  readSheet, getSheetMetadata
+  readSheet, getSheetMetadata, iniciales
 } from './constantes';
 import apiClient from './services/apiClient';
+import ModalBase, { CampoClave, Aviso, claseInput, claseBotonPrimario, claseBotonSecundario } from '../ui/ModalBase';
+import { VistaMiRol } from './movil/MovilUI';
 
 const PantallaSeleccion = ({ onIngresar, areas, responsables, cargando, onRegistrarDescanso, onRegistrarVacaciones, onAbrirParteDiario, onAbrirCambiosTurno }) => {
   const [areaSeleccionada, setAreaSeleccionada] = useState('');
@@ -44,8 +46,6 @@ const PantallaSeleccion = ({ onIngresar, areas, responsables, cargando, onRegist
   const [hojasConsulta, setHojasConsulta] = useState([]);
   const [hojaConsultaSeleccionada, setHojaConsultaSeleccionada] = useState('');
   const [anioConsulta, setAnioConsulta] = useState(new Date().getFullYear());
-  const totalDiasMesConsulta = useMemo(() => new Date(anioConsulta, mesConsulta, 0).getDate(), [mesConsulta, anioConsulta]);
-  const DIAS_CONSULTA = useMemo(() => Array.from({ length: totalDiasMesConsulta }, (_, i) => i + 1), [totalDiasMesConsulta]);
 
   const limpiarStorage = () => {
     Object.keys(localStorage).forEach(key => {
@@ -177,14 +177,6 @@ const PantallaSeleccion = ({ onIngresar, areas, responsables, cargando, onRegist
     return personalConsulta.filter(p => p.nombre?.toLowerCase().includes(t) || p.grado?.toLowerCase().includes(t) || p.dni?.includes(t)).slice(0, 30);
   }, [personalConsulta, busquedaConsulta]);
 
-  const calcularHoras = (empId) => {
-    let h = 0;
-    for (let d = 1; d <= totalDiasMesConsulta; d++) { 
-      const t = TURNO_MAP[turnosConsulta[empId]?.[d] || '']; 
-      if (t?.horas) h += t.horas; 
-    }
-    return h;
-  };
 
   const handleIngresar = () => {
     if (!areaSeleccionada) { setError('Seleccione un area'); return; }
@@ -437,189 +429,124 @@ const PantallaSeleccion = ({ onIngresar, areas, responsables, cargando, onRegist
       </div>
 
       {mostrarModalClave && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[200] p-4" onClick={() => setMostrarModalClave(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden" onClick={e => e.stopPropagation()}>
-            <div className="px-6 py-6 text-white text-center" style={{ backgroundColor: COLOR_PRIMARIO }}>
-              <div className="w-14 h-14 rounded-xl bg-white/15 flex items-center justify-center mx-auto mb-3 backdrop-blur-sm">
-                <Key className="w-7 h-7" />
-              </div>
-              <h3 className="text-lg font-bold">Acceso Administrador</h3>
-              <p className="text-white/60 text-sm mt-1">Ingrese la clave de seguridad</p>
+        <ModalBase
+          onClose={() => { setMostrarModalClave(false); setClaveAdmin(''); setClaveError(''); }}
+          titulo="Acceso administrador"
+          subtitulo="Ingrese la clave de seguridad"
+          icono={Key}
+          ancho="sm:max-w-sm"
+          z="z-[300]"
+          pie={(
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { setMostrarModalClave(false); setClaveAdmin(''); setClaveError(''); }} className={`${claseBotonSecundario} flex-1`}>Cancelar</button>
+              <button type="button" onClick={verificarClave} disabled={!claveAdmin} className={`${claseBotonPrimario} flex-1`} style={{ backgroundColor: COLOR_PRIMARIO }}>Verificar</button>
             </div>
-            <div className="p-6 space-y-4">
-              <div className="relative">
-                <input 
-                  ref={claveRef} 
-                  type={claveMostrada ? 'text' : 'password'} 
-                  value={claveAdmin}
-                  onChange={(e) => { setClaveAdmin(e.target.value); setClaveError(''); }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') verificarClave(); if (e.key === 'Escape') setMostrarModalClave(false); }}
-                  placeholder="Clave de acceso"
-                  className="w-full px-4 py-3.5 border border-gray-200 rounded-xl text-sm text-center tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 bg-white" 
-                />
-                <button 
-                  onClick={() => setClaveMostrada(!claveMostrada)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100"
-                >
-                  <Eye className={`w-4 h-4 ${claveMostrada ? '' : 'opacity-50'}`} />
-                </button>
-              </div>
-              {claveError && (
-                <div className="p-3 bg-red-50 border border-red-100 rounded-xl flex items-center gap-2 text-sm text-red-600">
-                  <AlertTriangle className="w-4 h-4" /><span className="font-medium">{claveError}</span>
-                </div>
-              )}
-              <div className="flex gap-3">
-                <button onClick={() => { setMostrarModalClave(false); setClaveAdmin(''); setClaveError(''); }}
-                  className="flex-1 py-3 border border-gray-200 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-50 transition-colors">Cancelar</button>
-                <button onClick={verificarClave} disabled={!claveAdmin}
-                  className="flex-1 py-3 text-white rounded-xl text-sm font-bold disabled:opacity-50 transition-all" style={{ backgroundColor: COLOR_PRIMARIO }}>Verificar</button>
-              </div>
-            </div>
-          </div>
-        </div>
+          )}
+        >
+          <form onSubmit={(e) => { e.preventDefault(); verificarClave(); }} className="space-y-3">
+            <CampoClave
+              ref={claveRef}
+              value={claveAdmin}
+              onChange={(e) => { setClaveAdmin(e.target.value); setClaveError(''); }}
+              placeholder="Clave de acceso"
+              autoComplete="off"
+              enterKeyHint="go"
+              visible={claveMostrada}
+              onVisible={setClaveMostrada}
+              error={!!claveError}
+              className="text-center tracking-widest"
+            />
+            {claveError && <Aviso>{claveError}</Aviso>}
+          </form>
+        </ModalBase>
       )}
 
       {mostrarConsulta && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[300] flex items-center justify-center p-2 sm:p-4" onClick={() => { setMostrarConsulta(false); setBusquedaConsulta(''); setPersonaConsulta(null); }}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[95vh] sm:max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
-            
-            <div className="px-5 py-4 text-white flex items-center justify-between" style={{ backgroundColor: COLOR_PRIMARIO }}>
-              <div className="flex items-center gap-3">
-                <Calendar className="w-5 h-5" />
-                <div>
-                  <h3 className="text-base font-bold">Consulta de Turnos</h3>
-                  <div className="mt-1 flex items-center gap-2">
-                    <select
-                      value={hojaConsultaSeleccionada}
-                      onChange={(e) => { const h = e.target.value; if (h) cargarTurnosConsulta(configConsultaRef.current, h); }}
-                      disabled={cargandoConsulta}
-                      className="px-2 py-1 rounded-lg bg-white/15 text-white text-xs font-medium border border-white/25 focus:outline-none focus:bg-white/25 disabled:opacity-60 max-w-[170px]"
-                    >
-                      {hojasConsulta.length === 0 && <option value="">Mes</option>}
-                      {hojasConsulta.map(h => <option key={h} value={h} className="text-gray-800">{etiquetaHoja(h)}</option>)}
-                    </select>
-                    <span className="text-xs text-white/60 whitespace-nowrap">{MESES[mesConsulta-1]} {anioConsulta}</span>
-                  </div>
-                </div>
-              </div>
-              <button onClick={() => { setMostrarConsulta(false); setBusquedaConsulta(''); setPersonaConsulta(null); }} className="p-2 hover:bg-white/15 rounded-xl transition-colors"><X className="w-5 h-5" /></button>
-            </div>
-
-            <div className="p-4 border-b bg-gray-50">
-              <div className="relative">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input type="text" value={busquedaConsulta} onChange={(e) => { setBusquedaConsulta(e.target.value); setPersonaConsulta(null); }}
-                  placeholder="Buscar por nombre, grado o DNI..." autoFocus
-                  className="w-full pl-10 pr-10 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-400 bg-white" />
-                {busquedaConsulta && <button onClick={() => { setBusquedaConsulta(''); setPersonaConsulta(null); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>}
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4">
-              {cargandoConsulta ? (
-                <div className="flex flex-col items-center justify-center h-40 gap-3">
-                  <Loader2 className="w-8 h-8 animate-spin" style={{ color: COLOR_PRIMARIO }} />
-                  <p className="text-sm text-gray-400">Cargando personal...</p>
-                </div>
-              ) : errorConsulta ? (
-                <div className="flex flex-col items-center justify-center h-40 gap-3">
-                  <AlertTriangle className="w-10 h-10 text-red-400" />
-                  <p className="text-sm text-red-500">{errorConsulta}</p>
-                </div>
-              ) : !personaConsulta ? (
-                <div className="space-y-1">
-                  {personalFiltradoConsulta.length > 0 ? personalFiltradoConsulta.map(emp => (
-                    <button key={emp.id} onClick={() => setPersonaConsulta(emp)}
-                      className="w-full text-left px-4 py-3.5 rounded-xl flex items-center gap-3 hover:bg-gray-50 border border-gray-100 hover:border-gray-200 transition-all group">
-                      <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0 group-hover:bg-emerald-100 transition-colors">
-                        <User className="w-5 h-5 text-gray-500 group-hover:text-emerald-600 transition-colors" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-gray-800 truncate">{emp.grado} {emp.nombre}</p>
-                        <p className="text-xs text-gray-400 truncate">{emp.area}</p>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-emerald-500 transition-colors flex-shrink-0" />
-                    </button>
-                  )) : (
-                    <div className="text-center py-12 text-gray-400">
-                      <User className="w-12 h-12 mx-auto mb-3 opacity-20" />
-                      <p className="text-sm">{busquedaConsulta ? 'Sin resultados' : 'Escriba para buscar personal'}</p>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div>
-                  <button onClick={() => setPersonaConsulta(null)} className="text-sm font-medium mb-4 flex items-center gap-1 hover:underline" style={{ color: COLOR_PRIMARIO }}>
-                    Volver a la lista
-                  </button>
-                  
-                  <div className="bg-gray-50 rounded-xl p-4 mb-4 flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center flex-shrink-0 shadow-sm">
-                      <User className="w-7 h-7 text-gray-600" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-lg font-bold text-gray-800 truncate">{personaConsulta.grado} {personaConsulta.nombre}</h3>
-                      <div className="flex items-center gap-3 text-sm text-gray-500 mt-1 flex-wrap">
-                        <span className="flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{personaConsulta.area}</span>
-                        <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{calcularHoras(personaConsulta.id)}h</span>
-                        <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" />{totalDiasMesConsulta} dias</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-center mb-3 bg-white rounded-xl border border-gray-200 px-4 py-2.5">
-                    <span className="text-sm font-bold text-gray-700">{MESES[mesConsulta-1]} {anioConsulta}</span>
-                  </div>
-
-                  <div className="bg-white rounded-xl border border-gray-200 p-3 sm:p-4">
-                    <div className="grid grid-cols-7 gap-1 mb-2">
-                      {['L','M','M','J','V','S','D'].map((d, i) => (
-                        <div key={i} className="text-center text-[10px] font-semibold text-gray-400 uppercase tracking-wider">{d}</div>
-                      ))}
-                    </div>
-                    <div className="grid grid-cols-7 gap-1">
-                      {(() => {
-                        const primerDia = new Date(anioConsulta, mesConsulta-1, 1).getDay();
-                        const espacios = primerDia === 0 ? 6 : primerDia - 1;
-                        return Array.from({ length: espacios }).map((_, i) => <div key={`e-${i}`} className="aspect-square" />);
-                      })()}
-                      {DIAS_CONSULTA.map(dia => {
-                        const turno = turnosConsulta[personaConsulta.id]?.[dia] || '';
-                        const t = TURNO_MAP[turno];
-                        const fecha = new Date(anioConsulta, mesConsulta-1, dia);
-                        const esFinde = fecha.getDay() === 0 || fecha.getDay() === 6;
-                        const esHoy = fecha.toDateString() === new Date().toDateString();
-                        return (
-                          <div key={dia} className="aspect-square rounded-lg border flex flex-col items-center justify-center relative"
-                            style={{ backgroundColor: t?.color || (esFinde ? '#F9FAFB' : '#FFFFFF'), borderColor: turno ? `${t?.texto}30` : '#E5E7EB' }}>
-                            <span className="text-[10px] font-semibold leading-none" style={{ color: t?.texto || '#374151' }}>{dia}</span>
-                            {turno ? <span className="text-[7px] font-medium truncate max-w-full px-0.5 leading-none mt-0.5" style={{ color: t?.texto, opacity: 0.85 }}>{turno}</span>
-                              : <span className="text-[7px] leading-none mt-0.5 opacity-0">-</span>}
-                            {esHoy && <div className="absolute inset-0 rounded-lg ring-2 ring-offset-1" style={{ ringColor: COLOR_PRIMARIO }} />}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div className="mt-3 pt-3 border-t border-gray-100">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
-                        {Array.from(new Set(DIAS_CONSULTA.map(d => turnosConsulta[personaConsulta.id]?.[d] || '').filter(Boolean))).map(codigo => {
-                          const t = TURNO_MAP[codigo];
-                          return t ? (
-                            <div key={codigo} className="flex items-center gap-1.5">
-                              <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: t.color }} />
-                              <span className="text-gray-500 font-medium">{t.codigo} = {t.nombre}</span>
-                            </div>
-                          ) : null;
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+        <ModalBase
+          onClose={() => { setMostrarConsulta(false); setBusquedaConsulta(''); setPersonaConsulta(null); }}
+          titulo={personaConsulta ? personaConsulta.nombre : 'Consulta de turnos'}
+          subtitulo={personaConsulta ? `${personaConsulta.grado} · ${personaConsulta.area}` : `${MESES[mesConsulta - 1]} ${anioConsulta}`}
+          icono={Calendar}
+          ancho="sm:max-w-2xl"
+          pantallaCompleta
+          z="z-[300]"
+          cuerpoClassName="p-0"
+          fondoCuerpo="bg-slate-50"
+        >
+          <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-4 py-3 border-b border-slate-200 space-y-2">
+            <div className="flex gap-2">
+              {personaConsulta && (
+                <button onClick={() => setPersonaConsulta(null)} className="h-12 sm:h-11 px-3 rounded-xl bg-white border border-slate-200 text-[14px] font-bold text-slate-700 flex items-center gap-1 flex-shrink-0 active:scale-95" aria-label="Volver a la lista">
+                  <ChevronRight className="w-4 h-4 rotate-180" /> Lista
+                </button>
               )}
+              <select
+                value={hojaConsultaSeleccionada}
+                onChange={(e) => { const h = e.target.value; if (h) cargarTurnosConsulta(configConsultaRef.current, h); }}
+                disabled={cargandoConsulta}
+                aria-label="Mes a consultar"
+                className={`${claseInput} font-bold`}
+              >
+                {hojasConsulta.length === 0 && <option value="">Mes</option>}
+                {hojasConsulta.map(h => <option key={h} value={h}>{etiquetaHoja(h)}</option>)}
+              </select>
             </div>
+            {!personaConsulta && (
+              <div className="relative">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input type="search" value={busquedaConsulta} onChange={(e) => { setBusquedaConsulta(e.target.value); setPersonaConsulta(null); }}
+                  placeholder="Buscar por nombre, grado o DNI"
+                  className={`${claseInput} pl-10 pr-10`} />
+                {busquedaConsulta && <button onClick={() => { setBusquedaConsulta(''); setPersonaConsulta(null); }} aria-label="Limpiar busqueda" className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center text-slate-400"><X className="w-4 h-4" /></button>}
+              </div>
+            )}
           </div>
-        </div>
+
+          <div className="p-4">
+            {cargandoConsulta ? (
+              <div className="flex flex-col items-center justify-center h-40 gap-3">
+                <Loader2 className="w-8 h-8 animate-spin" style={{ color: COLOR_PRIMARIO }} />
+                <p className="text-sm text-slate-500">Cargando personal…</p>
+              </div>
+            ) : errorConsulta ? (
+              <div className="flex flex-col items-center justify-center h-40 gap-3 text-center">
+                <AlertTriangle className="w-10 h-10 text-red-400" />
+                <p className="text-sm font-semibold text-red-600">{errorConsulta}</p>
+              </div>
+            ) : !personaConsulta ? (
+              personalFiltradoConsulta.length > 0 ? (
+                <ul className="space-y-2">
+                  {personalFiltradoConsulta.map(emp => (
+                    <li key={emp.id}>
+                      <button onClick={() => setPersonaConsulta(emp)}
+                        className="w-full text-left px-3 py-3 rounded-2xl flex items-center gap-3 bg-white border border-slate-200 active:scale-[0.99] hover:border-emerald-300 transition">
+                        <span className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-600 grid place-items-center text-[13px] font-extrabold flex-shrink-0">{iniciales(emp.nombre)}</span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[15px] sm:text-sm font-bold text-slate-900 leading-tight">{emp.nombre}</span>
+                          <span className="block text-[13px] sm:text-xs text-slate-500 truncate">{emp.grado} · {emp.area}</span>
+                        </span>
+                        <ChevronRight className="w-5 h-5 text-slate-300 flex-shrink-0" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-center py-12 text-slate-400">
+                  <User className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                  <p className="text-sm font-semibold">{busquedaConsulta ? 'Sin resultados' : 'Escriba para buscar personal'}</p>
+                </div>
+              )
+            ) : (
+              <VistaMiRol
+                compacto
+                emp={personaConsulta}
+                turnosEmp={turnosConsulta[personaConsulta.id] || {}}
+                anio={anioConsulta}
+                mes={mesConsulta}
+              />
+            )}
+          </div>
+        </ModalBase>
       )}
     </div>
   );

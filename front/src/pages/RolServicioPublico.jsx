@@ -10,7 +10,7 @@ import { Loader2, FileDown, FileWarning } from 'lucide-react';
 import { usePDF } from '@react-pdf/renderer';
 import apiClient from '../components/ocr/services/apiClient';
 import RolServicioPDF from './RolServicioPDF';
-import DocumentoRol, { useMesesLibro, etiquetaMesLibro, formatearDia } from '../components/ocr/roleservicio/DocumentoRol';
+import DocumentoRol, { useMesesLibro, etiquetaMesLibro, formatearDia, hoyParteDiario, esParteDeHoy } from '../components/ocr/roleservicio/DocumentoRol';
 
 // Descarga un blob URL creando un <a> temporal
 function descargarUrl(url, filename) {
@@ -60,16 +60,40 @@ function RolServicioPublico() {
       setData(res);
       setMes(res.mes);
       setDia(String(res.dia));
+      return true;
     } catch (e) {
       setError(e.message || 'No se pudo cargar el rol de servicio.');
+      return false;
     } finally {
       setLoading(false);
     }
   }, []);
 
+  // Siempre se pide HOY explicitamente (hora de Lima). Si la pestana del mes
+  // aun no existe, se cae al dia por defecto del backend.
+  const cargarHoy = useCallback(async () => {
+    const h = hoyParteDiario();
+    const ok = await cargar(h.mes, h.dia);
+    if (!ok) await cargar('', '');
+  }, [cargar]);
+
+  // Si se estaba viendo HOY y cambia la fecha (pasada la medianoche, o al
+  // volver a la pestana otro dia), se pasa solo al nuevo dia.
+  const seguirHoyRef = useRef(true);
+  useEffect(() => { if (data) seguirHoyRef.current = esParteDeHoy(data); }, [data]);
+  useEffect(() => {
+    const revisar = () => {
+      if (document.visibilityState !== 'visible' || !seguirHoyRef.current) return;
+      if (data && !esParteDeHoy(data)) cargarHoy();
+    };
+    const id = setInterval(revisar, 60000);
+    document.addEventListener('visibilitychange', revisar);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', revisar); };
+  }, [data, cargarHoy]);
+
   // Carga inicial
   useEffect(() => {
-    cargar('', '');
+    cargarHoy();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

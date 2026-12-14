@@ -4,6 +4,27 @@
 
 import React, { useEffect, useState } from 'react';
 import apiClient from '../services/apiClient';
+import { nombreHoja } from '../constantes';
+
+/**
+ * Hoy en hora de Peru (America/Lima), sin depender de la zona del equipo:
+ * { mes: 'DICIEMBRE' | 'ENERO 2027', dia: 13 }. El parte diario siempre
+ * abre en este dia.
+ */
+export const hoyParteDiario = () => {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Lima', year: 'numeric', month: 'numeric', day: 'numeric',
+  }).formatToParts(new Date());
+  const v = (k) => Number(partes.find(p => p.type === k)?.value);
+  return { mes: nombreHoja(v('month'), v('year')), dia: v('day') };
+};
+
+/** true si `data` (respuesta de /rol-servicio) es el dia de hoy. */
+export const esParteDeHoy = (data) => {
+  if (!data) return false;
+  const h = hoyParteDiario();
+  return String(data.mes).toUpperCase() === h.mes && Number(data.dia) === h.dia;
+};
 
 // Respaldo si el backend no responde. La lista real sale de
 // /rol-servicio/meses (incluye las pestanas nuevas: "ENERO 2027", ...).

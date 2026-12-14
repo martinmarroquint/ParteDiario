@@ -2,7 +2,8 @@
 // VERSIÓN FINAL - DESCARGA DIRECTA SIN VISTA PREVIA
 import React, { useState, useMemo } from 'react';
 import { PDFDownloadLink } from '@react-pdf/renderer';
-import { X, Loader2, FileDown, Printer } from 'lucide-react';
+import { Loader2, FileDown, Printer } from 'lucide-react';
+import ModalBase, { claseBotonPrimario } from '../ui/ModalBase';
 import { obtenerCodigoArea, COLOR_PRIMARIO, TURNO_MAP, MESES, ordenarPersonalPorGrado } from './constantes';
 import RolPDFDocument from './RolPDFDocument';
 
@@ -76,115 +77,64 @@ const ImpresionRol = ({
     horaStr
   };
 
+  const datos = [
+    ['Área', area || '—'],
+    ['Mes', `${MESES[mes - 1]} ${anio}`],
+    ['Personal', `${personal.length} personas`],
+    ['Días', `${DIAS.length} días`],
+    ['Responsable', responsable || '—'],
+    ['Código de área', codigoArea || 'N/A'],
+  ];
+
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center" style={{ backgroundColor: 'rgba(15, 26, 20, 0.95)' }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
-        
-        {/* Header */}
-        <div className="px-6 py-4 text-white flex items-center justify-between" style={{ backgroundColor: COLOR_PRIMARIO }}>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-white/20 flex items-center justify-center">
-              <Printer className="w-5 h-5" />
+    <ModalBase
+      onClose={onClose}
+      titulo="Descargar rol de servicio"
+      subtitulo={`${area || 'Sin área'} · ${MESES[mes - 1]} ${anio}`}
+      icono={Printer}
+      ancho="sm:max-w-md"
+      z="z-[300]"
+      pie={(
+        <PDFDownloadLink
+          document={<RolPDFDocument {...propsPDF} />}
+          fileName={`Rol de Servicio - ${area || 'Sin Area'} - ${new Date().toLocaleDateString('es-PE').replace(/\//g, '-')}.pdf`}
+          style={{ textDecoration: 'none', display: 'block' }}
+        >
+          {({ loading, error }) => (error ? (
+            <div role="alert" className="w-full h-12 rounded-xl text-sm font-bold bg-red-50 text-red-700 border border-red-200 grid place-items-center">
+              No se pudo generar el PDF. Intente nuevamente.
             </div>
-            <div>
-              <h3 className="font-bold text-lg">Descargar Rol de Servicio</h3>
-              <p className="text-xs text-white/70">{area} · {MESES[mes-1]} {anio}</p>
+          ) : (
+            <span className={`${claseBotonPrimario} w-full ${loading ? '!bg-slate-400' : ''}`} style={loading ? undefined : { backgroundColor: COLOR_PRIMARIO }}>
+              {loading ? <><Loader2 className="w-5 h-5 animate-spin" /> Generando PDF…</> : <><FileDown className="w-5 h-5" /> Descargar PDF</>}
+            </span>
+          ))}
+        </PDFDownloadLink>
+      )}
+    >
+      <div className="space-y-4">
+        <dl className="grid grid-cols-2 gap-2">
+          {datos.map(([k, v]) => (
+            <div key={k} className="p-3 rounded-xl bg-slate-50 border border-slate-100 min-w-0">
+              <dt className="text-[11px] font-bold uppercase text-slate-500">{k}</dt>
+              <dd className="text-[14px] sm:text-sm font-bold text-slate-900 truncate">{v}</dd>
             </div>
-          </div>
-          <button onClick={onClose} className="p-1.5 hover:bg-white/20 rounded-lg transition-colors">
-            <X className="w-5 h-5" />
-          </button>
+          ))}
+        </dl>
+
+        <label className="flex items-center gap-3 min-h-[48px] px-3 rounded-xl border border-slate-200 cursor-pointer">
+          <input type="checkbox" checked={mostrarLeyenda} onChange={(e) => setMostrarLeyenda(e.target.checked)}
+            className="w-5 h-5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+          <span className="text-[15px] sm:text-sm font-semibold text-slate-700">Incluir leyenda de turnos</span>
+        </label>
+
+        <div className="rounded-xl bg-slate-50 border border-dashed border-slate-300 p-3 text-center">
+          <p className="text-[11px] font-bold uppercase text-slate-500">Código de verificación</p>
+          <p className="font-mono text-[15px] font-bold text-slate-800 mt-0.5 break-all">{codigoVerificacion}</p>
         </div>
-
-        {/* Contenido */}
-        <div className="p-6">
-          {/* Información del rol */}
-          <div className="bg-gray-50 rounded-xl p-4 mb-4">
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div>
-                <p className="text-gray-400 text-xs">Área</p>
-                <p className="font-semibold text-gray-700">{area}</p>
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Mes / Año</p>
-                <p className="font-semibold text-gray-700">{MESES[mes-1]} {anio}</p>
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Responsable</p>
-                <p className="font-semibold text-gray-700">{responsable}</p>
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Personal</p>
-                <p className="font-semibold text-gray-700">{personal.length} empleados</p>
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Días del mes</p>
-                <p className="font-semibold text-gray-700">{DIAS.length} días</p>
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Código Área</p>
-                <p className="font-semibold text-gray-700">{codigoArea || 'N/A'}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Opciones */}
-          <div className="mb-4">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={mostrarLeyenda}
-                onChange={(e) => setMostrarLeyenda(e.target.checked)}
-                className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
-              />
-              <span className="text-sm text-gray-600">Incluir leyenda de turnos</span>
-            </label>
-          </div>
-
-          {/* Código de verificación */}
-          <div className="bg-gray-50 rounded-lg p-3 mb-4 text-center">
-            <p className="text-xs text-gray-400 mb-1">Código de verificación</p>
-            <p className="font-mono text-sm font-semibold text-gray-700">{codigoVerificacion}</p>
-          </div>
-
-          {/* Botón de descarga */}
-          <PDFDownloadLink
-            document={<RolPDFDocument {...propsPDF} />}
-            fileName={`Rol de Servicio - ${area || 'Sin Area'} - ${new Date().toLocaleDateString('es-PE').replace(/\//g, '-')}.pdf`}
-            style={{ textDecoration: 'none' }}
-          >
-            {({ loading, error }) => {
-              if (error) {
-                return (
-                  <div className="w-full py-3 rounded-xl text-sm font-semibold bg-red-100 text-red-700 text-center">
-                    Error al generar el PDF. Intente nuevamente.
-                  </div>
-                );
-              }
-              return (
-                <div className={`w-full py-3.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${loading ? 'bg-gray-400 text-white' : 'bg-red-600 hover:bg-red-700 text-white shadow-lg'}`}>
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      Generando PDF...
-                    </>
-                  ) : (
-                    <>
-                      <FileDown className="w-5 h-5" />
-                      Descargar PDF
-                    </>
-                  )}
-                </div>
-              );
-            }}
-          </PDFDownloadLink>
-
-          <p className="text-xs text-gray-400 text-center mt-3">
-            El documento se descargará en formato PDF profesional
-          </p>
-        </div>
+        <p className="text-[12px] text-slate-500 text-center">En el celular el PDF se guarda en Descargas.</p>
       </div>
-    </div>
+    </ModalBase>
   );
 };
 
