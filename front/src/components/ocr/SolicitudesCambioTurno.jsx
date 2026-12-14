@@ -400,7 +400,7 @@ const CambioRow = ({ cambio, anio, mes, onDelete, acento = 'emerald' }) => {
             type="button"
             onClick={onDelete}
             aria-label={`Quitar cambio del día ${cambio.dia}`}
-            className={`rounded p-1.5 text-slate-300 opacity-0 transition group-hover:opacity-100 hover:bg-red-50 hover:text-red-500 focus-visible:opacity-100 ${FOCO}`}
+            className={`rounded p-1.5 text-slate-400 transition sm:text-slate-300 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-red-50 hover:text-red-500 focus-visible:opacity-100 ${FOCO}`}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -415,11 +415,20 @@ const CambioRow = ({ cambio, anio, mes, onDelete, acento = 'emerald' }) => {
    ============================================================ */
 const EditorCambios = ({
   titulo, tituloLista, turnosMap, cambios, estadoDia,
-  anio, mes, onAgregar, onEliminar, acento = 'emerald',
+  anio, mes, onAgregar, onEliminar, acento = 'emerald', pendienteRef = null,
 }) => {
   const [diaSel, setDiaSel] = useState(null);
   const [turnoSel, setTurnoSel] = useState('');
   const [errorLocal, setErrorLocal] = useState('');
+
+  // Seleccion aun no agregada: el padre la lee al pulsar "Continuar" (en el
+  // celular muchos eligen dia y turno y pasan directo sin tocar "Agregar").
+  useEffect(() => {
+    if (!pendienteRef) return undefined;
+    pendienteRef.current = { dia: diaSel, turnoNuevo: turnoSel };
+    return undefined;
+  }, [pendienteRef, diaSel, turnoSel]);
+  useEffect(() => () => { if (pendienteRef) pendienteRef.current = null; }, [pendienteRef]);
 
   const agregar = () => {
     const msg = onAgregar({ dia: diaSel, turnoNuevo: turnoSel });
@@ -694,6 +703,8 @@ const SolicitudesCambioTurno = ({
 
   const dialogRef = useRef(null);
   const bodyRef = useRef(null);
+  const pendienteMioRef = useRef(null);
+  const pendienteCompRef = useRef(null);
   const claveEnvioRef = useRef(nuevaClaveEnvio());
 
   /* ---------- fechas ---------- */
@@ -742,6 +753,12 @@ const SolicitudesCambioTurno = ({
   }, [isOpen]);
 
   /* ---------- teclado, foco y bloqueo de scroll ---------- */
+  // onClose llega como funcion nueva en cada render del padre: se guarda en
+  // un ref para no reiniciar este efecto (robaba el foco y cerraba el teclado
+  // del celular cada vez que el panel de fondo se refrescaba).
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
   useEffect(() => {
     if (!isOpen) return undefined;
     const previo = document.activeElement;
@@ -750,7 +767,7 @@ const SolicitudesCambioTurno = ({
     dialogRef.current?.focus();
 
     const onKey = (e) => {
-      if (e.key === 'Escape') { onClose?.(); return; }
+      if (e.key === 'Escape') { onCloseRef.current?.(); return; }
       if (e.key !== 'Tab' || !dialogRef.current) return;
       const f = dialogRef.current.querySelectorAll(
         'button:not([disabled]), [href], input, textarea, select, [tabindex]:not([tabindex="-1"])'
@@ -767,7 +784,7 @@ const SolicitudesCambioTurno = ({
       document.body.style.overflow = overflowPrevio;
       previo?.focus?.();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   useEffect(() => { bodyRef.current?.scrollTo?.({ top: 0 }); }, [paso]);
 
@@ -826,13 +843,36 @@ const SolicitudesCambioTurno = ({
 
   const seleccionarModo = (m) => { setModo(m); setPaso(1); setError(''); };
 
+  /**
+   * Agrega la seleccion pendiente (dia + turno elegidos sin pulsar "Agregar").
+   * Devuelve { error } si no se puede, o { agregados } (0 o 1).
+   */
+  const agregarPendiente = (ref, agregarFn) => {
+    const p = ref.current;
+    if (!p || (!p.dia && !p.turnoNuevo)) return { agregados: 0 };
+    if (!p.dia) return { error: 'Elegiste un turno pero falta el día. Toca un día del calendario y pulsa "Agregar".' };
+    if (!p.turnoNuevo) return { error: `Elegiste el día ${p.dia} pero falta el nuevo turno. Elígelo y pulsa "Agregar".` };
+    const msg = agregarFn(p);
+    return msg ? { error: msg } : { agregados: 1 };
+  };
+
   const siguiente = () => {
     if (paso === 1) {
-      if (!cambios.length) { setError('Agrega al menos un cambio de turno para continuar.'); return; }
+      const r = agregarPendiente(pendienteMioRef, agregarMio);
+      if (r.error) { setError(r.error); return; }
+      if (!cambios.length && !r.agregados) {
+        setError('Elige un día, luego el nuevo turno y pulsa "Agregar" para continuar.');
+        return;
+      }
       setError(''); setPaso(modo === 'COLEGA' ? 2 : 3);
     } else if (paso === 2) {
       if (!companero) { setError('Selecciona al compañero con quien harás el intercambio.'); return; }
-      if (!cambiosCompanero.length) { setError('Agrega al menos un cambio para tu compañero.'); return; }
+      const r = agregarPendiente(pendienteCompRef, agregarCompanero);
+      if (r.error) { setError(r.error); return; }
+      if (!cambiosCompanero.length && !r.agregados) {
+        setError('Elige un día y el turno que asumirá tu compañero, y pulsa "Agregar".');
+        return;
+      }
       setError(''); setPaso(3);
     }
   };
@@ -961,6 +1001,7 @@ const SolicitudesCambioTurno = ({
         anio={anio}
         mes={mes}
         onAgregar={agregarMio}
+        pendienteRef={pendienteMioRef}
         onEliminar={(i) => setCambios((prev) => prev.filter((_, j) => j !== i))}
       />
     </div>
@@ -997,6 +1038,7 @@ const SolicitudesCambioTurno = ({
         mes={mes}
         acento="amber"
         onAgregar={agregarCompanero}
+        pendienteRef={pendienteCompRef}
         onEliminar={(i) => setCambiosCompanero((prev) => prev.filter((_, j) => j !== i))}
       />
     </div>
@@ -1141,11 +1183,15 @@ const SolicitudesCambioTurno = ({
           {paso === 1 && vistaMisCambios}
           {paso === 2 && modo === 'COLEGA' && vistaCompanero}
           {paso === 3 && vistaResumen}
-
-          {error && (
-            <div className="mt-4"><Aviso tipo="error">{error}</Aviso></div>
-          )}
         </div>
+
+        {/* Error fijo sobre los botones: dentro del scroll quedaba fuera de
+            la vista en el celular y parecia que "Continuar" no hacia nada. */}
+        {error && (
+          <div className="flex-shrink-0 border-t border-red-100 bg-white px-4 py-2 sm:px-5">
+            <Aviso tipo="error">{error}</Aviso>
+          </div>
+        )}
 
         {/* Pie */}
         <footer className="flex flex-shrink-0 items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 sm:px-5">
