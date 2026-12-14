@@ -688,7 +688,10 @@ const PanelOCRContent = () => {
         setPendingSolicitudesCount(lista.filter(s => s.estado === 'PENDIENTE').length);
         return;
       }
-      // Usuario/visor: respuestas nuevas a SUS solicitudes (no vistas aun).
+      // Usuario: conformidades que le piden (intercambios) + respuestas
+      // nuevas a SUS solicitudes (no vistas aun).
+      const bandeja = await solicitudesService.getBandeja().catch(() => null);
+      const porAceptar = (bandeja?.solicitudes || []).filter(s => s.estado === 'PENDIENTE').length;
       const result = await solicitudesService.getMisSolicitudes();
       const lista = result?.solicitudes || result?.data || [];
       const key = `ocr_solicitudes_vistas_${user?.id || user?.usuario || 'anon'}`;
@@ -706,7 +709,7 @@ const PanelOCRContent = () => {
         const ms = fecha ? new Date(fecha).getTime() : 0;
         return ms > vistoMs;
       }).length;
-      setPendingSolicitudesCount(nuevas);
+      setPendingSolicitudesCount(nuevas + porAceptar);
     } catch { /* sin permiso o sin red: se conserva el valor previo */ }
   }, [isAdmin, isJefe, user]);
 

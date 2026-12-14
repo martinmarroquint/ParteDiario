@@ -1,0 +1,69 @@
+// src/components/ocr/FranjaGuardiaWeb.jsx
+// Franja "Hoy" de escritorio: quien esta de guardia (oficial de permanencia y
+// clase de dia) y cuantos estan de vacaciones o con descanso medico.
+// Abre el parte diario o el reporte de vacaciones/descansos del mes.
+
+import React, { useMemo, useState } from 'react';
+import { ShieldCheck, ChevronRight, Umbrella } from 'lucide-react';
+import { personasDeGuardia, ETIQUETA_GUARDIA } from './guardia';
+import { ausentesDelDia, TIPOS_AUSENCIA } from './ausencias';
+import ModalParteDiario from './roleservicio/ModalParteDiario';
+import ModalAusencias from './ModalAusencias';
+
+const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial = '' }) => {
+  const [parteAbierto, setParteAbierto] = useState(false);
+  const [ausenciasAbierto, setAusenciasAbierto] = useState(false);
+  const { guardia, ausentes } = useMemo(() => {
+    const hoy = new Date();
+    if (hoy.getMonth() + 1 !== Number(mes) || hoy.getFullYear() !== Number(anio)) return { guardia: [], ausentes: null };
+    const d = hoy.getDate();
+    const turnoDe = (p) => turnos[p.id]?.[d] || '';
+    return { guardia: personasDeGuardia(personal, turnoDe), ausentes: ausentesDelDia(personal, turnoDe) };
+  }, [personal, turnos, mes, anio]);
+
+  return (
+    <>
+      <div className="print:hidden bg-white border-b border-slate-200 px-4 py-1.5 flex items-center gap-3 text-[12px]">
+        {guardia.length > 0 && (
+          <>
+            <span className="flex items-center gap-1.5 font-semibold text-emerald-700 flex-shrink-0">
+              <ShieldCheck className="w-4 h-4" /> De guardia hoy
+            </span>
+            <span className="min-w-0 flex items-center gap-4 overflow-x-auto scrollbar-none">
+              {guardia.map(({ codigo, persona }) => {
+                const e = ETIQUETA_GUARDIA[codigo];
+                return (
+                  <span key={`${codigo}-${persona.id}`} className="flex-shrink-0 whitespace-nowrap">
+                    <span className="text-slate-500">{e.titulo}{e.detalle ? ` (${e.detalle.toLowerCase()})` : ''}: </span>
+                    <span className="font-semibold text-slate-800">{persona.grado} {persona.nombre}</span>
+                  </span>
+                );
+              })}
+            </span>
+            <button type="button" onClick={() => setParteAbierto(true)}
+              className="flex-shrink-0 flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline">
+              Parte diario <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </>
+        )}
+        <span className="flex-1" />
+        <button type="button" onClick={() => setAusenciasAbierto(true)} title="Vacaciones y descansos del mes"
+          className="flex-shrink-0 flex items-center gap-2 h-7 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700">
+          <Umbrella className="w-3.5 h-3.5 text-slate-500" />
+          {ausentes ? TIPOS_AUSENCIA.map(t => (
+            <span key={t.k} className="flex items-center gap-1 whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: t.color }} />
+              {t.label}: <strong>{ausentes[t.k].length}</strong>
+            </span>
+          )) : <span className="font-semibold">Vacaciones y descansos del mes</span>}
+          <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+        </button>
+      </div>
+      <ModalParteDiario isOpen={parteAbierto} onClose={() => setParteAbierto(false)} />
+      <ModalAusencias isOpen={ausenciasAbierto} onClose={() => setAusenciasAbierto(false)}
+        personal={personal} turnos={turnos} mes={mes} anio={anio} areaInicial={areaInicial} />
+    </>
+  );
+};
+
+export default FranjaGuardiaWeb;

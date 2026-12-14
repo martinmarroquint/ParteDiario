@@ -417,6 +417,23 @@ class ApiClient {
     return this.get('/solicitudes/bandeja');
   }
 
+  async getRevisadasSolicitudes() {
+    return this.get('/solicitudes/revisadas');
+  }
+
+  // Encargados temporales de jefes (solo administrador)
+  async getSuplencias() {
+    return this.get('/solicitudes/suplencias/lista');
+  }
+
+  async crearSuplencia(data) {
+    return this.post('/solicitudes/suplencias', data);
+  }
+
+  async finalizarSuplencia(id) {
+    return this.put(`/solicitudes/suplencias/${id}/finalizar`, {});
+  }
+
   async getEstadisticasSolicitudes() {
     return this.get('/solicitudes/estadisticas');
   }

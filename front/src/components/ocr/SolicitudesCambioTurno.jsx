@@ -713,13 +713,22 @@ const SolicitudesCambioTurno = ({
     try { return JSON.parse(localStorage.getItem('ocr_user_data') || '{}'); } catch { return {}; }
   }, []);
 
+  // Fila propia en el rol: primero por DNI (es el usuario de ingreso, no
+  // cambia); si no hay coincidencia, por nombre. Antes solo por nombre: una
+  // diferencia minima en el nombre dejaba la solicitud sin fila.
   const miPersonal = useMemo(() => {
     if (!turnos.length) return null;
+    const dni = String(storedUser.dni || storedUser.usuario || '').trim();
+    const pool = [...turnos, ...candidatosComp];
+    if (dni) {
+      const porDni = pool.find((t) => String(t.dni || '').trim() === dni);
+      if (porDni) return { ...porDni, turnos: turnosMap[porDni.id] || porDni.turnos || {} };
+    }
     return turnos.find((t) =>
       normalizar(t.nombre) === normalizar(userName) ||
       (storedUser.nombre && normalizar(t.nombre) === normalizar(storedUser.nombre))
     ) || null;
-  }, [turnos, userName, storedUser]);
+  }, [turnos, candidatosComp, turnosMap, userName, storedUser]);
 
   const misTurnos = miPersonal?.turnos || {};
 
@@ -1015,8 +1024,8 @@ const SolicitudesCambioTurno = ({
         <p className="font-semibold">Revisa los datos antes de enviar</p>
         <p className="mt-0.5 opacity-90">
           {modo === 'COLEGA'
-            ? 'Ambos participantes asumirán los turnos indicados. La solicitud se enviará para su aprobación.'
-            : 'La solicitud se enviará a tu jefe para su aprobación.'}
+            ? `Primero ${companero?.nombre || 'tu compañero'} debe aceptar el intercambio desde su cuenta; luego pasa por el conducto regular (Jefe de Área → Departamento → División → Administrador). Los cambios se aplican al rol al final.`
+            : 'Pasará por el conducto regular (Jefe de Área → Departamento → División → Administrador). Los cambios se aplican al rol en la aprobación final.'}
         </p>
       </Aviso>
 

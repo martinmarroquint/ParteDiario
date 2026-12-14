@@ -29,6 +29,7 @@ import PanelControlAdmin from './PanelControlAdmin';
 import ModalVistaPrevia from './ModalVistaPrevia';
 import ModalSolicitudCambioTurno from './ModalSolicitudCambioTurno';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
+import FranjaGuardiaWeb from './FranjaGuardiaWeb';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import apiClient from './services/apiClient';
@@ -362,7 +363,8 @@ const PanelTrabajo = ({
   const puedeRecargar = esAdmin || esJefe || esVisualizador;
   const puedeBandeja = true;
   // Solicitar un cambio no modifica el rol: lo aprueban los jefes.
-  const puedeSolicitarCambio = true;
+  // El admin cambia el rol directamente; el lector solo consulta.
+  const puedeSolicitarCambio = !esAdmin && !esVisualizador;
   const puedeDescansoMedico = true;
   const puedeVacaciones = (esAdmin || esJefe) && !esVisualizador;
 
@@ -1588,6 +1590,9 @@ const PanelTrabajo = ({
         </div>
       )}
       {appsScriptError && <div className="px-4 py-2.5 text-center text-xs font-medium print:hidden bg-amber-50 border-b border-amber-300 flex items-center justify-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0"/><span className="text-amber-800"><strong>Apps Script:</strong> {appsScriptError}</span></div>}
+
+      <FranjaGuardiaWeb personal={todoElPersonal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
+        areaInicial={areaEfectiva && areaEfectiva !== 'TODAS' ? areaEfectiva : ''} />
 
       <div className="flex-1 overflow-auto print:overflow-visible">
         {personalFiltrado.length === 0 && !cargando ? (

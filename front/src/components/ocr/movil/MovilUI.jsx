@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, Clock, ShieldCheck,
+  ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, Clock, ShieldCheck, Umbrella,
 } from 'lucide-react';
 import { TURNO_MAP, TURNOS, MESES, COLOR_PRIMARIO, iniciales } from '../constantes';
 import { SEMANA, celdasMes, fechaLarga, MESES_CORTOS } from './calendario';
@@ -466,27 +466,42 @@ export const SelectorArea = ({ abierto, onClose, areas, valor, total, onElegir }
 };
 
 // ============================================
-// FRANJA "DE GUARDIA HOY" (oficial de permanencia y clase de dia)
-// Discreta: una linea que se desliza; tocarla abre el parte diario.
+// FRANJA "HOY": guardia (oficial de permanencia y clase de dia) y ausentes
+// (vacaciones / descanso medico). Discreta; abre parte diario o el reporte.
 // ============================================
-export const FranjaGuardia = ({ guardia = [], onAbrir }) => {
-  if (!guardia.length) return null;
+export const FranjaGuardia = ({ guardia = [], ausentes = null, onAbrir, onAusencias }) => {
+  const hayAusentes = !!ausentes && (ausentes.VAC.length > 0 || ausentes.DM.length > 0);
+  if (!guardia.length && !hayAusentes) return null;
   return (
-    <button type="button" onClick={onAbrir} aria-label="De guardia hoy: ver parte diario"
-      className="w-full bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-2 text-left active:bg-slate-50">
-      <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-      <span className="flex-1 min-w-0 flex gap-3 overflow-x-auto scrollbar-hide">
-        {guardia.map(({ codigo, persona }) => {
-          const e = ETIQUETA_GUARDIA[codigo];
-          return (
-            <span key={`${codigo}-${persona.id}`} className="flex-shrink-0 text-[12px] leading-tight">
-              <span className="text-slate-500">{codigo === 'CD' ? 'Clase de día' : `Permanencia${e.detalle ? ` ${e.detalle.toLowerCase()}` : ''}`}: </span>
-              <span className="font-semibold text-slate-800">{persona.grado} {persona.nombre}</span>
-            </span>
-          );
-        })}
-      </span>
-      <ChevronRight className="w-4 h-4 text-slate-300 flex-shrink-0" />
-    </button>
+    <div className="w-full bg-white border-b border-slate-200 flex items-stretch">
+      {guardia.length > 0 && (
+        <button type="button" onClick={onAbrir} aria-label="De guardia hoy: ver parte diario"
+          className="flex-1 min-w-0 px-3 py-2 flex items-center gap-2 text-left active:bg-slate-50">
+          <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+          <span className="flex-1 min-w-0 flex gap-3 overflow-x-auto scrollbar-hide">
+            {guardia.map(({ codigo, persona }) => {
+              const e = ETIQUETA_GUARDIA[codigo];
+              const cargo = codigo === 'CD' ? 'Clase de día' : `Permanencia${e.detalle ? ` ${e.detalle.toLowerCase()}` : ''}`;
+              return (
+                <span key={`${codigo}-${persona.id}`} className="flex-shrink-0 text-[12px] leading-tight">
+                  <span className="text-slate-500">{cargo}: </span>
+                  <span className="font-semibold text-slate-800">{persona.grado} {persona.nombre}</span>
+                </span>
+              );
+            })}
+          </span>
+        </button>
+      )}
+      {hayAusentes && (
+        <button type="button" onClick={onAusencias} aria-label="Vacaciones y descansos del mes"
+          className={`flex-shrink-0 px-3 py-2 flex items-center gap-2 text-[12px] font-semibold text-slate-700 active:bg-slate-50 ${guardia.length ? 'border-l border-slate-200' : 'flex-1'}`}>
+          <Umbrella className="w-4 h-4 text-slate-500" />
+          <span className="flex items-center gap-1" title="Vacaciones"><span className="w-2 h-2 rounded-full bg-[#FF0000]" />{ausentes.VAC.length}</span>
+          <span className="flex items-center gap-1" title="Descanso médico"><span className="w-2 h-2 rounded-full bg-[#D08AFF]" />{ausentes.DM.length}</span>
+          {!guardia.length && <span className="text-slate-500 font-medium">vacaciones / descanso médico hoy</span>}
+          <ChevronRight className="w-4 h-4 text-slate-300" />
+        </button>
+      )}
+    </div>
   );
 };

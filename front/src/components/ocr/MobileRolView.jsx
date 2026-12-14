@@ -12,7 +12,7 @@ import {
   Search, X, Save, CheckCircle2, AlertTriangle, User, Loader2, Shield, FileText, Inbox,
   History, RefreshCw, XCircle, Trash2, ArrowLeft, Repeat, Stethoscope, LayoutGrid,
   ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer, Info, Lock, Eye,
-  ChevronDown, ClipboardList
+  ChevronDown, ClipboardList, Umbrella
 } from 'lucide-react';
 import {
   SEMANA, slotsSemana as calcularSlotsSemana, semanaInicial, semanaDelDia, totalSemanasMes, rangoSemana,
@@ -47,6 +47,8 @@ import PanelControlAdmin from './PanelControlAdmin';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import ModalParteDiario from './roleservicio/ModalParteDiario';
 import { personasDeGuardia } from './guardia';
+import { ausentesDelDia } from './ausencias';
+import ModalAusencias from './ModalAusencias';
 import ImpresionRol from './ImpresionRol';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import PanelAdminUsuariosOCR from './admin/PanelAdminUsuariosOCR';
@@ -194,6 +196,7 @@ const MobileRolView = ({
   const [paletaAbierta, setPaletaAbierta] = useState(false);
   const [selectorAreaAbierto, setSelectorAreaAbierto] = useState(false);
   const [mostrarParteDiario, setMostrarParteDiario] = useState(false);
+  const [mostrarAusencias, setMostrarAusencias] = useState(false);
   const [toast, setToast] = useState(null);
   // Estado de la cola de guardado: {pendientes, enviando, error, ultimoOk}
   const [estadoGuardado, setEstadoGuardado] = useState(colaGuardado.estado);
@@ -754,6 +757,13 @@ const MobileRolView = ({
     return personasDeGuardia(todoElPersonal, p => turnos[p.id]?.[d] || '');
   }, [esMesHoy, todoElPersonal, turnos]);
 
+  // Vacaciones / descanso medico de HOY (del area que se ve; el admin, todo).
+  const ausentesHoy = useMemo(() => {
+    if (!esMesHoy) return null;
+    const d = new Date().getDate();
+    return ausentesDelDia(personal, p => turnos[p.id]?.[d] || '');
+  }, [esMesHoy, personal, turnos]);
+
 
   const personalFiltrado = useMemo(() => {
     let r = personal;
@@ -1224,6 +1234,7 @@ const MobileRolView = ({
     (esAdmin || esTramite) && onAbrirMesaPartes && { icono: FileText, texto: 'Mesa de Partes', badge: pendingMesaPartesCount, onClick: onAbrirMesaPartes },
     { icono: Inbox, texto: esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes', badge: pendingSolicitudesCount, onClick: () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); } },
     { icono: ClipboardList, texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
+    !esUsuario && { icono: Umbrella, texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
     { icono: Printer, texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
     { icono: RefreshCw, texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
     { icono: Key, texto: 'Cambiar contraseña', onClick: () => setMostrarCambiarPassword(true) },
@@ -1281,6 +1292,9 @@ const MobileRolView = ({
   const hojasComunes = (
     <>
       <ModalParteDiario isOpen={mostrarParteDiario} onClose={() => setMostrarParteDiario(false)} />
+      <ModalAusencias isOpen={mostrarAusencias} onClose={() => setMostrarAusencias(false)}
+        personal={personal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
+        areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
       {esAdmin && (
         <SelectorArea
           abierto={selectorAreaAbierto} onClose={() => setSelectorAreaAbierto(false)}
@@ -1326,7 +1340,7 @@ const MobileRolView = ({
           atras: vistaPropia && !esUsuario ? () => setVistaPropia(false) : null,
           mostrarHoy: !esMesHoy,
         })}
-        <FranjaGuardia guardia={guardiaHoy} onAbrir={() => setMostrarParteDiario(true)} />
+        <FranjaGuardia guardia={guardiaHoy} ausentes={ausentesHoy} onAbrir={() => setMostrarParteDiario(true)} onAusencias={() => setMostrarAusencias(true)} />
         {cargando || !emp ? (
           <div className="p-4 space-y-3 max-w-md w-full mx-auto animate-pulse">
             <div className="h-36 rounded-3xl bg-white" /><div className="h-24 rounded-3xl bg-white" /><div className="h-80 rounded-3xl bg-white" />
@@ -1457,7 +1471,7 @@ const MobileRolView = ({
         )}
       </div>
 
-      <FranjaGuardia guardia={guardiaHoy} onAbrir={() => setMostrarParteDiario(true)} />
+      <FranjaGuardia guardia={guardiaHoy} ausentes={ausentesHoy} onAbrir={() => setMostrarParteDiario(true)} onAusencias={() => setMostrarAusencias(true)} />
 
       <CabeceraSemana
         slots={slotsSemana} semana={semanaActual} totalSemanas={totalSemanas} rango={rangoSemana(slotsSemana)}
@@ -1592,9 +1606,13 @@ const MobileRolView = ({
                   className="flex-1 h-12 rounded-2xl bg-sky-50 text-sky-700 text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
                   <Stethoscope className="w-4 h-4" /> Descanso
                 </button>
-                <button onClick={() => { setVistaInicialSolicitud('registro'); setModalSolicitudAbierto(true); }}
-                  className="flex-1 h-12 rounded-2xl bg-slate-100 text-slate-700 text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
-                  <ArrowRightLeft className="w-4 h-4" /> Cambio
+                {/* Admin: valida solicitudes (bandeja). Los demas: solicitan. */}
+                <button onClick={() => { setVistaInicialSolicitud(esAdmin ? 'lista' : 'registro'); setModalSolicitudAbierto(true); }}
+                  className="relative flex-1 h-12 rounded-2xl bg-slate-100 text-slate-700 text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                  {esAdmin ? <><Inbox className="w-4 h-4" /> Solicitudes</> : <><ArrowRightLeft className="w-4 h-4" /> Cambio</>}
+                  {esAdmin && pendingSolicitudesCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-rose-500 text-white text-[11px] font-bold grid place-items-center">{pendingSolicitudesCount > 99 ? '99+' : pendingSolicitudesCount}</span>
+                  )}
                 </button>
                 {/* El admin guarda en tiempo real (estado en la cabecera); solo el jefe finaliza su area. */}
                 {!esAdmin && (

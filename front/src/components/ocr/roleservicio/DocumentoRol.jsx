@@ -7,6 +7,7 @@ import { Phone, Search, ShieldCheck } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import { nombreHoja } from '../constantes';
 import { personasDeGuardia, ETIQUETA_GUARDIA, telefonoLlamable } from '../guardia';
+import { ausentesDelDia, TIPOS_AUSENCIA } from '../ausencias';
 
 /**
  * Hoy en hora de Peru (America/Lima), sin depender de la zona del equipo:
@@ -112,6 +113,40 @@ export const TarjetaGuardia = ({ filas = [] }) => {
   );
 };
 
+// ------------------------------------------------------------
+// AUSENTES DEL DIA: vacaciones y descanso medico
+// ------------------------------------------------------------
+export const SeccionAusentes = ({ filas = [] }) => {
+  const aus = ausentesDelDia(filas, f => f.turno);
+  if (!aus.VAC.length && !aus.DM.length) return null;
+  return (
+    <section className="bg-white rounded-xl border border-gray-200 mb-4 overflow-hidden" aria-label="Ausentes del dia">
+      <div className="px-3 py-2 border-b border-gray-100 bg-gray-50">
+        <p className="text-[11px] font-bold text-gray-600 uppercase tracking-wide">Ausentes del día</p>
+      </div>
+      <div className="grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-gray-100">
+        {TIPOS_AUSENCIA.map(t => (
+          <div key={t.k} className="px-3 py-2.5">
+            <p className="text-[12px] font-bold text-gray-700 flex items-center gap-1.5 mb-1">
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: t.color }} />{t.label}
+              <span className="text-gray-400 font-semibold">({aus[t.k].length})</span>
+            </p>
+            {aus[t.k].length ? (
+              <ul className="space-y-0.5">
+                {aus[t.k].map(f => (
+                  <li key={f.n} className="text-[12px] text-gray-800 leading-snug">
+                    {f.grado} {f.apellidos} <span className="text-gray-400">· {f.area}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[12px] text-gray-400">Nadie</p>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 const DocumentoRol = ({ data }) => {
   const resumen = data.resumen;
   const [q, setQ] = useState('');
@@ -146,6 +181,7 @@ const DocumentoRol = ({ data }) => {
       </div>
 
       <TarjetaGuardia filas={data.filas} />
+      <SeccionAusentes filas={data.filas} />
 
       {/* Resumen PERSONAL — celular: tres cifras; PC: tabla completa */}
       <div className="sm:hidden grid grid-cols-3 gap-2 mb-4">

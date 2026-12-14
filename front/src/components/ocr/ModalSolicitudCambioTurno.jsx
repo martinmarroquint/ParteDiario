@@ -1,327 +1,228 @@
 // src/components/ocr/ModalSolicitudCambioTurno.jsx
-// BANDEJA DE SOLICITUDES — v2.1
-// Cambio principal: tabs de pills compactas sin underline ni overflow-x.
-// Filtros con conteo condicional, activo bg-slate-100, sin scroll horizontal.
-// Toda la lógica intacta (no _skipAuthRedirect, no polling, sin useCallback loops).
+// BANDEJA DE SOLICITUDES DE CAMBIO DE TURNO — v3
+// Conducto regular: conformidad del compañero (intercambios) -> Jefe de Area
+// -> Jefe de Departamento -> Jefe de Division -> Administrador (aplica al rol).
+// Cada quien ve en "Te toca" solo lo que debe resolver ahora; un jefe ausente
+// puede tener un ENCARGADO temporal (lo asigna el administrador).
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  X, Inbox, RefreshCw, Loader2, ChevronDown, Shield,
-  AlertCircle, Check, Ban, Calendar, User, ArrowRight,
-  UserPlus, ChevronRight, Clock, CheckCircle2, XCircle,
+  Inbox, RefreshCw, Loader2, ChevronDown, Shield, AlertCircle, Check, Ban,
+  Calendar, ArrowRight, CheckCircle2, XCircle, Clock, Handshake, Info,
 } from 'lucide-react';
 import { COLOR_PRIMARIO, MESES, TURNO_MAP } from './constantes';
 import { apiClient } from './services/apiClient';
 import { ESTADOS, ESTADOS_META } from './services/solicitudesService';
 import SolicitudesCambioTurno from './SolicitudesCambioTurno';
+import ModalBase, { claseBotonPrimario, claseBotonSecundario } from '../ui/ModalBase';
 
-const NIVEL_LABELS_APP = {
+export const NIVEL_LABELS_APP = {
+  0: 'Conformidad del compañero',
   1: 'Jefe de Área',
   2: 'Jefe de Departamento',
   3: 'Jefe de División',
   4: 'Administrador',
 };
 
-/* ============================================================
-   CHIP DE TURNO
-   ============================================================ */
+const accionDe = (h) => h.accion || h.estado;
+
+/** Paso de la cadena que debe actuar ahora (por posicion, como el backend). */
+const pasoActual = (s) => {
+  const aprobados = (s.historial || []).filter(h => accionDe(h) === 'APROBADO').length;
+  return { idx: aprobados, paso: (s.cadena || [])[aprobados] || null };
+};
+
 const ChipTurno = ({ codigo }) => {
-  const sin = !codigo;
-  const etiqueta = sin ? 'S/T' : codigo;
   const t = TURNO_MAP[codigo];
   return (
-    <span
-      className="inline-flex items-center justify-center rounded-sm border-l-2 bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-slate-700"
-      style={{ borderLeftColor: t?.color || '#CBD5E1' }}
-    >
-      {etiqueta}
+    <span className="inline-flex items-center justify-center min-w-[30px] h-6 px-1.5 rounded-md text-[11px] font-extrabold"
+      style={t ? { backgroundColor: t.color, color: t.texto } : { backgroundColor: '#f1f5f9', color: '#64748b' }}
+      title={t?.nombre || 'Sin turno'}>
+      {codigo && codigo !== 'S/T' ? codigo : 'S/T'}
     </span>
   );
 };
 
-/* ============================================================
-   FILTRO TIPO PILL (reemplaza los tabs con underline)
-   ============================================================ */
-const FiltroPill = ({ conteo, etiqueta, activo, onClick }) => (
-  <button
-    type="button"
-    role="tab"
-    aria-selected={activo}
-    onClick={onClick}
-    className={`flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-      activo
-        ? 'bg-slate-100 text-slate-800'
-        : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'
-    }`}
-  >
-    {etiqueta}
-    {conteo > 0 && (
-      <span
-        className={`rounded px-1 py-px text-[9px] font-semibold tabular-nums ${
-          activo ? 'bg-white text-slate-700' : 'bg-slate-100 text-slate-500'
-        }`}
-      >
-        {conteo}
-      </span>
-    )}
-  </button>
-);
+const formatearFecha = (iso) => {
+  if (!iso) return '';
+  const f = new Date(iso);
+  return isNaN(f.getTime()) ? iso : f.toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
 
 /* ============================================================
    TARJETA
    ============================================================ */
-const Tarjeta = ({
-  s, abierta, observacion, setObservacion, procesando,
-  onToggle, onProcesar, onCancelar, formatearFecha,
-}) => {
+const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle, onProcesar, onCancelar }) => {
   const meta = ESTADOS_META[s.estado] || ESTADOS_META[ESTADOS.PENDIENTE];
   const participantes = s.participantes || [];
-  const resumen = participantes.map(p => p.nombre || p.trabajador).filter(Boolean).join(' y ') || 'Sin trabajadores';
   const cadena = s.cadena || [];
   const historial = s.historial || [];
-  const nivelActual = s.nivel_actual || 4;
-
-  const aprobadosCount = historial.filter(h => (h.accion || h.estado) === 'APROBADO').length;
-  const ultimoRechazo = [...historial].reverse().find(h => (h.accion || h.estado) === 'DESAPROBADO');
-  const motivoFinal = ultimoRechazo?.observaciones || ultimoRechazo?.observacion || '';
+  const { idx: idxActual, paso } = pasoActual(s);
+  const esConformidad = paso?.nivel === 0;
+  const esUltimo = idxActual === cadena.length - 1;
+  const ultimoRechazo = [...historial].reverse().find(h => accionDe(h) === 'DESAPROBADO');
+  const dias = [...new Set(participantes.flatMap(p => (p.cambios || []).map(c => c.dia)))].sort((a, b) => a - b);
+  const resumen = participantes.map(p => p.nombre).filter(Boolean).join(' ⇄ ') || 'Sin trabajadores';
 
   return (
-    <div className={`overflow-hidden rounded-md border bg-white transition-colors ${
-      abierta ? 'border-slate-300' : 'border-slate-100 hover:border-slate-200'
-    }`}>
-      <button type="button" onClick={onToggle} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left">
-        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded bg-slate-100 text-slate-500">
-          <User className="h-3.5 w-3.5" aria-hidden="true" />
+    <div className={`rounded-2xl border bg-white transition ${abierta ? 'border-slate-300 shadow-sm' : s._puedeActuar ? 'border-amber-200' : 'border-slate-200'}`}>
+      <button type="button" onClick={onToggle} aria-expanded={abierta} className="flex w-full items-center gap-3 px-3.5 py-3 text-left">
+        <span className={`w-10 h-10 rounded-xl grid place-items-center flex-shrink-0 ${s.tipo_cambio?.includes('INTERCAMBIO') ? 'bg-sky-50 text-sky-600' : 'bg-slate-100 text-slate-500'}`}>
+          {s.tipo_cambio?.includes('INTERCAMBIO') ? <Handshake className="w-5 h-5" /> : <Calendar className="w-5 h-5" />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold text-slate-800">{resumen}</p>
-          <p className="flex items-center gap-1 truncate text-[11px] text-slate-400">
-            <Calendar className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
-            {MESES[(s.mes || 1) - 1]} {s.anio} · #{s.id}
-            {s.area_solicitante && (
-              <span className="ml-1 flex-shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                {s.area_solicitante}
-              </span>
-            )}
+          <p className="text-[14px] sm:text-[13px] font-bold text-slate-900 leading-tight truncate">{resumen}</p>
+          <p className="text-[12px] text-slate-500 truncate mt-0.5">
+            {dias.length ? `Día${dias.length > 1 ? 's' : ''} ${dias.join(', ')} · ` : ''}{MESES[(s.mes || 1) - 1]} {s.anio} · #{s.id}
           </p>
         </div>
-        <div className="flex flex-shrink-0 items-center gap-2">
-          {s.estado === ESTADOS.PENDIENTE && s._puedeActuar && (
-            <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
-              Nivel {nivelActual}/{cadena.length}
-            </span>
-          )}
-          {s._esMia && <span className="text-[10px] text-slate-400">Mi solicitud</span>}
-          <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${meta.cls}`}>{meta.etiqueta}</span>
+        <div className="flex flex-col items-end gap-1 flex-shrink-0">
+          {s._puedeActuar
+            ? <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Te toca</span>
+            : <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${meta.cls}`}>{meta.etiqueta}</span>}
           <ChevronDown className={`h-4 w-4 text-slate-300 transition-transform ${abierta ? 'rotate-180' : ''}`} aria-hidden="true" />
         </div>
       </button>
 
       {abierta && (
         <div className="space-y-3 border-t border-slate-100 px-3.5 pb-3.5 pt-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
-              { k: 'Solicitante', v: s.solicitante_nombre || '-' },
-              { k: 'Tipo', v: s.tipo_cambio || '-' },
-              { k: 'Área', v: s.area_solicitante || '-' },
-              { k: 'Fecha', v: formatearFecha(s.fecha_solicitud) || '-' },
-            ].map(({ k, v }) => (
-              <div key={k} className="rounded bg-slate-50 px-2.5 py-2">
-                <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">{k}</p>
-                <p className="mt-0.5 truncate text-[11px] font-medium text-slate-700">{v}</p>
+              ['Solicitante', s.solicitante_nombre || '-'],
+              ['Tipo', s.tipo_cambio || '-'],
+              ['Área', s.area_solicitante || '-'],
+              ['Registrada', formatearFecha(s.fecha_solicitud) || '-'],
+            ].map(([k, v]) => (
+              <div key={k} className="rounded-xl bg-slate-50 px-3 py-2 min-w-0">
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{k}</dt>
+                <dd className="text-[12px] font-semibold text-slate-700 truncate">{v}</dd>
               </div>
             ))}
-          </div>
+          </dl>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             {participantes.map((p, i) => (
-              <div key={i} className="rounded border border-slate-100 bg-white p-2.5">
-                <p className="mb-1.5 text-[12px] font-semibold text-slate-700">
-                  {i + 1}. {p.nombre || 'Sin nombre'}
-                </p>
-                {(p.cambios || []).length > 0 ? (
-                  <div className="space-y-1">
-                    {p.cambios.map((c, ci) => (
-                      <div key={ci} className="flex items-center gap-2">
-                        <span className="text-[11px] text-slate-500">Día {c.dia || c.dia_semana}:</span>
-                        <ChipTurno codigo={c.turno_actual} />
-                        <ArrowRight className="h-3 w-3 text-slate-300" aria-hidden="true" />
-                        <ChipTurno codigo={c.turno_nuevo} />
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <ChipTurno codigo={p.turno_actual} />
-                    <ArrowRight className="h-3 w-3 text-slate-300" aria-hidden="true" />
-                    <ChipTurno codigo={p.turno_solicitado} />
-                  </div>
-                )}
+              <div key={i} className="rounded-xl border border-slate-100 p-3">
+                <p className="text-[13px] font-bold text-slate-800 mb-1.5">{p.nombre}</p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                  {(p.cambios || []).map((c, ci) => (
+                    <span key={ci} className="inline-flex items-center gap-1.5 text-[12px] text-slate-600">
+                      Día {c.dia}: <ChipTurno codigo={c.turno_actual} /><ArrowRight className="h-3.5 w-3.5 text-slate-300" /><ChipTurno codigo={c.turno_nuevo} />
+                    </span>
+                  ))}
+                </div>
               </div>
             ))}
           </div>
 
-          <div className="rounded bg-slate-50 px-3 py-2">
-            <p className="mb-1 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Motivo</p>
-            <p className="text-[12px] text-slate-700">{s.motivo || '-'}</p>
+          <div className="rounded-xl bg-slate-50 px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mb-0.5">Motivo</p>
+            <p className="text-[13px] text-slate-700 whitespace-pre-wrap">{s.motivo || '-'}</p>
+            {s.pormenores && <p className="text-[12px] text-slate-500 mt-1.5 whitespace-pre-wrap">{s.pormenores}</p>}
           </div>
 
           {cadena.length > 0 && (
-            <div className="rounded border border-slate-100 bg-slate-50/60 p-2.5">
-              <p className="mb-2 flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                <Shield className="h-3 w-3" aria-hidden="true" /> Cadena de aprobación
+            <div className="rounded-xl border border-slate-100 p-3">
+              <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                <Shield className="h-3.5 w-3.5" /> Conducto regular
               </p>
-              <div className="flex flex-wrap items-center gap-1">
-                {cadena.map((nivel, idx) => {
-                  const fueAprobado = idx < aprobadosCount;
-                  const fueRechazado = !!ultimoRechazo && idx === aprobadosCount;
-                  const esNivelActual = s.estado === ESTADOS.PENDIENTE && idx === aprobadosCount;
+              <ol className="space-y-1.5">
+                {cadena.map((c, i) => {
+                  const h = historial.filter(x => accionDe(x) === 'APROBADO')[i];
+                  const aprobado = i < idxActual;
+                  const rechazado = !!ultimoRechazo && s.estado === ESTADOS.DESAPROBADO && i === idxActual;
+                  const actual = s.estado === ESTADOS.PENDIENTE && i === idxActual;
                   return (
-                    <React.Fragment key={idx}>
-                      <div className={`flex items-center gap-1 rounded px-1.5 py-1 text-[10px] font-medium ${
-                        fueRechazado
-                          ? 'bg-red-50 text-red-700'
-                          : fueAprobado
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : esNivelActual
-                              ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
-                              : 'bg-white text-slate-500'
-                      }`}>
-                        {fueAprobado && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
-                        {fueRechazado && <XCircle className="h-3 w-3" aria-hidden="true" />}
-                        {esNivelActual && <Clock className="h-3 w-3" aria-hidden="true" />}
-                        <span>{nivel.nombre}</span>
-                        <span className="text-[9px] opacity-60">
-                          ({NIVEL_LABELS_APP[nivel.nivel] || `N${nivel.nivel}`})
-                        </span>
-                      </div>
-                      {idx < cadena.length - 1 && (
-                        <ChevronRight className="h-3 w-3 flex-shrink-0 text-slate-300" aria-hidden="true" />
-                      )}
-                    </React.Fragment>
+                    <li key={i} className="flex items-start gap-2.5">
+                      <span className={`mt-0.5 w-5 h-5 rounded-full grid place-items-center flex-shrink-0 text-[10px] font-bold ${
+                        rechazado ? 'bg-red-100 text-red-700' : aprobado ? 'bg-emerald-100 text-emerald-700' : actual ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-400'}`}>
+                        {rechazado ? <XCircle className="w-3.5 h-3.5" /> : aprobado ? <Check className="w-3 h-3" strokeWidth={3} /> : actual ? <Clock className="w-3 h-3" /> : i + 1}
+                      </span>
+                      <span className="min-w-0 text-[12px] leading-snug">
+                        <span className={`font-semibold ${actual ? 'text-amber-800' : 'text-slate-700'}`}>{c.nombre}</span>
+                        <span className="text-slate-400"> · {NIVEL_LABELS_APP[c.nivel] || `Nivel ${c.nivel}`}</span>
+                        {aprobado && h?.encargado_de && <span className="block text-[11px] text-sky-700">Validó {h.aprobador_nombre} como encargado</span>}
+                      </span>
+                    </li>
                   );
                 })}
-              </div>
+              </ol>
             </div>
           )}
 
           {historial.length > 0 && (
-            <div className="rounded border border-slate-100 bg-slate-50/60 p-2.5">
-              <p className="mb-2 flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide text-slate-400">
-                <Clock className="h-3 w-3" aria-hidden="true" /> Historial
-              </p>
-              <div className="space-y-1.5">
+            <div className="rounded-xl border border-slate-100 p-3">
+              <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400"><Clock className="h-3.5 w-3.5" /> Historial</p>
+              <ul className="space-y-2">
                 {historial.map((h, i) => {
-                  const esAprobado = h.accion === 'APROBADO' || h.estado === 'APROBADO';
+                  const ok = accionDe(h) === 'APROBADO';
+                  const cancelado = accionDe(h) === 'CANCELADO';
                   return (
-                    <div key={i} className={`flex items-start gap-2 rounded p-2 ${esAprobado ? 'bg-emerald-50/60' : 'bg-red-50/60'}`}>
-                      <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full ${
-                        esAprobado ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
-                      }`}>
-                        {esAprobado ? <Check className="h-3 w-3" aria-hidden="true" /> : <Ban className="h-3 w-3" aria-hidden="true" />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className={`text-[11px] font-medium ${esAprobado ? 'text-emerald-800' : 'text-red-800'}`}>
-                          {NIVEL_LABELS_APP[h.nivel] || `Nivel ${h.nivel}`} — {h.aprobador_nombre || h.nombre || '-'}
-                        </p>
-                        <p className="text-[10px] text-slate-400">{formatearFecha(h.fecha)}</p>
-                        {(h.observaciones || h.observacion) && (
-                          <p className="mt-0.5 text-[11px] italic text-slate-600">"{h.observaciones || h.observacion}"</p>
-                        )}
-                      </div>
-                    </div>
+                    <li key={i} className="text-[12px]">
+                      <p className={`font-semibold ${ok ? 'text-emerald-800' : cancelado ? 'text-slate-600' : 'text-red-800'}`}>
+                        {cancelado ? 'Cancelada' : h.nivel === 0 ? (ok ? 'Aceptó el intercambio' : 'No aceptó el intercambio') : ok ? 'Aprobó' : 'Desaprobó'}
+                        {' — '}{h.aprobador_nombre || '-'}
+                        {h.encargado_de ? ` (encargado de ${h.encargado_de})` : ''}
+                      </p>
+                      <p className="text-[11px] text-slate-400">{NIVEL_LABELS_APP[h.nivel] || ''}{NIVEL_LABELS_APP[h.nivel] ? ' · ' : ''}{formatearFecha(h.fecha)}</p>
+                      {h.observaciones && <p className="mt-0.5 text-slate-600 italic">“{h.observaciones}”</p>}
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             </div>
           )}
 
           {s.estado === ESTADOS.PENDIENTE && s._puedeActuar && (
-            <>
-              <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                  Observación <span className="font-normal normal-case text-slate-400">(obligatoria al desaprobar)</span>
-                </label>
-                <textarea
-                  value={observacion}
-                  onChange={e => setObservacion(e.target.value)}
-                  rows={2}
-                  placeholder="Detalle de la revisión..."
-                  className="w-full resize-none rounded-md border border-slate-200 bg-white px-2.5 py-2 text-[12px] text-slate-700 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
-                />
-              </div>
-              <div className="flex flex-wrap justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => onProcesar(s, ESTADOS.DESAPROBADO)}
-                  disabled={procesando}
-                  className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
-                >
-                  {procesando ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Ban className="h-3.5 w-3.5" aria-hidden="true" />}
-                  Desaprobar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onProcesar(s, ESTADOS.APROBADO)}
-                  disabled={procesando}
-                  className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:brightness-95 disabled:opacity-50"
-                  style={{ backgroundColor: COLOR_PRIMARIO }}
-                >
-                  {procesando ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Check className="h-3.5 w-3.5" aria-hidden="true" />}
-                  Aprobar
-                </button>
-              </div>
-            </>
-          )}
-
-          {s.estado === ESTADOS.PENDIENTE && !s._puedeActuar && (
-            <div className="rounded border border-amber-100 bg-amber-50/60 px-3 py-2">
-              <p className="text-[11px] text-amber-800">
-                {s._esMia
-                  ? (s.nivel_actual === 4
-                      ? 'Pendiente de aprobación final por el administrador.'
-                      : `Pendiente con ${NIVEL_LABELS_APP[s.nivel_actual] || 'su jefe'}.`)
-                  : `Pendiente con ${NIVEL_LABELS_APP[s.nivel_actual] || `nivel ${s.nivel_actual}`}.`}
+            <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
+              <p className="text-[13px] font-semibold text-amber-900">
+                {esConformidad
+                  ? `${s.solicitante_nombre} propone este intercambio contigo. ¿Lo aceptas?`
+                  : esUltimo
+                    ? 'Eres el último paso: al aprobar, los cambios se aplican al rol.'
+                    : `Te toca como ${NIVEL_LABELS_APP[paso?.nivel] || 'revisor'}${s._comoEncargado ? ` (encargado de ${paso?.nombre})` : ''}.`}
               </p>
+              <label className="block">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Observación <span className="normal-case font-medium text-slate-400">(obligatoria si {esConformidad ? 'no aceptas' : 'desapruebas'})</span>
+                </span>
+                <textarea value={observacion} onChange={e => setObservacion(e.target.value)} rows={2}
+                  placeholder={esConformidad ? 'Opcional si aceptas' : 'Detalle de la revisión'}
+                  className="mt-1 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] sm:text-[13px] focus:outline-none focus:ring-2 focus:ring-emerald-500/25" />
+              </label>
+              <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+                <button type="button" onClick={() => onProcesar(s, ESTADOS.DESAPROBADO)} disabled={procesando}
+                  className={`${claseBotonSecundario} !bg-white border border-red-200 !text-red-600 hover:!bg-red-50`}>
+                  {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />}
+                  {esConformidad ? 'No acepto' : 'Desaprobar'}
+                </button>
+                <button type="button" onClick={() => onProcesar(s, ESTADOS.APROBADO)} disabled={procesando}
+                  className={claseBotonPrimario} style={{ backgroundColor: COLOR_PRIMARIO }}>
+                  {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                  {esConformidad ? 'Acepto el intercambio' : esUltimo ? 'Aprobar y aplicar al rol' : 'Aprobar'}
+                </button>
+              </div>
             </div>
           )}
 
-          {s.estado === ESTADOS.PENDIENTE && s._esMia && !s._puedeActuar && (
+          {s.estado === ESTADOS.PENDIENTE && !s._puedeActuar && paso && (
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold text-amber-800">
+              {paso.nivel === 0 ? `Esperando que ${paso.nombre} acepte el intercambio.` : `Esperando a ${paso.nombre} (${NIVEL_LABELS_APP[paso.nivel] || `nivel ${paso.nivel}`}).`}
+            </p>
+          )}
+
+          {s.estado === ESTADOS.PENDIENTE && s._esMia && (
             <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => onCancelar(s)}
-                disabled={procesando}
-                className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
-              >
-                {procesando ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Ban className="h-3.5 w-3.5" aria-hidden="true" />}
-                Cancelar solicitud
+              <button type="button" onClick={() => onCancelar(s)} disabled={procesando}
+                className="h-10 px-3.5 rounded-xl border border-slate-200 text-[13px] font-bold text-red-600 hover:bg-red-50 flex items-center gap-1.5 disabled:opacity-50">
+                <Ban className="h-4 w-4" /> Cancelar mi solicitud
               </button>
             </div>
           )}
 
           {s.estado !== ESTADOS.PENDIENTE && (
-            <div className={`rounded border px-3 py-2 ${
-              s.estado === ESTADOS.APROBADO
-                ? 'border-emerald-100 bg-emerald-50/60'
-                : s.estado === ESTADOS.CANCELADO
-                  ? 'border-slate-200 bg-slate-50'
-                  : 'border-red-100 bg-red-50/60'
-            }`}>
-              <p className={`mb-0.5 text-[9px] font-semibold uppercase tracking-wide ${
-                s.estado === ESTADOS.APROBADO
-                  ? 'text-emerald-700'
-                  : s.estado === ESTADOS.CANCELADO
-                    ? 'text-slate-500'
-                    : 'text-red-700'
-              }`}>
-                {s.estado === ESTADOS.APROBADO ? 'Aprobada' : s.estado === ESTADOS.CANCELADO ? 'Cancelada' : 'Desaprobada'}
-              </p>
-              {s.estado === ESTADOS.DESAPROBADO && motivoFinal && (
-                <p className="text-[12px] font-medium text-red-800">{motivoFinal}</p>
-              )}
-              {s.estado === ESTADOS.APROBADO && (
-                <p className="text-[11px] text-emerald-800">Los cambios fueron aplicados al rol.</p>
-              )}
+            <div className={`rounded-xl px-3 py-2.5 text-[13px] ${s.estado === ESTADOS.APROBADO ? 'bg-emerald-50 text-emerald-800' : s.estado === ESTADOS.CANCELADO ? 'bg-slate-50 text-slate-600' : 'bg-red-50 text-red-800'}`}>
+              <p className="font-bold">{s.estado === ESTADOS.APROBADO ? 'Aprobada: los cambios ya están en el rol.' : s.estado === ESTADOS.CANCELADO ? 'Cancelada por el solicitante.' : 'Desaprobada'}</p>
+              {s.estado === ESTADOS.DESAPROBADO && ultimoRechazo?.observaciones && <p className="mt-0.5">{ultimoRechazo.observaciones}</p>}
             </div>
           )}
         </div>
@@ -333,83 +234,69 @@ const Tarjeta = ({
 /* ============================================================
    COMPONENTE PRINCIPAL
    ============================================================ */
+const PESTANAS = [
+  { k: 'TOCA', label: 'Te toca' },
+  { k: ESTADOS.PENDIENTE, label: 'En curso' },
+  { k: ESTADOS.APROBADO, label: 'Aprobadas' },
+  { k: ESTADOS.DESAPROBADO, label: 'Desaprobadas' },
+  { k: ESTADOS.CANCELADO, label: 'Canceladas' },
+];
+
 const ModalSolicitudCambioTurno = ({
   isOpen, onClose,
-  config = null,
-  hoja = '',
-  mes = 0,
-  anio = new Date().getFullYear(),
-  area = '',
-  userName = 'ADMIN',
-  userRol: userRolProp = 0,
-  userAreas: userAreasProp = [],
-  personal = [],
-  companeros = null,
-  turnosTexto = null,
-  turnosMap = {},
-  onCambioAplicado = null,
-  vistaInicial = 'lista',
+  hoja = '', mes = 0, anio = new Date().getFullYear(), area = '',
+  userName = 'ADMIN', userRol: userRolProp = 0,
+  personal = [], companeros = null, turnosTexto = null, turnosMap = {},
+  onCambioAplicado = null, vistaInicial = 'lista',
 }) => {
   const storedUserRef = useRef(null);
   if (isOpen && !storedUserRef.current) {
     try { storedUserRef.current = JSON.parse(localStorage.getItem('ocr_user_data') || '{}'); } catch { storedUserRef.current = {}; }
   }
-
   const storedUser = storedUserRef.current || {};
-  const userRol = storedUser?.rol_principal ??
-    (storedUser?.roles?.length ? Math.max(...storedUser.roles) : userRolProp);
-  const esAdmin = userRol === 4;
-  const esJefe = [1, 2, 3].includes(userRol);
+  const userRol = storedUser?.rol_principal ?? (storedUser?.roles?.length ? Math.max(...storedUser.roles) : userRolProp);
 
   const [vista, setVista] = useState('lista');
   const [lista, setLista] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState(ESTADOS.PENDIENTE);
+  const [aviso, setAviso] = useState('');
+  const [tab, setTab] = useState('TOCA');
   const [expandida, setExpandida] = useState(null);
   const [observacion, setObservacion] = useState('');
   const [procesando, setProcesando] = useState(false);
   const procesandoRef = useRef(false);
 
-  const cargar = async () => {
-    if (!isOpen) return;
+  const cargar = async ({ elegirPestana = false } = {}) => {
     setCargando(true);
     setError('');
     try {
-      const [resBandeja, resMias] = await Promise.allSettled([
-        apiClient.getBandejaSolicitudes(),
-        apiClient.getSolicitudes(),
+      const [rB, rM, rR] = await Promise.allSettled([
+        apiClient.getBandejaSolicitudes(), apiClient.getSolicitudes(), apiClient.getRevisadasSolicitudes(),
       ]);
-
-      const bandeja = resBandeja.status === 'fulfilled' ? (resBandeja.value.solicitudes || []) : [];
-      const mias = resMias.status === 'fulfilled' ? (resMias.value.solicitudes || []) : [];
-
-      const bandejaErr = resBandeja.status === 'rejected' ? resBandeja.reason?.message : null;
-      const miasErr = resMias.status === 'rejected' ? resMias.reason?.message : null;
-      if (bandeja.length === 0 && mias.length === 0 && bandejaErr && miasErr) {
-        const errMsg = bandejaErr || miasErr;
-        if (errMsg.includes('expirada') || errMsg.includes('Sesión')) {
-          setError('Sesión expirada. Refresque la página para volver a iniciar sesión.');
-          setCargando(false);
-          return;
-        }
+      const val = (r) => (r.status === 'fulfilled' ? (r.value?.solicitudes || []) : []);
+      const bandeja = val(rB), mias = val(rM), revisadas = val(rR);
+      if (rB.status === 'rejected' && rM.status === 'rejected') {
+        const msg = rB.reason?.message || rM.reason?.message || '';
+        setError(/expirada|Sesi/i.test(msg) ? 'Sesión expirada. Refresque la página para volver a iniciar sesión.' : 'No se pudieron cargar las solicitudes. Intente de nuevo.');
       }
-
       const idsBandeja = new Set(bandeja.map(s => s.id));
       const idsMias = new Set(mias.map(s => s.id));
-
-      const merged = [...bandeja];
-      for (const s of mias) {
-        if (!merged.find(m => m.id === s.id)) merged.push(s);
-      }
-
-      const tagged = merged.map(s => ({
-        ...s,
-        _esMia: idsMias.has(s.id),
-        _puedeActuar: s.estado === ESTADOS.PENDIENTE && idsBandeja.has(s.id),
-      }));
-
+      const porId = new Map();
+      [...bandeja, ...mias, ...revisadas].forEach(s => { if (!porId.has(s.id)) porId.set(s.id, s); });
+      const yo = storedUser?.id;
+      const tagged = [...porId.values()].map(s => {
+        const { paso } = pasoActual(s);
+        const puede = s.estado === ESTADOS.PENDIENTE && idsBandeja.has(s.id);
+        return {
+          ...s,
+          _esMia: idsMias.has(s.id),
+          _puedeActuar: puede,
+          _comoEncargado: puede && paso && paso.user_id && yo && Number(paso.user_id) !== Number(yo) && paso.nivel !== 4,
+        };
+      }).sort((a, b) => String(b.creado_en || b.fecha_solicitud).localeCompare(String(a.creado_en || a.fecha_solicitud)));
       setLista(tagged);
+      if (elegirPestana) setTab(tagged.some(s => s._puedeActuar) ? 'TOCA' : ESTADOS.PENDIENTE);
     } catch (e) {
       console.error('Error cargando solicitudes:', e);
       setError('No se pudieron cargar las solicitudes. Intente de nuevo.');
@@ -421,26 +308,16 @@ const ModalSolicitudCambioTurno = ({
   useEffect(() => {
     if (isOpen) {
       setVista(vistaInicial);
-      setTab(ESTADOS.PENDIENTE);
-      setExpandida(null);
-      setObservacion('');
-      setError('');
+      setExpandida(null); setObservacion(''); setError(''); setAviso('');
       storedUserRef.current = null;
-      cargar();
+      cargar({ elegirPestana: true });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, vistaInicial]);
-
-  useEffect(() => {
-    const h = (e) => { if (e.key === 'Escape' && isOpen && vista === 'lista') onClose(); };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [isOpen, onClose, vista]);
 
   // Al mostrar la bandeja se marcan las respuestas como vistas (limpia el badge).
   useEffect(() => {
-    if (isOpen && vista === 'lista') {
-      window.dispatchEvent(new CustomEvent('solicitudes-bandeja-abierta'));
-    }
+    if (isOpen && vista === 'lista') window.dispatchEvent(new CustomEvent('solicitudes-bandeja-abierta'));
   }, [isOpen, vista]);
 
   if (!isOpen) return null;
@@ -449,55 +326,42 @@ const ModalSolicitudCambioTurno = ({
     return (
       <SolicitudesCambioTurno
         isOpen
-        onClose={() => {
-          if (vistaInicial === 'registro') { onClose(); return; }
-          setVista('lista'); cargar();
-        }}
-        onEnviado={() => { setVista('lista'); cargar(); }}
-        hoja={hoja || ''}
-        mes={mes} anio={anio} area={area}
+        onClose={() => { if (vistaInicial === 'registro') { onClose(); return; } setVista('lista'); cargar(); }}
+        onEnviado={() => { setVista('lista'); setAviso('Solicitud enviada. Puedes seguir su avance en "En curso".'); setTab(ESTADOS.PENDIENTE); cargar(); }}
+        hoja={hoja || ''} mes={mes} anio={anio} area={area}
         personal={personal} companeros={companeros} turnosMap={turnosMap} turnosTexto={turnosTexto} userName={userName}
       />
     );
   }
 
   const notificarCambio = () => {
-    try {
-      const ch = new BroadcastChannel('ocr_solicitudes');
-      ch.postMessage({ type: 'changed' });
-      ch.close();
-    } catch { /* sin BroadcastChannel */ }
+    try { const ch = new BroadcastChannel('ocr_solicitudes'); ch.postMessage({ type: 'changed' }); ch.close(); } catch { /* sin BroadcastChannel */ }
     window.dispatchEvent(new CustomEvent('solicitud-aprobada'));
   };
 
   const procesar = async (sol, nuevoEstado) => {
     if (procesandoRef.current) return;
-    if (nuevoEstado === ESTADOS.DESAPROBADO && !observacion.trim()) {
-      setError('Debe escribir la observación / motivo para desaprobar.');
-      setExpandida(sol.id);
+    const { paso } = pasoActual(sol);
+    if (nuevoEstado === ESTADOS.DESAPROBADO && observacion.trim().length < 3) {
+      setError(paso?.nivel === 0 ? 'Escribe por qué no aceptas el intercambio.' : 'Escribe el motivo para desaprobar (mínimo 3 caracteres).');
       return;
     }
     procesandoRef.current = true;
-    setProcesando(true);
-    setError('');
+    setProcesando(true); setError(''); setAviso('');
     try {
       if (nuevoEstado === ESTADOS.APROBADO) {
         const res = await apiClient.aprobarSolicitud(sol.id, { observaciones: observacion.trim() });
-        const estado = res?.solicitud?.estado;
-        setError(estado === ESTADOS.APROBADO
-          ? 'Solicitud aprobada. Cambios aplicados al rol.'
-          : 'Solicitud aprobada. Pasa al siguiente nivel de la cadena.');
-        onCambioAplicado?.();
-        notificarCambio();
+        const final = res?.solicitud?.estado === ESTADOS.APROBADO;
+        setAviso(final ? 'Solicitud aprobada. Los cambios ya están en el rol.'
+          : paso?.nivel === 0 ? 'Aceptaste el intercambio. Ahora pasa al jefe.' : 'Aprobada. Pasa al siguiente nivel del conducto regular.');
+        if (final) onCambioAplicado?.();
       } else {
         await apiClient.rechazarSolicitud(sol.id, { motivo_rechazo: observacion.trim() });
-        setError('Solicitud desaprobada.');
-        notificarCambio();
+        setAviso(paso?.nivel === 0 ? 'No aceptaste el intercambio. La solicitud se cerró.' : 'Solicitud desaprobada.');
       }
-      setObservacion('');
-      setExpandida(null);
+      notificarCambio();
+      setObservacion(''); setExpandida(null);
       await cargar();
-      setTimeout(() => setError(''), 4000);
     } catch (e) {
       setError(e.message || 'No se pudo procesar la solicitud.');
     } finally {
@@ -508,15 +372,14 @@ const ModalSolicitudCambioTurno = ({
 
   const cancelarSolicitud = async (sol) => {
     if (procesandoRef.current) return;
-    if (!confirm('¿Desea cancelar esta solicitud?')) return;
+    if (!window.confirm('¿Desea cancelar esta solicitud?')) return;
     procesandoRef.current = true;
-    setProcesando(true);
+    setProcesando(true); setError(''); setAviso('');
     try {
       await apiClient.cancelarSolicitud(sol.id, {});
-      setError('Solicitud cancelada.');
+      setAviso('Solicitud cancelada.');
       notificarCambio();
       await cargar();
-      setTimeout(() => setError(''), 4000);
     } catch (e) {
       setError(e.message || 'No se pudo cancelar.');
     } finally {
@@ -525,149 +388,94 @@ const ModalSolicitudCambioTurno = ({
     }
   };
 
-  const pendientes = lista.filter(s => s.estado === ESTADOS.PENDIENTE);
-  const aprobadas = lista.filter(s => s.estado === ESTADOS.APROBADO);
-  const desaprobadas = lista.filter(s => s.estado === ESTADOS.DESAPROBADO);
-  const canceladas = lista.filter(s => s.estado === ESTADOS.CANCELADO);
-  const actual = tab === ESTADOS.APROBADO ? aprobadas
-    : tab === ESTADOS.DESAPROBADO ? desaprobadas
-    : tab === ESTADOS.CANCELADO ? canceladas
-    : pendientes;
-
-  const formatearFecha = (iso) => {
-    if (!iso) return '';
-    try {
-      const f = new Date(iso);
-      return isNaN(f.getTime()) ? iso : f.toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    } catch { return iso; }
+  const grupos = {
+    TOCA: lista.filter(s => s._puedeActuar),
+    [ESTADOS.PENDIENTE]: lista.filter(s => s.estado === ESTADOS.PENDIENTE && !s._puedeActuar),
+    [ESTADOS.APROBADO]: lista.filter(s => s.estado === ESTADOS.APROBADO),
+    [ESTADOS.DESAPROBADO]: lista.filter(s => s.estado === ESTADOS.DESAPROBADO),
+    [ESTADOS.CANCELADO]: lista.filter(s => s.estado === ESTADOS.CANCELADO),
   };
+  const actual = grupos[tab] || [];
+  const esAdmin = userRol === 4;
+  const puedeSolicitar = !esAdmin && userRol !== 6;
 
   return (
-    <div
-      className="fixed inset-0 z-[300] flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
-      onClick={onClose}
+    <ModalBase
+      onClose={onClose}
+      titulo="Solicitudes de cambio de turno"
+      subtitulo={esAdmin ? 'Administrador · último paso del conducto regular' : NIVEL_LABELS_APP[userRol] || 'Mis solicitudes'}
+      icono={Inbox}
+      ancho="sm:max-w-3xl"
+      pantallaCompleta
+      z="z-[300]"
+      cuerpoClassName="p-0"
+      fondoCuerpo="bg-slate-50"
+      accionesCabecera={(
+        <button type="button" onClick={() => cargar()} disabled={cargando} aria-label="Actualizar"
+          className="w-10 h-10 grid place-items-center rounded-full hover:bg-white/15 active:bg-white/25 disabled:opacity-50">
+          <RefreshCw className={`h-5 w-5 ${cargando ? 'animate-spin' : ''}`} />
+        </button>
+      )}
+      pie={puedeSolicitar ? (
+        <button type="button" onClick={() => setVista('registro')} className={`${claseBotonPrimario} w-full`} style={{ backgroundColor: COLOR_PRIMARIO }}>
+          <Calendar className="w-5 h-5" /> Solicitar un cambio de turno
+        </button>
+      ) : null}
     >
-      <div
-        className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-xl border border-slate-200 bg-white shadow-md sm:max-h-[90vh] sm:rounded-xl"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <header className="flex flex-shrink-0 items-center justify-between gap-3 px-5 py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Inbox className="h-4 w-4 flex-shrink-0 text-slate-400" aria-hidden="true" />
-            <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold leading-tight text-slate-800">
-                {esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes'}
-              </h3>
-              <p className="truncate text-[11px] text-slate-400">
-                {esAdmin ? 'Administrador' : NIVEL_LABELS_APP[userRol] || 'Usuario'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={cargar}
-              disabled={cargando}
-              aria-label="Actualizar"
-              className="rounded p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${cargando ? 'animate-spin' : ''}`} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="rounded p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </header>
-
-        {/* Filtros — pills compactas, sin underline, sin overflow-x */}
-        <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-100 px-4 pb-2.5 pt-0.5 sm:px-5" role="tablist">
-          <FiltroPill
-            conteo={pendientes.length}
-            etiqueta="Pendientes"
-            activo={tab === ESTADOS.PENDIENTE}
-            onClick={() => { setTab(ESTADOS.PENDIENTE); setExpandida(null); }}
-          />
-          <FiltroPill
-            conteo={aprobadas.length}
-            etiqueta="Aprobadas"
-            activo={tab === ESTADOS.APROBADO}
-            onClick={() => { setTab(ESTADOS.APROBADO); setExpandida(null); }}
-          />
-          <FiltroPill
-            conteo={desaprobadas.length}
-            etiqueta="Desaprobadas"
-            activo={tab === ESTADOS.DESAPROBADO}
-            onClick={() => { setTab(ESTADOS.DESAPROBADO); setExpandida(null); }}
-          />
-          <FiltroPill
-            conteo={canceladas.length}
-            etiqueta="Canceladas"
-            activo={tab === ESTADOS.CANCELADO}
-            onClick={() => { setTab(ESTADOS.CANCELADO); setExpandida(null); }}
-          />
+      <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur border-b border-slate-200 px-3 sm:px-5 py-2.5">
+        <div className="flex gap-1.5 overflow-x-auto scrollbar-none" role="tablist">
+          {PESTANAS.map(p => {
+            const n = grupos[p.k].length;
+            const activo = tab === p.k;
+            return (
+              <button key={p.k} type="button" role="tab" aria-selected={activo} onClick={() => { setTab(p.k); setExpandida(null); }}
+                className={`flex-shrink-0 h-9 px-3 rounded-full text-[13px] font-bold flex items-center gap-1.5 transition ${activo ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>
+                {p.label}
+                {n > 0 && <span className={`min-w-[20px] h-5 px-1 rounded-full grid place-items-center text-[11px] ${activo ? 'bg-white/20' : p.k === 'TOCA' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500'}`}>{n}</span>}
+              </button>
+            );
+          })}
         </div>
+      </div>
 
+      <div className="p-3 sm:p-5 space-y-2.5">
+        {aviso && (
+          <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[13px] font-semibold text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 flex-shrink-0 mt-0.5" /><span className="flex-1">{aviso}</span>
+          </div>
+        )}
         {error && (
-          <div className="flex-shrink-0 px-5 pt-3">
-            <div className={`flex items-center gap-2 rounded-md border px-3 py-2 text-[12px] ${
-              error.includes('expirada')
-                ? 'border-amber-100 bg-amber-50/60 text-amber-800'
-                : 'border-red-100 bg-red-50/60 text-red-700'
-            }`}>
-              <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
-              <span className="flex-1 font-medium">{error}</span>
-              {error.includes('expirada') && (
-                <button
-                  type="button"
-                  onClick={() => window.location.reload()}
-                  className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-200"
-                >
-                  Refrescar
-                </button>
-              )}
-            </div>
+          <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] font-semibold text-red-700">
+            <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" /><span className="flex-1">{error}</span>
+            {/expirada/i.test(error) && <button type="button" onClick={() => window.location.reload()} className="underline">Refrescar</button>}
           </div>
         )}
 
-        {/* Lista */}
-        <div className="flex-1 space-y-2 overflow-y-auto p-4 sm:p-5">
-          {cargando && actual.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <Loader2 className="mb-3 h-8 w-8 animate-spin text-slate-300" aria-hidden="true" />
-              <p className="text-[12px] text-slate-500">Cargando solicitudes…</p>
-            </div>
-          ) : actual.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <Inbox className="mb-3 h-10 w-10 text-slate-200" aria-hidden="true" />
-              <p className="text-[12px] font-medium text-slate-400">Sin solicitudes</p>
-            </div>
-          ) : (
-            actual.map(s => (
-              <Tarjeta
-                key={s.id}
-                s={s}
-                abierta={expandida === s.id}
-                observacion={observacion}
-                setObservacion={setObservacion}
-                procesando={procesando}
-                formatearFecha={formatearFecha}
-                onToggle={() => { setExpandida(expandida === s.id ? null : s.id); setObservacion(''); setError(''); }}
-                onProcesar={procesar}
-                onCancelar={cancelarSolicitud}
-              />
-            ))
-          )}
-        </div>
+        {cargando && !lista.length ? (
+          <div className="space-y-2.5" aria-busy="true">
+            {[0, 1, 2].map(i => <div key={i} className="h-[68px] rounded-2xl bg-white border border-slate-200 animate-pulse" />)}
+          </div>
+        ) : actual.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-14 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 grid place-items-center mb-3"><Inbox className="h-7 w-7 text-slate-300" /></div>
+            <p className="text-[14px] font-bold text-slate-700">{tab === 'TOCA' ? 'No tienes nada por resolver' : 'Sin solicitudes'}</p>
+            {tab === 'TOCA' && <p className="text-[13px] text-slate-500 mt-1">Aquí aparecen las solicitudes que esperan tu validación.</p>}
+          </div>
+        ) : (
+          actual.map(s => (
+            <Tarjeta key={s.id} s={s} abierta={expandida === s.id}
+              observacion={observacion} setObservacion={setObservacion} procesando={procesando}
+              onToggle={() => { setExpandida(expandida === s.id ? null : s.id); setObservacion(''); setError(''); }}
+              onProcesar={procesar} onCancelar={cancelarSolicitud} />
+          ))
+        )}
 
-        {/* Footer */}
+        <p className="flex items-start gap-1.5 pt-2 text-[12px] text-slate-400">
+          <Info className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+          Conducto regular: compañero (si es intercambio) → Jefe de Área → Jefe de Departamento → Jefe de División → Administrador. El cambio se aplica al rol en el último paso.
+        </p>
       </div>
-    </div>
+    </ModalBase>
   );
 };
 

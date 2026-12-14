@@ -10,8 +10,9 @@ import {
   Key, ChevronLeft, ChevronRight,
   AlertTriangle, Users, Building2, PlusCircle,
   Save, UserCog, Eye, EyeOff, GraduationCap, MapPin,
-  Pencil, UserMinus, RotateCcw, CalendarPlus, Check, Copy, Share2, MessageCircle
+  Pencil, UserMinus, RotateCcw, CalendarPlus, Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown
 } from 'lucide-react';
+import PanelEncargados from './PanelEncargados';
 import ModalBase, { claseInput, claseLabel, claseBotonPrimario, claseBotonSecundario, COLOR_MODAL } from '../../ui/ModalBase';
 import apiClient from '../services/apiClient';
 import { adminUsuariosService } from './adminUsuariosService';
@@ -75,7 +76,11 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
   const [filtroRol, setFiltroRol] = useState('');
   const [filtroArea, setFiltroArea] = useState('');
   const [pagina, setPagina] = useState(1);
-  const [itemsPorPagina] = useState(15);
+  const [itemsPorPagina] = useState(20);
+  // Escritorio: pestana, filtro por acceso y orden de la tabla.
+  const [pestana, setPestana] = useState('personal');
+  const [filtroAcceso, setFiltroAcceso] = useState(''); // '' | con | sin | inactivos
+  const [orden, setOrden] = useState({ campo: 'nombre', dir: 1 });
   const [mensaje, setMensaje] = useState(null);
   const [mensajeError, setMensajeError] = useState(null);
   const [passwordResetResult, setPasswordResetResult] = useState(null);
@@ -224,10 +229,32 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
     return resultado;
   }, [personalConUsuario, busqueda, filtroRol, filtroArea, mostrarBajas]);
 
+  // Conteos por tipo de acceso (sobre los demas filtros) para la barra lateral.
+  const conteoAcceso = useMemo(() => ({
+    '': itemsFiltrados.length,
+    con: itemsFiltrados.filter(i => i.tieneUsuario && i.usuario.activo).length,
+    sin: itemsFiltrados.filter(i => !i.tieneUsuario && i.estado !== 'BAJA').length,
+    inactivos: itemsFiltrados.filter(i => i.tieneUsuario && !i.usuario.activo).length,
+  }), [itemsFiltrados]);
+
+  const itemsVista = useMemo(() => {
+    let r = itemsFiltrados;
+    if (filtroAcceso === 'con') r = r.filter(i => i.tieneUsuario && i.usuario.activo);
+    else if (filtroAcceso === 'sin') r = r.filter(i => !i.tieneUsuario && i.estado !== 'BAJA');
+    else if (filtroAcceso === 'inactivos') r = r.filter(i => i.tieneUsuario && !i.usuario.activo);
+    const clave = (i) => (orden.campo === 'area' ? (i.area || '')
+      : orden.campo === 'acceso' ? (i.tieneUsuario ? (ROLES_DISPONIBLES.findIndex(x => x.value === i.usuario.rol) + 1) : 99)
+        : (i.nombre || ''));
+    return [...r].sort((a, b) => {
+      const x = clave(a), y = clave(b);
+      return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * orden.dir;
+    });
+  }, [itemsFiltrados, filtroAcceso, orden]);
+
   const itemsPaginados = useMemo(() => {
     const inicio = (pagina - 1) * itemsPorPagina;
-    return itemsFiltrados.slice(inicio, inicio + itemsPorPagina);
-  }, [itemsFiltrados, pagina, itemsPorPagina]);
+    return itemsVista.slice(inicio, inicio + itemsPorPagina);
+  }, [itemsVista, pagina, itemsPorPagina]);
 
   const estadisticas = useMemo(() => {
     const activosPadron = personal.filter(p => p.estado !== 'BAJA');
@@ -513,7 +540,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
   // ============================================================
   if (!isOpen) return null;
 
-  const totalPaginas = Math.max(1, Math.ceil(itemsFiltrados.length / itemsPorPagina));
+  const totalPaginas = Math.max(1, Math.ceil(itemsVista.length / itemsPorPagina));
   const hayFiltros = !!(busqueda || filtroRol || filtroArea);
 
   const areasDeUsuario = (item) => {
@@ -554,10 +581,10 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
     );
   };
 
-  const paginacion = itemsFiltrados.length > itemsPorPagina && (
+  const paginacion = itemsVista.length > itemsPorPagina && (
     <div className="flex items-center justify-between gap-3">
       <span className="text-xs text-slate-500">
-        {((pagina - 1) * itemsPorPagina) + 1}–{Math.min(pagina * itemsPorPagina, itemsFiltrados.length)} de {itemsFiltrados.length}
+        {((pagina - 1) * itemsPorPagina) + 1}–{Math.min(pagina * itemsPorPagina, itemsVista.length)} de {itemsVista.length}
       </span>
       <div className="flex items-center gap-1">
         <button onClick={() => setPagina(p => Math.max(1, p - 1))} disabled={pagina === 1} aria-label="Pagina anterior"
@@ -575,249 +602,327 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
       <ModalBase
         onClose={onClose}
         titulo="Usuarios y accesos"
-        subtitulo={`${estadisticas.total} personas · ${estadisticas.conUsuario} con acceso`}
+        subtitulo={`${estadisticas.total} personas · ${estadisticas.conUsuario} con acceso · ${estadisticas.sinUsuario} sin acceso`}
         icono={Shield}
-        ancho="sm:max-w-6xl"
+        ancho="sm:max-w-7xl"
         pantallaCompleta
         z="z-[400]"
         cuerpoClassName="p-0"
         fondoCuerpo="bg-slate-50"
-        pie={paginacion || null}
+        pie={pestana === 'personal' ? (paginacion || null) : null}
         accionesCabecera={(
-          <button onClick={cargarDatos} disabled={cargando} aria-label="Recargar"
+          <button onClick={cargarDatos} disabled={cargando} aria-label="Recargar" title="Recargar"
             className="w-10 h-10 grid place-items-center rounded-full hover:bg-white/15 active:bg-white/25 disabled:opacity-50">
             <RefreshCw className={`w-5 h-5 ${cargando ? 'animate-spin' : ''}`} />
           </button>
         )}
       >
-        {/* Resumen */}
-        <div className="px-4 sm:px-6 pt-3 pb-1 flex gap-2 overflow-x-auto scrollbar-none">
+        {/* Pestanas */}
+        <div className="sticky top-0 z-20 bg-white border-b border-slate-200 px-3 sm:px-6 flex gap-1" role="tablist">
           {[
-            { k: 'total', icono: Users, label: 'Personal', valor: estadisticas.total, cls: 'text-slate-800' },
-            { k: 'con', icono: CheckCircle2, label: 'Con acceso', valor: estadisticas.conUsuario, cls: 'text-emerald-700' },
-            { k: 'sin', icono: UserPlus, label: 'Sin acceso', valor: estadisticas.sinUsuario, cls: 'text-amber-700' },
-          ].map(({ k, icono: I, label, valor, cls }) => (
-            <div key={k} className="flex-shrink-0 min-w-[108px] bg-white rounded-2xl border border-slate-200 px-3 py-2.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 uppercase tracking-wide"><I className="w-3.5 h-3.5" />{label}</div>
-              <p className={`text-xl font-extrabold tabular-nums mt-0.5 ${cls}`}>{valor}</p>
-            </div>
-          ))}
-          {ROLES_DISPONIBLES.filter(r => estadisticas.porRol[r.value] > 0).map(rol => (
-            <button key={rol.value} onClick={() => { setFiltroRol(filtroRol === rol.value ? '' : rol.value); setPagina(1); }}
-              className={`flex-shrink-0 min-w-[108px] rounded-2xl border px-3 py-2.5 text-left transition ${filtroRol === rol.value ? 'border-slate-900 ring-1 ring-slate-900 bg-white' : 'border-slate-200 bg-white'}`}>
-              <span className={`inline-block px-1.5 py-0.5 rounded-md text-[10px] font-bold ${rol.color}`}>{rol.label.replace(' (solo lectura)', '')}</span>
-              <p className="text-xl font-extrabold tabular-nums mt-0.5 text-slate-800">{estadisticas.porRol[rol.value]}</p>
+            { k: 'personal', label: 'Personal y accesos', icono: Users },
+            { k: 'encargados', label: 'Encargados temporales', icono: UserCheck },
+          ].map(({ k, label, icono: I }) => (
+            <button key={k} type="button" role="tab" aria-selected={pestana === k} onClick={() => setPestana(k)}
+              className={`h-12 px-3 sm:px-4 flex items-center gap-2 text-[14px] font-bold border-b-2 -mb-px transition ${pestana === k ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+              <I className="w-4 h-4" /><span className="truncate">{label}</span>
             </button>
           ))}
         </div>
 
-        {/* Barra de herramientas */}
-        <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-4 sm:px-6 py-3 space-y-2 md:space-y-0 md:flex md:items-center md:gap-2 border-b border-slate-200">
-          <div className="relative md:flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input type="search" value={busqueda} onChange={e => { setBusqueda(e.target.value); setPagina(1); }}
-              placeholder="Buscar nombre, DNI, grado, área o usuario"
-              className={`${claseInput} pl-10 pr-10`} />
-            {busqueda && (
-              <button onClick={() => setBusqueda('')} aria-label="Limpiar busqueda" className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center text-slate-400"><X className="w-4 h-4" /></button>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-2 md:flex md:w-auto">
-            <select value={filtroRol} onChange={e => { setFiltroRol(e.target.value); setPagina(1); }} className={`${claseInput} md:w-44 truncate`} aria-label="Filtrar por rol">
-              <option value="">Todos los roles</option>
-              {ROLES_DISPONIBLES.map(rol => <option key={rol.value} value={rol.value}>{rol.label}</option>)}
-            </select>
-            <select value={filtroArea} onChange={e => { setFiltroArea(e.target.value); setPagina(1); }} className={`${claseInput} md:w-48 truncate`} aria-label="Filtrar por area">
-              <option value="">Todas las áreas</option>
-              {areasDisponibles.map(area => <option key={area} value={area}>{area}</option>)}
-            </select>
-          </div>
-          <div className="flex gap-2 overflow-x-auto scrollbar-none md:overflow-visible">
-            <button onClick={() => setMostrarBajas(v => !v)} aria-pressed={mostrarBajas}
-              className={`h-11 px-3.5 rounded-xl text-[13px] font-bold border flex-shrink-0 transition ${mostrarBajas ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}`}>
-              Ver bajas
-            </button>
-            <button onClick={() => setModalPersona({ modo: 'alta', persona: null })} disabled={!padronInfo.inicializado || cargando}
-              title={padronInfo.inicializado ? 'Registrar personal nuevo' : 'Primero cree el padrón'}
-              className="h-11 px-3.5 rounded-xl text-white text-[13px] font-bold flex items-center gap-1.5 flex-shrink-0 disabled:opacity-40 active:scale-95 transition" style={{ backgroundColor: COLOR_MODAL }}>
-              <UserPlus className="w-4 h-4" /> Nuevo personal
-            </button>
-            <button onClick={() => setMostrarPrepararAnio(true)} disabled={!padronInfo.inicializado || cargando}
-              title={padronInfo.inicializado ? 'Crear las pestañas del año siguiente' : 'Primero cree el padrón'}
-              className="h-11 px-3.5 rounded-xl border border-emerald-200 text-emerald-700 bg-emerald-50 text-[13px] font-bold flex items-center gap-1.5 flex-shrink-0 hover:bg-emerald-100 disabled:opacity-40 active:scale-95 transition">
-              <CalendarPlus className="w-4 h-4" /> Preparar año
-            </button>
-          </div>
-        </div>
-
-        {!cargando && !padronInfo.inicializado && (
-          <BannerPadron origen={padronInfo.origen} hojas={padronInfo.hojas} onCreado={cargarDatos} />
-        )}
-
-        {/* Mensajes */}
-        {(mensaje || mensajeError || error) && (
-          <div className="px-4 sm:px-6 pt-3 space-y-2" role="status" aria-live="polite">
-            {mensaje && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-semibold text-emerald-800 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />{mensaje.texto}
-              </div>
-            )}
-            {(mensajeError || error) && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-sm font-semibold text-red-700 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <span className="flex-1">{mensajeError || error}</span>
-                {mensajeError && <button onClick={() => setMensajeError(null)} aria-label="Cerrar aviso" className="text-red-400"><X className="w-4 h-4" /></button>}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Lista */}
-        <div className="p-4 sm:p-6">
-          {cargando ? (
-            <div className="space-y-2.5" aria-busy="true">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="h-[92px] rounded-2xl bg-white border border-slate-200 animate-pulse" />
-              ))}
+        {pestana === 'encargados' ? (
+          <PanelEncargados usuarios={usuarios} />
+        ) : (
+        <div className="md:flex md:items-start">
+          {/* ---------- PC: barra lateral de filtros ---------- */}
+          <aside className="hidden md:flex flex-col gap-5 w-72 flex-shrink-0 sticky top-12 self-start max-h-[calc(90vh-120px)] overflow-y-auto p-5 border-r border-slate-200 bg-white">
+            <div className="relative">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input type="search" value={busqueda} onChange={e => { setBusqueda(e.target.value); setPagina(1); }}
+                placeholder="Nombre, DNI, grado, usuario" className={`${claseInput} pl-10`} aria-label="Buscar personal" />
             </div>
-          ) : itemsPaginados.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="w-16 h-16 rounded-3xl bg-white border border-slate-200 grid place-items-center mb-3"><Users className="w-8 h-8 text-slate-300" /></div>
-              <p className="text-base font-bold text-slate-700">Sin resultados</p>
-              <p className="text-sm text-slate-500 mt-1">{hayFiltros ? 'No hay resultados con los filtros aplicados.' : 'No hay personal registrado.'}</p>
-              {hayFiltros && (
-                <button onClick={() => { setBusqueda(''); setFiltroRol(''); setFiltroArea(''); }} className={`${claseBotonSecundario} mt-4`}>Quitar filtros</button>
-              )}
+
+            <div>
+              <p className={claseLabel}>Acceso al sistema</p>
+              <div className="space-y-0.5">
+                {[['', 'Todos'], ['con', 'Con acceso activo'], ['sin', 'Sin acceso'], ['inactivos', 'Acceso desactivado']].map(([k, label]) => (
+                  <button key={k || 'todos'} type="button" onClick={() => { setFiltroAcceso(k); setPagina(1); }}
+                    className={`w-full h-9 px-3 rounded-lg flex items-center justify-between text-[13px] transition ${filtroAcceso === k ? 'bg-emerald-50 text-emerald-800 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}>
+                    {label}<span className="tabular-nums text-[12px] text-slate-400">{conteoAcceso[k]}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-          ) : (
-            <>
-              {/* Celular y tablet: tarjetas */}
-              <ul className="md:hidden space-y-2.5">
-                {itemsPaginados.map(item => {
-                  const tiene = item.tieneUsuario;
-                  const areasU = areasDeUsuario(item);
-                  return (
-                    <li key={item.id} className={`bg-white rounded-2xl border border-slate-200 p-3 ${item.estado === 'BAJA' ? 'opacity-60' : ''}`}>
-                      <div className="flex items-start gap-3">
-                        <span className={`w-11 h-11 rounded-2xl grid place-items-center text-[13px] font-extrabold flex-shrink-0 ${tiene ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                          {iniciales(item.nombre)}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[15px] font-bold text-slate-900 leading-tight">
-                            {item.nombre}
-                            {item.estado === 'BAJA' && <span className="ml-1.5 align-middle px-1.5 py-0.5 bg-red-100 text-red-700 rounded text-[10px] font-bold">BAJA</span>}
-                          </p>
-                          <p className="text-[13px] text-slate-500 mt-0.5 truncate">{item.grado || '—'} · {item.area || 'Sin área'}</p>
-                          <p className="text-[12px] text-slate-400 font-mono mt-0.5">DNI {item.dni || '—'}</p>
-                        </div>
-                        <div className="flex -mr-1.5 -mt-1">{accionesPadron(item, true)}</div>
-                      </div>
 
-                      {tiene ? (
-                        <>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                            <span className="px-2 py-1 rounded-lg bg-slate-100 text-[12px] font-mono font-semibold text-slate-700">{item.usuario.usuario}</span>
-                            <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol)}</span>
-                            <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${item.usuario.activo ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>{item.usuario.activo ? 'Activo' : 'Inactivo'}</span>
-                            {areasU && areasU.length > 0 && <span className="text-[11px] text-slate-500 truncate max-w-full">Gestiona: {areasU.join(', ')}</span>}
-                          </div>
-                          <div className="mt-3 grid grid-cols-3 gap-2">
-                            <button onClick={() => abrirEditarUsuario(item)} className="h-10 rounded-xl bg-blue-50 text-blue-700 text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
-                              <Edit className="w-4 h-4" /> Editar
-                            </button>
-                            <button onClick={() => resetearPassword(item)} className="h-10 rounded-xl bg-amber-50 text-amber-700 text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
-                              <Key className="w-4 h-4" /> Clave
-                            </button>
-                            <button onClick={() => toggleActivo(item)} disabled={guardando}
-                              className={`h-10 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-50 ${item.usuario.activo ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'}`}>
-                              {item.usuario.activo ? <><XCircle className="w-4 h-4" /> Desactivar</> : <><CheckCircle2 className="w-4 h-4" /> Activar</>}
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        item.estado !== 'BAJA' && (
-                          <button onClick={() => abrirCrearUsuario(item)}
-                            className="mt-3 w-full h-11 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 text-emerald-700 text-[13px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition">
-                            <PlusCircle className="w-4 h-4" /> Dar acceso al sistema
-                          </button>
-                        )
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+            <div>
+              <p className={claseLabel}>Rol</p>
+              <div className="space-y-0.5">
+                <button type="button" onClick={() => { setFiltroRol(''); setPagina(1); }}
+                  className={`w-full h-9 px-3 rounded-lg flex items-center text-[13px] ${!filtroRol ? 'bg-emerald-50 text-emerald-800 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}>Todos los roles</button>
+                {ROLES_DISPONIBLES.map(rol => (
+                  <button key={rol.value} type="button" onClick={() => { setFiltroRol(filtroRol === rol.value ? '' : rol.value); setPagina(1); }}
+                    className={`w-full h-9 px-3 rounded-lg flex items-center justify-between gap-2 text-[13px] ${filtroRol === rol.value ? 'bg-emerald-50 text-emerald-800 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}>
+                    <span className="truncate">{rol.label.replace(' (solo lectura)', '')}</span>
+                    <span className="tabular-nums text-[12px] text-slate-400">{estadisticas.porRol[rol.value] || 0}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
 
-              {/* PC: tabla */}
-              <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead className="bg-slate-50 border-b border-slate-200">
-                      <tr>
-                        {['#', 'DNI', 'Nombre', 'Grado', 'Área', 'Usuario', 'Rol', 'Estado'].map(h => (
-                          <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{h}</th>
-                        ))}
-                        <th className="px-4 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {itemsPaginados.map((item, index) => {
-                        const numero = (pagina - 1) * itemsPorPagina + index + 1;
-                        const tiene = item.tieneUsuario;
-                        const areasU = areasDeUsuario(item);
-                        return (
-                          <tr key={item.id} className={`hover:bg-slate-50 transition-colors ${item.estado === 'BAJA' ? 'opacity-60' : ''}`}>
-                            <td className="px-4 py-3 text-sm text-slate-400">{numero}</td>
-                            <td className="px-4 py-3 text-sm font-mono text-slate-600">{item.dni || '-'}</td>
-                            <td className="px-4 py-3">
-                              <div className="flex items-center gap-2">
-                                <span className="w-8 h-8 rounded-lg bg-slate-100 grid place-items-center text-[11px] font-bold text-slate-500 flex-shrink-0">{iniciales(item.nombre)}</span>
-                                <span className="text-sm font-medium text-slate-800">{item.nombre}</span>
-                                {item.estado === 'BAJA' && <span className="px-1.5 py-0.5 bg-red-100 text-red-700 rounded text-[10px] font-bold">BAJA</span>}
-                              </div>
-                            </td>
-                            <td className="px-4 py-3 text-sm text-slate-500">{item.grado || '-'}</td>
-                            <td className="px-4 py-3">
-                              {areasU ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {areasU.length ? areasU.map(a => <span key={a} className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded text-[10px] font-medium">{a}</span>) : <span className="text-sm text-slate-500">{item.area || '-'}</span>}
-                                </div>
-                              ) : <span className="text-sm text-slate-500">{item.area || '-'}</span>}
-                            </td>
-                            <td className="px-4 py-3">{tiene ? <span className="text-sm font-mono text-emerald-600">{item.usuario.usuario}</span> : <span className="text-sm text-slate-400">Sin usuario</span>}</td>
-                            <td className="px-4 py-3">{tiene ? <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol)}</span> : <span className="text-xs text-slate-400">-</span>}</td>
-                            <td className="px-4 py-3">{tiene ? <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${item.usuario.activo ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>{item.usuario.activo ? 'Activo' : 'Inactivo'}</span> : <span className="text-xs text-slate-400">-</span>}</td>
-                            <td className="px-4 py-3">
-                              <div className="flex items-center justify-end gap-1">
-                                {accionesPadron(item)}
-                                {padronInfo.inicializado && item.estado !== 'BAJA' && <span className="w-px h-4 bg-slate-200 mx-0.5" />}
-                                {tiene ? (
-                                  <>
-                                    <button onClick={() => abrirEditarUsuario(item)} className="p-1.5 text-blue-500 hover:text-blue-700 rounded-lg hover:bg-blue-50" title="Editar usuario" aria-label="Editar usuario"><Edit className="w-3.5 h-3.5" /></button>
-                                    <button onClick={() => resetearPassword(item)} className="p-1.5 text-amber-500 hover:text-amber-700 rounded-lg hover:bg-amber-50" title="Restablecer contraseña" aria-label="Restablecer contraseña"><Key className="w-3.5 h-3.5" /></button>
-                                    <button onClick={() => toggleActivo(item)}
-                                      className={`p-1.5 rounded-lg ${item.usuario.activo ? 'text-red-400 hover:text-red-600 hover:bg-red-50' : 'text-emerald-500 hover:text-emerald-700 hover:bg-emerald-50'}`}
-                                      title={item.usuario.activo ? 'Desactivar usuario' : 'Activar usuario'} aria-label={item.usuario.activo ? 'Desactivar usuario' : 'Activar usuario'}>
-                                      {item.usuario.activo ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                                    </button>
-                                  </>
-                                ) : item.estado !== 'BAJA' && (
-                                  <button onClick={() => abrirCrearUsuario(item)}
-                                    className="px-3 py-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] font-bold hover:bg-emerald-100 flex items-center gap-1">
-                                    <PlusCircle className="w-3 h-3" /> Dar acceso
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+            <div>
+              <label htmlFor="pc-area" className={claseLabel}>Área</label>
+              <select id="pc-area" value={filtroArea} onChange={e => { setFiltroArea(e.target.value); setPagina(1); }} className={claseInput}>
+                <option value="">Todas las áreas</option>
+                {areasDisponibles.map(area => <option key={area} value={area}>{area}</option>)}
+              </select>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-[13px] font-semibold text-slate-600 cursor-pointer">
+              <input type="checkbox" checked={mostrarBajas} onChange={e => setMostrarBajas(e.target.checked)} className="w-4 h-4 rounded text-emerald-600" />
+              Mostrar personal dado de baja
+            </label>
+
+            <div className="pt-4 border-t border-slate-100 space-y-2">
+              <button onClick={() => setModalPersona({ modo: 'alta', persona: null })} disabled={!padronInfo.inicializado || cargando}
+                className={`${claseBotonPrimario} w-full`} style={{ backgroundColor: COLOR_MODAL }}>
+                <UserPlus className="w-4 h-4" /> Nuevo personal
+              </button>
+              <button onClick={() => setMostrarPrepararAnio(true)} disabled={!padronInfo.inicializado || cargando}
+                className={`${claseBotonSecundario} w-full`}>
+                <CalendarPlus className="w-4 h-4" /> Preparar año
+              </button>
+            </div>
+          </aside>
+
+          <section className="flex-1 min-w-0">
+            {/* ---------- Celular: resumen y herramientas ---------- */}
+            <div className="md:hidden">
+              <div className="px-4 pt-3 pb-1 flex gap-2 overflow-x-auto scrollbar-none">
+                {[
+                  { k: 'total', icono: Users, label: 'Personal', valor: estadisticas.total, cls: 'text-slate-800' },
+                  { k: 'con', icono: CheckCircle2, label: 'Con acceso', valor: estadisticas.conUsuario, cls: 'text-emerald-700' },
+                  { k: 'sin', icono: UserPlus, label: 'Sin acceso', valor: estadisticas.sinUsuario, cls: 'text-amber-700' },
+                ].map(({ k, icono: I, label, valor, cls }) => (
+                  <div key={k} className="flex-shrink-0 min-w-[108px] bg-white rounded-2xl border border-slate-200 px-3 py-2.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 uppercase tracking-wide"><I className="w-3.5 h-3.5" />{label}</div>
+                    <p className={`text-xl font-extrabold tabular-nums mt-0.5 ${cls}`}>{valor}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="sticky top-12 z-10 bg-slate-50/95 backdrop-blur px-4 py-3 space-y-2 border-b border-slate-200">
+                <div className="relative">
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input type="search" value={busqueda} onChange={e => { setBusqueda(e.target.value); setPagina(1); }}
+                    placeholder="Buscar nombre, DNI, grado, área o usuario" className={`${claseInput} pl-10 pr-10`} />
+                  {busqueda && <button onClick={() => setBusqueda('')} aria-label="Limpiar busqueda" className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center text-slate-400"><X className="w-4 h-4" /></button>}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select value={filtroRol} onChange={e => { setFiltroRol(e.target.value); setPagina(1); }} className={`${claseInput} truncate`} aria-label="Filtrar por rol">
+                    <option value="">Todos los roles</option>
+                    {ROLES_DISPONIBLES.map(rol => <option key={rol.value} value={rol.value}>{rol.label}</option>)}
+                  </select>
+                  <select value={filtroAcceso} onChange={e => { setFiltroAcceso(e.target.value); setPagina(1); }} className={`${claseInput} truncate`} aria-label="Filtrar por acceso">
+                    <option value="">Todo acceso</option>
+                    <option value="con">Con acceso</option>
+                    <option value="sin">Sin acceso</option>
+                    <option value="inactivos">Desactivados</option>
+                  </select>
+                </div>
+                <div className="flex gap-2 overflow-x-auto scrollbar-none">
+                  <button onClick={() => setMostrarBajas(v => !v)} aria-pressed={mostrarBajas}
+                    className={`h-11 px-3.5 rounded-xl text-[13px] font-bold border flex-shrink-0 ${mostrarBajas ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}`}>Ver bajas</button>
+                  <button onClick={() => setModalPersona({ modo: 'alta', persona: null })} disabled={!padronInfo.inicializado || cargando}
+                    className="h-11 px-3.5 rounded-xl text-white text-[13px] font-bold flex items-center gap-1.5 flex-shrink-0 disabled:opacity-40" style={{ backgroundColor: COLOR_MODAL }}>
+                    <UserPlus className="w-4 h-4" /> Nuevo personal
+                  </button>
+                  <button onClick={() => setMostrarPrepararAnio(true)} disabled={!padronInfo.inicializado || cargando}
+                    className="h-11 px-3.5 rounded-xl border border-emerald-200 text-emerald-700 bg-emerald-50 text-[13px] font-bold flex items-center gap-1.5 flex-shrink-0 disabled:opacity-40">
+                    <CalendarPlus className="w-4 h-4" /> Preparar año
+                  </button>
                 </div>
               </div>
-            </>
-          )}
+            </div>
+
+            {!cargando && !padronInfo.inicializado && (
+              <BannerPadron origen={padronInfo.origen} hojas={padronInfo.hojas} onCreado={cargarDatos} />
+            )}
+
+            {(mensaje || mensajeError || error) && (
+              <div className="px-4 sm:px-6 pt-3 space-y-2" role="status" aria-live="polite">
+                {mensaje && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-semibold text-emerald-800 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 flex-shrink-0" />{mensaje.texto}
+                  </div>
+                )}
+                {(mensajeError || error) && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-sm font-semibold text-red-700 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                    <span className="flex-1">{mensajeError || error}</span>
+                    {mensajeError && <button onClick={() => setMensajeError(null)} aria-label="Cerrar aviso" className="text-red-400"><X className="w-4 h-4" /></button>}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* PC: resultado y filtros activos */}
+            <div className="hidden md:flex items-center gap-2 flex-wrap px-6 pt-5">
+              <p className="text-[14px] font-bold text-slate-800 mr-1">{itemsVista.length} {itemsVista.length === 1 ? 'persona' : 'personas'}</p>
+              {[
+                busqueda && ['Búsqueda: ' + busqueda, () => setBusqueda('')],
+                filtroAcceso && [{ con: 'Con acceso', sin: 'Sin acceso', inactivos: 'Desactivados' }[filtroAcceso], () => setFiltroAcceso('')],
+                filtroRol && [getRolLabel(filtroRol), () => setFiltroRol('')],
+                filtroArea && [filtroArea, () => setFiltroArea('')],
+              ].filter(Boolean).map(([t, quitar]) => (
+                <span key={t} className="h-7 pl-2.5 pr-1 rounded-full bg-white border border-slate-200 text-[12px] font-semibold text-slate-600 flex items-center gap-1">
+                  {t}<button onClick={quitar} aria-label={`Quitar filtro ${t}`} className="w-5 h-5 grid place-items-center rounded-full hover:bg-slate-100"><X className="w-3 h-3" /></button>
+                </span>
+              ))}
+            </div>
+
+            <div className="p-4 sm:p-6">
+              {cargando ? (
+                <div className="space-y-2.5" aria-busy="true">
+                  {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-[72px] rounded-2xl bg-white border border-slate-200 animate-pulse" />)}
+                </div>
+              ) : itemsPaginados.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <div className="w-16 h-16 rounded-3xl bg-white border border-slate-200 grid place-items-center mb-3"><Users className="w-8 h-8 text-slate-300" /></div>
+                  <p className="text-base font-bold text-slate-700">Sin resultados</p>
+                  <p className="text-sm text-slate-500 mt-1">{hayFiltros || filtroAcceso ? 'No hay resultados con los filtros aplicados.' : 'No hay personal registrado.'}</p>
+                  {(hayFiltros || filtroAcceso) && (
+                    <button onClick={() => { setBusqueda(''); setFiltroRol(''); setFiltroArea(''); setFiltroAcceso(''); }} className={`${claseBotonSecundario} mt-4`}>Quitar filtros</button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Celular: tarjetas */}
+                  <ul className="md:hidden space-y-2.5">
+                    {itemsPaginados.map(item => {
+                      const tiene = item.tieneUsuario;
+                      const areasU = areasDeUsuario(item);
+                      return (
+                        <li key={item.id} className={`bg-white rounded-2xl border border-slate-200 p-3 ${item.estado === 'BAJA' ? 'opacity-60' : ''}`}>
+                          <div className="flex items-start gap-3">
+                            <span className={`w-11 h-11 rounded-2xl grid place-items-center text-[13px] font-extrabold flex-shrink-0 ${tiene ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{iniciales(item.nombre)}</span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[15px] font-bold text-slate-900 leading-tight">
+                                {item.nombre}
+                                {item.estado === 'BAJA' && <span className="ml-1.5 align-middle px-1.5 py-0.5 bg-red-100 text-red-700 rounded text-[10px] font-bold">BAJA</span>}
+                              </p>
+                              <p className="text-[13px] text-slate-500 mt-0.5 truncate">{item.grado || '—'} · {item.area || 'Sin área'}</p>
+                              <p className="text-[12px] text-slate-400 font-mono mt-0.5">DNI {item.dni || '—'}</p>
+                            </div>
+                            <div className="flex -mr-1.5 -mt-1">{accionesPadron(item, true)}</div>
+                          </div>
+                          {tiene ? (
+                            <>
+                              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                                <span className="px-2 py-1 rounded-lg bg-slate-100 text-[12px] font-mono font-semibold text-slate-700">{item.usuario.usuario}</span>
+                                <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol)}</span>
+                                <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${item.usuario.activo ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>{item.usuario.activo ? 'Activo' : 'Inactivo'}</span>
+                                {areasU && areasU.length > 0 && <span className="text-[11px] text-slate-500 truncate max-w-full">Gestiona: {areasU.join(', ')}</span>}
+                              </div>
+                              <div className="mt-3 grid grid-cols-3 gap-2">
+                                <button onClick={() => abrirEditarUsuario(item)} className="h-10 rounded-xl bg-blue-50 text-blue-700 text-[12px] font-bold flex items-center justify-center gap-1.5"><Edit className="w-4 h-4" /> Editar</button>
+                                <button onClick={() => resetearPassword(item)} className="h-10 rounded-xl bg-amber-50 text-amber-700 text-[12px] font-bold flex items-center justify-center gap-1.5"><Key className="w-4 h-4" /> Clave</button>
+                                <button onClick={() => toggleActivo(item)} disabled={guardando}
+                                  className={`h-10 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 ${item.usuario.activo ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'}`}>
+                                  {item.usuario.activo ? <><XCircle className="w-4 h-4" /> Desactivar</> : <><CheckCircle2 className="w-4 h-4" /> Activar</>}
+                                </button>
+                              </div>
+                            </>
+                          ) : item.estado !== 'BAJA' && (
+                            <button onClick={() => abrirCrearUsuario(item)}
+                              className="mt-3 w-full h-11 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 text-emerald-700 text-[13px] font-bold flex items-center justify-center gap-2">
+                              <PlusCircle className="w-4 h-4" /> Dar acceso al sistema
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  {/* PC: tabla */}
+                  <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                    <table className="w-full">
+                      <thead className="bg-slate-50/80 border-b border-slate-200">
+                        <tr>
+                          {[['nombre', 'Persona', 'w-[34%]'], ['area', 'Área', 'w-[22%]'], ['acceso', 'Acceso al sistema', 'w-[26%]']].map(([campo, t, w]) => (
+                            <th key={campo} className={`${w} px-4 py-3 text-left`}>
+                              <button type="button" onClick={() => setOrden(o => ({ campo, dir: o.campo === campo ? -o.dir : 1 }))}
+                                className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-500 hover:text-slate-800">
+                                {t}{orden.campo === campo && <ChevronDown className={`w-3.5 h-3.5 ${orden.dir < 0 ? 'rotate-180' : ''}`} />}
+                              </button>
+                            </th>
+                          ))}
+                          <th className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wide text-slate-500">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {itemsPaginados.map(item => {
+                          const tiene = item.tieneUsuario;
+                          const areasU = areasDeUsuario(item);
+                          return (
+                            <tr key={item.id} className={`group hover:bg-slate-50/70 ${item.estado === 'BAJA' ? 'opacity-60' : ''}`}>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-3">
+                                  <span className={`w-10 h-10 rounded-xl grid place-items-center text-[12px] font-extrabold flex-shrink-0 ${tiene ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{iniciales(item.nombre)}</span>
+                                  <div className="min-w-0">
+                                    <p className="text-[14px] font-bold text-slate-900 truncate">
+                                      {item.nombre}
+                                      {item.estado === 'BAJA' && <span className="ml-1.5 align-middle px-1.5 py-0.5 bg-red-100 text-red-700 rounded text-[10px] font-bold">BAJA</span>}
+                                    </p>
+                                    <p className="text-[12px] text-slate-500 truncate">{item.grado || '—'} · <span className="font-mono">{item.dni || 'sin DNI'}</span></p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3">
+                                <p className="text-[13px] text-slate-700 truncate" title={item.area}>{item.area || '—'}</p>
+                                {areasU && areasU.length > 0 && <p className="text-[11px] text-emerald-700 truncate" title={areasU.join(', ')}>Gestiona: {areasU.join(', ')}</p>}
+                              </td>
+                              <td className="px-4 py-3">
+                                {tiene ? (
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${item.usuario.activo ? 'bg-emerald-500' : 'bg-red-400'}`} title={item.usuario.activo ? 'Activo' : 'Desactivado'} />
+                                    <span className="text-[13px] font-mono font-semibold text-slate-700">{item.usuario.usuario}</span>
+                                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol).replace(' (solo lectura)', '')}</span>
+                                    {!item.usuario.activo && <span className="text-[11px] font-bold text-red-600">Desactivado</span>}
+                                  </div>
+                                ) : item.estado !== 'BAJA' ? (
+                                  <button onClick={() => abrirCrearUsuario(item)}
+                                    className="h-8 px-3 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/60 text-emerald-700 text-[12px] font-bold flex items-center gap-1.5 hover:bg-emerald-50">
+                                    <PlusCircle className="w-3.5 h-3.5" /> Dar acceso
+                                  </button>
+                                ) : <span className="text-[12px] text-slate-400">—</span>}
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center justify-end gap-1">
+                                  {tiene && (
+                                    <>
+                                      <button onClick={() => abrirEditarUsuario(item)} title="Editar rol y áreas" className="h-8 px-2.5 rounded-lg text-[12px] font-semibold text-blue-700 hover:bg-blue-50 flex items-center gap-1"><Edit className="w-3.5 h-3.5" /> Editar</button>
+                                      <button onClick={() => resetearPassword(item)} title="Restablecer contraseña" className="h-8 px-2.5 rounded-lg text-[12px] font-semibold text-amber-700 hover:bg-amber-50 flex items-center gap-1"><Key className="w-3.5 h-3.5" /> Clave</button>
+                                      <button onClick={() => toggleActivo(item)} title={item.usuario.activo ? 'Desactivar acceso' : 'Activar acceso'}
+                                        className={`w-8 h-8 grid place-items-center rounded-lg ${item.usuario.activo ? 'text-red-500 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'}`}>
+                                        {item.usuario.activo ? <XCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                                      </button>
+                                    </>
+                                  )}
+                                  {padronInfo.inicializado && <span className="w-px h-5 bg-slate-200 mx-1" />}
+                                  {accionesPadron(item)}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
         </div>
+        )}
       </ModalBase>
 
       {/* ============================================================
