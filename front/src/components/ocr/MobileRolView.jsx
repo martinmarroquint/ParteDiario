@@ -44,7 +44,7 @@ import { personasDeGuardia } from './guardia';
 import { ausentesDelDia } from './ausencias';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import apiClient from './services/apiClient';
-import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto } from './services/rolMes';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia } from './services/rolMes';
 import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import Diferido, { diferido } from '../ui/Diferido';
@@ -94,14 +94,6 @@ const columnaLetra = (numero) => {
 // ============================================
 // COMPONENTE
 // ============================================
-/** true si la fila del rol corresponde al propio usuario (por DNI o, si no, por nombre). */
-const esFilaPropia = (persona, usuario) => {
-  if (!persona || !usuario) return false;
-  const dni = String(usuario.dni || '').trim();
-  if (dni && String(persona.dni || '').trim() === dni) return true;
-  const nombre = String(usuario.nombre || '').trim().toLowerCase();
-  return !!nombre && String(persona.nombre || '').trim().toLowerCase() === nombre;
-};
 
 const MobileRolView = ({
   areaAsignada,

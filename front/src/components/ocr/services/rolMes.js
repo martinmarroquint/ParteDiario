@@ -10,6 +10,34 @@ import { readSheet, valorACodigo } from '../constantes';
 import { colaGuardado } from './colaGuardado';
 
 export const RANGO_MES = 'A:AJ';
+
+const normNombre = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toUpperCase().replace(/\s+/g, ' ').trim();
+
+// DNI de la cuenta: el campo dni o, si falta, el usuario de ingreso cuando
+// es un DNI (8 digitos). Cuentas antiguas tipo "jgarcia" no tienen DNI.
+const dniDeCuenta = (u) => {
+  const dni = String(u?.dni || '').trim();
+  if (dni) return dni;
+  const usuario = String(u?.usuario || '').trim();
+  return /^\d{8}$/.test(usuario) ? usuario : '';
+};
+
+/**
+ * true si la fila del rol es la del propio usuario.
+ * El DNI es la llave (es el usuario de ingreso). El nombre solo se usa cuando
+ * falta el DNI en la fila o en la cuenta: si ambos tienen DNI y no coinciden
+ * es OTRA persona, aunque se llame igual (homonimos).
+ */
+export const esFilaPropia = (persona, usuario) => {
+  if (!persona || !usuario) return false;
+  const dniUsuario = dniDeCuenta(usuario);
+  const dniFila = String(persona.dni || '').trim();
+  if (dniUsuario && dniFila) return dniUsuario === dniFila;
+  const nombre = normNombre(usuario.nombre);
+  return !!nombre && normNombre(persona.nombre) === nombre;
+};
+
 export const HOJA_CELDA_MODIFICADA = 'CELDA_MODIFICADA';
 
 /**

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { COLOR_PRIMARIO, TURNO_MAP, NOMBRE_A_CODIGO, MESES, hojaDelMesActual } from './constantes';
 import { solicitudesService } from './services/solicitudesService';
+import { esFilaPropia } from './services/rolMes';
 import { ahoraLima } from '../../utils/fechaLima';
 
 /* ============================================================
@@ -736,10 +737,10 @@ const SolicitudesCambioTurno = ({
       const porDni = pool.find((t) => String(t.dni || '').trim() === dni);
       if (porDni) return { ...porDni, turnos: turnosMap[porDni.id] || porDni.turnos || {} };
     }
-    return turnos.find((t) =>
-      normalizar(t.nombre) === normalizar(userName) ||
-      (storedUser.nombre && normalizar(t.nombre) === normalizar(storedUser.nombre))
-    ) || null;
+    // Sin coincidencia por DNI: por nombre, pero nunca una fila con OTRO DNI
+    // (seria un homonimo). Misma regla que los paneles (rolMes.esFilaPropia).
+    const cuenta = { ...storedUser, nombre: storedUser.nombre || userName };
+    return turnos.find((t) => esFilaPropia(t, cuenta)) || null;
   }, [turnos, candidatosComp, turnosMap, userName, storedUser]);
 
   const misTurnos = miPersonal?.turnos || {};

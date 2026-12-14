@@ -179,23 +179,33 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
   // ============================================================
   // COMBINAR DATOS (JOIN personal + usuarios)
   // ============================================================
-  const personalConUsuario = useMemo(() => {
-    return personal.map(emp => {
-      // Match inteligente: primero por DNI, luego por nombre (compatibilidad con usuarios viejos)
-      let usuario = null;
-      if (emp.dni) {
-        usuario = usuarios.find(u => u.usuario === emp.dni);
-      }
-      if (!usuario) {
-        usuario = usuarios.find(u => u.nombre === emp.nombre);
-      }
-      return {
-        ...emp,
-        usuario: usuario || null,
-        tieneUsuario: !!usuario
-      };
-    });
+  // El DNI es la llave (es el usuario de ingreso). El nombre solo se usa para
+  // usuarios antiguos cuyo usuario no es un DNI del padron, y solo si hay UNA
+  // persona y UN usuario con ese nombre: con homonimos se enlazaba la ficha
+  // con la cuenta de otra persona.
+  const buscarUsuario = useMemo(() => {
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+    const porUsuario = new Map(usuarios.map(u => [String(u.usuario || '').trim(), u]));
+    const dnisPadron = new Set(personal.map(p => String(p.dni || '').trim()).filter(Boolean));
+    const contar = (lista, clave) => lista.reduce((m, x) => { const k = clave(x); if (k) m.set(k, (m.get(k) || 0) + 1); return m; }, new Map());
+    const nombresPadron = contar(personal, p => norm(p.nombre));
+    // Candidatos por nombre: cuentas que no pertenecen (por DNI) a otra persona.
+    const sinDniPadron = usuarios.filter(u => !dnisPadron.has(String(u.usuario || '').trim()));
+    const nombresUsuarios = contar(sinDniPadron, u => norm(u.nombre));
+    const porNombre = new Map(sinDniPadron.map(u => [norm(u.nombre), u]));
+    return (emp) => {
+      const dni = String(emp.dni || '').trim();
+      if (dni && porUsuario.has(dni)) return porUsuario.get(dni);
+      const n = norm(emp.nombre);
+      if (!n || nombresPadron.get(n) !== 1 || nombresUsuarios.get(n) !== 1) return null;
+      return porNombre.get(n) || null;
+    };
   }, [personal, usuarios]);
+
+  const personalConUsuario = useMemo(() => personal.map(emp => {
+    const usuario = buscarUsuario(emp);
+    return { ...emp, usuario, tieneUsuario: !!usuario };
+  }), [personal, buscarUsuario]);
 
   const itemsFiltrados = useMemo(() => {
     let resultado = mostrarBajas
@@ -261,10 +271,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
   const estadisticas = useMemo(() => {
     const activosPadron = personal.filter(p => p.estado !== 'BAJA');
     const total = activosPadron.length;
-    const conUsuario = activosPadron.filter(p => {
-      if (p.dni && usuarios.some(u => u.usuario === p.dni)) return true;
-      return usuarios.some(u => u.nombre === p.nombre);
-    }).length;
+    const conUsuario = activosPadron.filter(p => !!buscarUsuario(p)).length;
     const sinUsuario = total - conUsuario;
     
     const porRol = {};
@@ -276,7 +283,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
     const inactivos = usuarios.filter(u => !u.activo).length;
     
     return { total, conUsuario, sinUsuario, porRol, activos, inactivos };
-  }, [personal, usuarios]);
+  }, [personal, usuarios, buscarUsuario]);
 
   const areasDisponibles = useMemo(() => {
     return [...new Set(personal.map(p => p.area).filter(Boolean))].sort();

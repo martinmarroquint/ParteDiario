@@ -21,7 +21,7 @@ import FranjaGuardiaWeb from './FranjaGuardiaWeb';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import apiClient from './services/apiClient';
-import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto } from './services/rolMes';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia } from './services/rolMes';
 import { descansosService } from './services/descansosService';
 import { colaGuardado } from './services/colaGuardado';
 import { escucharCambios } from './services/tiempoReal';
@@ -69,14 +69,6 @@ const guardarSesion = (mes, anio) => {
   } catch { /* almacenamiento no disponible */ }
 };
 
-/** true si la fila del rol corresponde al propio usuario (por DNI o, si no, por nombre). */
-const esFilaPropia = (persona, usuario) => {
-  if (!persona || !usuario) return false;
-  const dni = String(usuario.dni || '').trim();
-  if (dni && String(persona.dni || '').trim() === dni) return true;
-  const nombre = String(usuario.nombre || '').trim().toLowerCase();
-  return !!nombre && String(persona.nombre || '').trim().toLowerCase() === nombre;
-};
 
 /** Deduplica áreas ignorando mayúsculas y espacios repetidos. */
 const areasUnicas = (arr) => {
