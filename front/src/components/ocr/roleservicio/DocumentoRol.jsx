@@ -2,9 +2,11 @@
 // Contenido del ROL DE SERVICIO (cabecera + resumen + vehiculos + tabla).
 // Compartido entre la vista publica (/?documento=rol) y el modal del sistema.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Phone, Search, ShieldCheck } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import { nombreHoja } from '../constantes';
+import { personasDeGuardia, ETIQUETA_GUARDIA, telefonoLlamable } from '../guardia';
 
 /**
  * Hoy en hora de Peru (America/Lima), sin depender de la zona del equipo:
@@ -66,8 +68,58 @@ export function formatearDia(header) {
   return `${cortos[semana] || semana} ${dia} ${ms[mes] || mes}`;
 }
 
+// ------------------------------------------------------------
+// DE GUARDIA HOY: Oficial de permanencia y Clase de dia
+// ------------------------------------------------------------
+export const TarjetaGuardia = ({ filas = [] }) => {
+  const guardia = personasDeGuardia(filas, f => f.turno);
+  return (
+    <section className="bg-white rounded-xl border border-gray-200 mb-4 overflow-hidden" aria-label="De guardia">
+      <div className="px-3 py-2 border-b border-gray-100 bg-gray-50 flex items-center gap-2">
+        <ShieldCheck className="w-4 h-4 text-emerald-600" />
+        <p className="text-[11px] font-bold text-gray-600 uppercase tracking-wide">De guardia</p>
+      </div>
+      {guardia.length === 0 ? (
+        <p className="px-3 py-3 text-sm text-gray-500">Sin oficial de permanencia ni clase de día asignados este día.</p>
+      ) : (
+        <ul className="divide-y divide-gray-100">
+          {guardia.map(({ codigo, persona: f }) => {
+            const e = ETIQUETA_GUARDIA[codigo];
+            const tel = telefonoLlamable(f.celular);
+            return (
+              <li key={`${codigo}-${f.n}`} className="px-3 py-2.5 flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wide">
+                    {e.titulo}{e.detalle ? ` · ${e.detalle}` : ''}
+                  </p>
+                  <p className="text-sm font-bold text-gray-900 leading-snug">{f.grado} {f.apellidos}</p>
+                  <p className="text-xs text-gray-500">
+                    {f.area}{f.entrada ? ` · ${f.entrada}${f.salida ? `–${f.salida}` : ''}` : ''}
+                  </p>
+                </div>
+                {tel && (
+                  <a href={`tel:${tel}`} aria-label={`Llamar a ${f.apellidos}`}
+                    className="flex-shrink-0 h-10 px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-bold flex items-center gap-1.5">
+                    <Phone className="w-4 h-4" /> <span className="hidden sm:inline">{f.celular}</span><span className="sm:hidden">Llamar</span>
+                  </a>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+};
+
 const DocumentoRol = ({ data }) => {
   const resumen = data.resumen;
+  const [q, setQ] = useState('');
+  const filasCel = useMemo(() => {
+    const t = q.trim().toUpperCase();
+    if (!t) return data.filas || [];
+    return (data.filas || []).filter(f => [f.apellidos, f.grado, f.area, f.turno].some(v => String(v || '').toUpperCase().includes(t)));
+  }, [data.filas, q]);
 
   return (
     <>
@@ -76,20 +128,35 @@ const DocumentoRol = ({ data }) => {
         <div className="flex items-center justify-center gap-3 mb-1">
           <img src="/images/escudo-sanidad.png" alt="HRPA" className="w-12 h-12 object-contain" onError={(e) => { e.target.style.display = 'none'; }} />
         </div>
-        <h1 className="text-xl font-bold text-gray-900 uppercase">ROL DE SERVICIO</h1>
+        <h1 className="text-lg sm:text-xl font-bold text-gray-900 uppercase">ROL DE SERVICIO</h1>
         <p className="text-sm font-semibold text-gray-700 mt-1">{data.titulo}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mt-3 text-left">
-          {(data.contactos || []).map((c, i) => (
-            <div key={i} className="bg-gray-50 rounded-lg px-3 py-2">
-              <p className="text-[10px] font-semibold text-gray-500 uppercase">{c.label}</p>
-              <p className="text-xs text-gray-800 break-words">{c.valor}</p>
-            </div>
-          ))}
+          {(data.contactos || []).map((c, i) => {
+            const tel = telefonoLlamable(c.valor);
+            return (
+              <div key={i} className="bg-gray-50 rounded-lg px-3 py-2">
+                <p className="text-[10px] font-semibold text-gray-500 uppercase">{c.label}</p>
+                {tel
+                  ? <a href={`tel:${tel}`} className="text-sm sm:text-xs text-emerald-700 font-semibold break-words">{c.valor}</a>
+                  : <p className="text-sm sm:text-xs text-gray-800 break-words">{c.valor}</p>}
+              </div>
+            );
+          })}
         </div>
       </div>
 
-      {/* Resumen PERSONAL */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-4">
+      <TarjetaGuardia filas={data.filas} />
+
+      {/* Resumen PERSONAL — celular: tres cifras; PC: tabla completa */}
+      <div className="sm:hidden grid grid-cols-3 gap-2 mb-4">
+        {[['Efectivos', resumen.efectivos.total], ['Descuentos', resumen.descuentos.total], ['Disponibles', resumen.disponibles.total]].map(([k, v]) => (
+          <div key={k} className="bg-white rounded-xl border border-gray-200 py-2.5 text-center">
+            <p className="text-xl font-bold text-gray-900 tabular-nums">{v}</p>
+            <p className="text-[11px] font-semibold text-gray-500">{k}</p>
+          </div>
+        ))}
+      </div>
+      <div className="hidden sm:block bg-white rounded-xl border border-gray-200 overflow-hidden mb-4">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
@@ -108,21 +175,13 @@ const DocumentoRol = ({ data }) => {
               </tr>
             </thead>
             <tbody>
-              <tr className="border-t border-gray-200">
-                <td className="px-2 py-2 font-semibold text-gray-800">EFECTIVOS</td>
-                {resumen.efectivos.por_grupo.map((v, i) => <td key={i} className="px-2 py-2 text-center text-gray-700">{v}</td>)}
-                <td className="px-2 py-2 text-center font-bold text-gray-900 bg-gray-50">{resumen.efectivos.total}</td>
-              </tr>
-              <tr className="border-t border-gray-200">
-                <td className="px-2 py-2 font-semibold text-gray-800">DESCUENTOS</td>
-                {resumen.descuentos.por_grupo.map((v, i) => <td key={i} className="px-2 py-2 text-center text-gray-700">{v}</td>)}
-                <td className="px-2 py-2 text-center font-bold text-gray-900 bg-gray-50">{resumen.descuentos.total}</td>
-              </tr>
-              <tr className="border-t border-gray-200">
-                <td className="px-2 py-2 font-semibold text-gray-800">DISPONIBLES</td>
-                {resumen.disponibles.por_grupo.map((v, i) => <td key={i} className="px-2 py-2 text-center text-gray-700">{v}</td>)}
-                <td className="px-2 py-2 text-center font-bold text-gray-900 bg-gray-50">{resumen.disponibles.total}</td>
-              </tr>
+              {[['EFECTIVOS', resumen.efectivos], ['DESCUENTOS', resumen.descuentos], ['DISPONIBLES', resumen.disponibles]].map(([k, r]) => (
+                <tr key={k} className="border-t border-gray-200">
+                  <td className="px-2 py-2 font-semibold text-gray-800">{k}</td>
+                  {r.por_grupo.map((v, i) => <td key={i} className="px-2 py-2 text-center text-gray-700">{v}</td>)}
+                  <td className="px-2 py-2 text-center font-bold text-gray-900 bg-gray-50">{r.total}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -182,10 +241,47 @@ const DocumentoRol = ({ data }) => {
         )}
       </div>
 
-      {/* Tabla principal — table-fixed con anchos %: se ajusta al 100% del
-          ancho disponible SIN scroll horizontal, los textos largos se
-          recortan con ellipsis y el tooltip muestra el valor completo */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+      {/* Personal — celular: lista con buscador */}
+      <div className="sm:hidden bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div className="px-3 py-2.5 border-b border-gray-100 bg-gray-50">
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-[11px] font-bold text-gray-600 uppercase tracking-wide">Personal del día</p>
+            <span className="text-[11px] text-gray-400">{filasCel.length} de {(data.filas || []).length}</span>
+          </div>
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nombre, área o turno"
+              className="w-full h-11 pl-9 pr-3 rounded-lg border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/25" />
+          </div>
+        </div>
+        <ul className="divide-y divide-gray-100">
+          {filasCel.map((f) => {
+            const tel = telefonoLlamable(f.celular);
+            return (
+              <li key={f.n} className="px-3 py-2.5 flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-gray-900 leading-snug">{f.apellidos}</p>
+                  <p className="text-xs text-gray-500 truncate">{f.grado} · {f.area}</p>
+                  <p className="text-xs text-gray-700 mt-0.5">
+                    <span className="font-semibold">{f.turno || '—'}</span>
+                    {f.entrada ? <span className="text-gray-400"> · {f.entrada}{f.salida ? `–${f.salida}` : ''}</span> : null}
+                  </p>
+                </div>
+                {tel && (
+                  <a href={`tel:${tel}`} aria-label={`Llamar a ${f.apellidos}`}
+                    className="flex-shrink-0 w-10 h-10 rounded-lg border border-gray-200 text-gray-500 grid place-items-center">
+                    <Phone className="w-4 h-4" />
+                  </a>
+                )}
+              </li>
+            );
+          })}
+          {!filasCel.length && <li className="px-3 py-6 text-center text-sm text-gray-400">Sin coincidencias</li>}
+        </ul>
+      </div>
+
+      {/* Personal — PC: tabla completa (table-fixed, sin scroll horizontal) */}
+      <div className="hidden sm:block bg-white rounded-xl border border-gray-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="rol-table w-full text-xs table-fixed">
             <thead>

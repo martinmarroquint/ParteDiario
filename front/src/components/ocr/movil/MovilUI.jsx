@@ -4,10 +4,11 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, Clock,
+  ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, Clock, ShieldCheck,
 } from 'lucide-react';
 import { TURNO_MAP, TURNOS, MESES, COLOR_PRIMARIO, iniciales } from '../constantes';
 import { SEMANA, celdasMes, fechaLarga, MESES_CORTOS } from './calendario';
+import { ETIQUETA_GUARDIA } from '../guardia';
 
 // Vibracion corta al tocar (Android). En iOS no existe y no pasa nada.
 export const vibrar = () => { try { navigator.vibrate?.(8); } catch { /* noop */ } };
@@ -461,5 +462,31 @@ export const SelectorArea = ({ abierto, onClose, areas, valor, total, onElegir }
         {!lista.length && <p className="text-center text-sm text-slate-400 py-6">Sin coincidencias</p>}
       </div>
     </HojaInferior>
+  );
+};
+
+// ============================================
+// FRANJA "DE GUARDIA HOY" (oficial de permanencia y clase de dia)
+// Discreta: una linea que se desliza; tocarla abre el parte diario.
+// ============================================
+export const FranjaGuardia = ({ guardia = [], onAbrir }) => {
+  if (!guardia.length) return null;
+  return (
+    <button type="button" onClick={onAbrir} aria-label="De guardia hoy: ver parte diario"
+      className="w-full bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-2 text-left active:bg-slate-50">
+      <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+      <span className="flex-1 min-w-0 flex gap-3 overflow-x-auto scrollbar-hide">
+        {guardia.map(({ codigo, persona }) => {
+          const e = ETIQUETA_GUARDIA[codigo];
+          return (
+            <span key={`${codigo}-${persona.id}`} className="flex-shrink-0 text-[12px] leading-tight">
+              <span className="text-slate-500">{codigo === 'CD' ? 'Clase de día' : `Permanencia${e.detalle ? ` ${e.detalle.toLowerCase()}` : ''}`}: </span>
+              <span className="font-semibold text-slate-800">{persona.grado} {persona.nombre}</span>
+            </span>
+          );
+        })}
+      </span>
+      <ChevronRight className="w-4 h-4 text-slate-300 flex-shrink-0" />
+    </button>
   );
 };

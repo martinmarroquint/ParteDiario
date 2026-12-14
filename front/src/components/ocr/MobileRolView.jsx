@@ -19,7 +19,7 @@ import {
 } from './movil/calendario';
 import {
   FilaEmpleado, CabeceraSemana, NavegadorMes, SelectorMes, PaletaTurnos, VistaMiRol,
-  HojaInferior, EsqueletoLista, vibrar, SelectorArea,
+  HojaInferior, EsqueletoLista, vibrar, SelectorArea, FranjaGuardia,
 } from './movil/MovilUI';
 
 /** Dia con el que abre un mes: hoy si es el mes actual; si no, el 1. */
@@ -46,6 +46,7 @@ import ModalDescansoMedico from './ModalDescansoMedico';
 import PanelControlAdmin from './PanelControlAdmin';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import ModalParteDiario from './roleservicio/ModalParteDiario';
+import { personasDeGuardia } from './guardia';
 import ImpresionRol from './ImpresionRol';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import PanelAdminUsuariosOCR from './admin/PanelAdminUsuariosOCR';
@@ -745,6 +746,14 @@ const MobileRolView = ({
 
   const enHoy = esMesHoy && slotsSemana.some(s => s.esHoy);
 
+  // De guardia hoy (oficial de permanencia y clase de dia), de todo el rol:
+  // un jefe tambien ve quien esta de guardia aunque sea de otra area.
+  const guardiaHoy = useMemo(() => {
+    if (!esMesHoy) return [];
+    const d = new Date().getDate();
+    return personasDeGuardia(todoElPersonal, p => turnos[p.id]?.[d] || '');
+  }, [esMesHoy, todoElPersonal, turnos]);
+
 
   const personalFiltrado = useMemo(() => {
     let r = personal;
@@ -1317,6 +1326,7 @@ const MobileRolView = ({
           atras: vistaPropia && !esUsuario ? () => setVistaPropia(false) : null,
           mostrarHoy: !esMesHoy,
         })}
+        <FranjaGuardia guardia={guardiaHoy} onAbrir={() => setMostrarParteDiario(true)} />
         {cargando || !emp ? (
           <div className="p-4 space-y-3 max-w-md w-full mx-auto animate-pulse">
             <div className="h-36 rounded-3xl bg-white" /><div className="h-24 rounded-3xl bg-white" /><div className="h-80 rounded-3xl bg-white" />
@@ -1446,6 +1456,8 @@ const MobileRolView = ({
           <button onClick={() => setVistaPropia(true)} className="h-11 px-3.5 rounded-xl border border-slate-200 text-[13px] font-bold text-slate-700 active:bg-slate-50 flex-shrink-0">Mi rol</button>
         )}
       </div>
+
+      <FranjaGuardia guardia={guardiaHoy} onAbrir={() => setMostrarParteDiario(true)} />
 
       <CabeceraSemana
         slots={slotsSemana} semana={semanaActual} totalSemanas={totalSemanas} rango={rangoSemana(slotsSemana)}
