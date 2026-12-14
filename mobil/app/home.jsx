@@ -10,6 +10,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, X, Save, Shield, Lock, Eye, Printer, GitCompare, CalendarDays } from 'lucide-react-native';
 import { sheetsService, mesCanonico } from '../src/services/sheets';
+import { cargarTurnosServidor } from '../src/services/turnos';
 import { COLOR_PRIMARIO, MESES, TURNO_MAP, DEFAULT_GOOGLE_CONFIG, obtenerCodigoArea } from '../src/constants/config';
 
 const { width } = Dimensions.get('window');
@@ -152,6 +153,8 @@ export default function HomeScreen() {
   }, [fechaBase, semana]);
 
   useEffect(() => { Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start(); }, []);
+  // Catalogo de turnos del servidor (codigos, nombres, horas y colores).
+  useEffect(() => { cargarTurnosServidor(); }, []);
   useEffect(() => {
     cargadoRef.current = false;
     cargandoRef.current = false;

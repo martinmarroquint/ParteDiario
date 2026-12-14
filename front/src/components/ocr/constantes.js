@@ -51,7 +51,10 @@ export const iniciales = (nombre = '') => {
 // ============================================
 export const HOJA_CAMBIOS = 'CAMBIOS';
 
-export const TURNOS = [
+// Respaldo local del catalogo de turnos. La fuente de verdad es el backend
+// (app/utils/turnos.py, GET /roles/turnos); esta copia solo se usa si el
+// servidor no responde. Al cambiar un turno, cambiarlo alla primero.
+export const TURNOS_BASE = Object.freeze([
   { codigo: 'M',   nombre: 'MAÑANA',                                    horas: 6,  color: '#C6F6D5', texto: '#22543D' },
   { codigo: 'T',   nombre: 'TARDE',                                     horas: 6,  color: '#FEFCBF', texto: '#744210' },
   { codigo: 'F',   nombre: 'FRANCO',                                    horas: 0,  color: '#FED7D7', texto: '#9B2C2C' },
@@ -90,7 +93,11 @@ export const TURNOS = [
   { codigo: 'PM',  nombre: 'OFICIAL DE PERMANENCIA (MAÑANA)',           horas: 6,  color: '#C6F6D5', texto: '#22543D' },
   { codigo: 'PT',  nombre: 'OFICIAL DE PERMANENCIA (TARDE)',            horas: 6,  color: '#FEFCBF', texto: '#744210' },
   { codigo: 'CD',  nombre: 'CLASE DE DIA',                              horas: 12, color: '#BEE3F8', texto: '#2A4365' },
-];
+].map(t => Object.freeze(t)));
+
+// Turnos vigentes: arranca con el respaldo y se reemplaza con los del
+// servidor en initTurnosDinamicos (se muta para que los imports lo vean).
+export const TURNOS = TURNOS_BASE.map(t => ({ ...t }));
 
 // Crear mapas para búsqueda rápida
 export const TURNO_MAP = {};
@@ -98,6 +105,9 @@ TURNOS.forEach(t => { TURNO_MAP[t.codigo] = t; });
 
 export const NOMBRE_A_CODIGO = {};
 TURNOS.forEach(t => { NOMBRE_A_CODIGO[t.nombre] = t.codigo; });
+// Los nombres del respaldo tambien se reconocen aunque la hoja BD use otra
+// variante (p. ej. 'CUMPLEAÑOS 🥳' frente a 'CUMPLEAÑOS 🥳🥳🥳🥳').
+const NOMBRES_RESPALDO = Object.fromEntries(TURNOS_BASE.map(t => [t.nombre, t.codigo]));
 
 /** Texto de una celda de la hoja ("MAÑANA", "M", "🎂 CUMPLEAÑOS") -> codigo del turno. */
 export const valorACodigo = (valor) => {
@@ -133,6 +143,7 @@ export async function initTurnosDinamicos() {
       turnos.forEach(t => { TURNO_MAP[t.codigo] = t; });
 
       Object.keys(NOMBRE_A_CODIGO).forEach(k => delete NOMBRE_A_CODIGO[k]);
+      Object.assign(NOMBRE_A_CODIGO, NOMBRES_RESPALDO);
       turnos.forEach(t => { NOMBRE_A_CODIGO[t.nombre] = t.codigo; });
 
       console.log(`Turnos cargados desde BD: ${turnos.length} turnos`);

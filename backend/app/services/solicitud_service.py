@@ -15,6 +15,7 @@ from app.services.sheets_service import GoogleSheetsService
 from app.services.user_service import UserService, HOJA_USUARIOS
 from app.services.role_service import RoleService
 from app.services.suplencia_service import SuplenciaService
+from app.utils.turnos import TURNO_NOMBRE, codigo_de_nombre
 from app.utils.constants import (
     ESTADO_PENDIENTE, ESTADO_APROBADO, ESTADO_DESAPROBADO, ESTADO_CANCELADO,
 )
@@ -62,26 +63,7 @@ COL_SOLICITANTE_DNI = 19    # T
 # Nombre exacto del turno por codigo (respaldo para solicitudes creadas antes
 # de que el frontend enviara turno_nuevo_nombre). La hoja del mes guarda el
 # NOMBRE del turno, no el codigo.
-_TURNO_NOMBRE = {
-    "M": "MAÑANA", "T": "TARDE", "F": "FRANCO", "MT": "12 HRS M",
-    "N": "12 HRS N", "FE": "FERIADO", "V": "VACACIONES",
-    "FS": "FALTO AL SERVICIO", "LG": "LICENCIA DE GRAVIDEZ",
-    "DM": "DESCANSO MEDICO", "L12": "LEY 12633", "H": "HOSPITALIZADO",
-    "C": "COMISION", "PR": "PERMISO DE RADIACION",
-    "AVC": "ADAPTACION A LA VIDA CIVIL",
-    "LEGF": "LICENCIA ENFERMEDAD GRAVE FAMILIAR",
-    "PCV": "PERMISO A CUENTA DE VACACIONES", "RL": "REFERIDO A LIMA",
-    "SL": "SOMETIDO A LEY", "24": "24 X 48", "SC": "SERVICIO CONTINUO",
-    "EXT": "EXTERNO", "R": "RETEN", "S": "SERVICIO",
-    "M/N": "MAÑANA - 12 HRS N", "T/N": "TARDE - 12 HRS N",
-    "ADM": "ADMINISTRATIVO", "LFC": "LICENCIA FALLECIMIENTO CONYUGUE",
-    "PP": "PAPELETA DE PERMISO", "COU": "CAMBIADO OTRA UNIDAD",
-    "24M": "24 HRS MTN", "LP": "LICENCIA POR PATERNIDAD",
-    "PD": "OFICIAL DE PERMANENCIA (DIURNO)",
-    "PN": "OFICIAL DE PERMANENCIA (NOCTURNO)",
-    "PM": "OFICIAL DE PERMANENCIA (MAÑANA)",
-    "PT": "OFICIAL DE PERMANENCIA (TARDE)", "CD": "CLASE DE DIA",
-}
+_TURNO_NOMBRE = TURNO_NOMBRE  # catalogo unico: app/utils/turnos.py
 
 # Mismos alias que UserService._row_to_user: antes faltaban 'jefe_depto',
 # 'depto', 'division'... y ese jefe quedaba fuera de la cadena.
@@ -139,6 +121,15 @@ def _hoja_mes(mes: int, anio: int = ANIO_LEGADO) -> str:
 
 # Valor de "sin turno" que manda el formulario de solicitud.
 _SIN_TURNO = {"", "S/T", "SIN TURNO", "SIN ASIGNAR"}
+
+
+def _mismo_turno(a, b) -> bool:
+    """Mismo texto, o dos variantes del mismo turno ('CUMPLEAÑOS 🥳' y
+    'CUMPLEAÑOS 🥳🥳🥳🥳', 'Mañana' y 'MAÑANA')."""
+    if _norm(a) == _norm(b):
+        return True
+    ca, cb = codigo_de_nombre(a), codigo_de_nombre(b)
+    return ca is not None and ca == cb
 
 
 def _nombre_turno(codigo: str) -> str:
@@ -903,7 +894,7 @@ class SolicitudService:
                 idx = 4 + cambio.dia  # dia 1 -> columna F (indice 5)
                 en_hoja = (row[idx] if len(row) > idx else "").strip()
                 nuevo = cambio.turno_nuevo_nombre or _nombre_turno(cambio.turno_nuevo)
-                if _norm(en_hoja) == _norm(nuevo):
+                if _mismo_turno(en_hoja, nuevo):
                     continue  # ya aplicado (p. ej. reintento tras un fallo)
                 if cambio.turno_actual_nombre is not None:
                     # Solicitud nueva: se compara con el texto EXACTO que tenia
@@ -920,7 +911,7 @@ class SolicitudService:
                     if (codigo_actual in _SIN_TURNO and en_hoja
                             and _norm(en_hoja) not in _NOMBRES_CONOCIDOS):
                         verificable = False
-                if verificable and _norm(en_hoja) != _norm(esperado):
+                if verificable and not _mismo_turno(en_hoja, esperado):
                     errores.append(
                         f"{participante.nombre} dia {cambio.dia}: el turno cambio desde que se "
                         f"pidio (ahora '{en_hoja or 'SIN TURNO'}', se esperaba "

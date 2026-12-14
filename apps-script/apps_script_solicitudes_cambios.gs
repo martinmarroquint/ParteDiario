@@ -1267,6 +1267,8 @@ var __HEADER_SOLICITUDES_ = [
   'detalle'
 ];
 
+// Copia del catalogo (backend/app/utils/turnos.py) solo para el flujo
+// antiguo actualizarSolicitudCambio; el backend actual envia el nombre.
 var __CODIGO_A_NOMBRE_ = {
   'M': 'MA\u00D1ANA',
   'T': 'TARDE',
@@ -1303,7 +1305,8 @@ var __CODIGO_A_NOMBRE_ = {
   'PD': 'OFICIAL DE PERMANENCIA (DIURNO)',
   'PN': 'OFICIAL DE PERMANENCIA (NOCTURNO)',
   'PM': 'OFICIAL DE PERMANENCIA (MA\u00D1ANA)',
-  'PT': 'OFICIAL DE PERMANENCIA (TARDE)'
+  'PT': 'OFICIAL DE PERMANENCIA (TARDE)',
+  'CD': 'CLASE DE DIA'
 };
 
 function __crearHojaSolicitudes_() {

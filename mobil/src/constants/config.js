@@ -30,6 +30,8 @@ export const MESES_SHEET = {
 // ============================================
 // TURNOS
 // ============================================
+// Respaldo local: la fuente de verdad es el backend (GET /roles/turnos),
+// que se carga al abrir la app (src/services/turnos.js).
 export const TURNOS = [
   { codigo: 'M',   nombre: 'MAÑANA',                                    horas: 6,  color: '#C6F6D5', texto: '#22543D' },
   { codigo: 'T',   nombre: 'TARDE',                                     horas: 6,  color: '#FEFCBF', texto: '#744210' },
@@ -67,6 +69,7 @@ export const TURNOS = [
   { codigo: 'PN',  nombre: 'OFICIAL DE PERMANENCIA (NOCTURNO)',         horas: 12, color: '#C3D9FF', texto: '#1A365D' },
   { codigo: 'PM',  nombre: 'OFICIAL DE PERMANENCIA (MAÑANA)',           horas: 6,  color: '#C6F6D5', texto: '#22543D' },
   { codigo: 'PT',  nombre: 'OFICIAL DE PERMANENCIA (TARDE)',            horas: 6,  color: '#FEFCBF', texto: '#744210' },
+  { codigo: 'CD',  nombre: 'CLASE DE DIA',                              horas: 12, color: '#BEE3F8', texto: '#2A4365' },
 ];
 
 // Mapa de busqueda rapida por codigo

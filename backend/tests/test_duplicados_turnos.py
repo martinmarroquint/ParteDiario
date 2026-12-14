@@ -141,18 +141,27 @@ async def pruebas_duplicados():
     check("simultaneos: misma solicitud", r1.id == r2.id, True)
     check("simultaneos: una sola fila", fs.appends, 1)
 
-    # 3) Claves distintas = solicitudes distintas
+    # 3) Claves distintas (y dias distintos) = solicitudes distintas
     fs = FakeSheets()
     svc = servicio(fs)
-    x = await svc.crear_solicitud(1, nueva("11112222-aaaa"))
-    y = await svc.crear_solicitud(1, nueva("33334444-bbbb"))
+    x = await svc.crear_solicitud(1, nueva("11112222-aaaa", dia=5))
+    y = await svc.crear_solicitud(1, nueva("33334444-bbbb", dia=6))
     check("claves distintas crean dos filas", (fs.appends, x.id != y.id), (2, True))
+
+    # 3b) Misma persona y mismo dia con otra clave: se rechaza mientras la
+    #     primera siga pendiente (regla contra solicitudes duplicadas).
+    try:
+        await svc.crear_solicitud(1, nueva("55556666-cccc", dia=5))
+        check("mismo dia pendiente: rechazada", False, True)
+    except ValueError as e:
+        check("mismo dia pendiente: rechazada", "pendiente" in str(e), True)
+    check("mismo dia pendiente: no crea fila", fs.appends, 2)
 
     # 4) Otra persona reusa una clave ajena: NO recibe la solicitud de otro
     fs = FakeSheets()
     svc = servicio(fs)
-    propia = await svc.crear_solicitud(1, nueva("cafecafe-1234"))
-    ajena = await svc.crear_solicitud(3, nueva("cafecafe-1234"))
+    propia = await svc.crear_solicitud(1, nueva("cafecafe-1234", dia=5))
+    ajena = await svc.crear_solicitud(3, nueva("cafecafe-1234", dia=7))
     check("clave ajena: id distinto", ajena.id != propia.id, True)
     check("clave ajena: solicitante correcto", ajena.solicitante_id, 3)
     check("clave ajena: se crea su propia fila", fs.appends, 2)
