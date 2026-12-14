@@ -11,6 +11,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { X, Calendar, ChevronLeft, ChevronRight, Loader2, AlertTriangle, FileDown } from 'lucide-react';
 import { PDFDownloadLink, Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
 import { COLOR_PRIMARIO, TURNO_MAP, MESES, obtenerCodigoArea, ANIOS, readSheet, nombreHoja, getSheetMetadata, soloHojasMes, aniosDeHojas, mesesDeAnio } from './constantes';
+import { ahoraLima } from '../../utils/fechaLima';
 
 // ============================================
 // TIPOS DE GRADO PARA RESUMEN
@@ -278,9 +279,9 @@ const ParteDiario = ({ isOpen, onClose, todasLasAreas }) => {
   const [cargando, setCargando] = useState(false);
   const [personal, setPersonal] = useState([]);
   const [turnos, setTurnos] = useState({});
-  const [diaSeleccionado, setDiaSeleccionado] = useState(new Date().getDate());
-  const [mesSeleccionado, setMesSeleccionado] = useState(new Date().getMonth() + 1);
-  const [anioSeleccionado, setAnioSeleccionado] = useState(new Date().getFullYear());
+  const [diaSeleccionado, setDiaSeleccionado] = useState(ahoraLima().getDate());
+  const [mesSeleccionado, setMesSeleccionado] = useState(ahoraLima().getMonth() + 1);
+  const [anioSeleccionado, setAnioSeleccionado] = useState(ahoraLima().getFullYear());
   // Solo anios/meses con pestana en el libro (2026, 2027...).
   const [hojasLibro, setHojasLibro] = useState([]);
   useEffect(() => { getSheetMetadata().then(h => setHojasLibro(soloHojasMes(h))).catch(() => {}); }, []);

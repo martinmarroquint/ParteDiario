@@ -1,3 +1,4 @@
+import { ahoraLima } from '../../../utils/fechaLima';
 // src/components/ocr/movil/calendario.js
 // Calendario de la vista movil: UNA sola fuente de verdad para semanas y dias.
 //
@@ -37,7 +38,7 @@ const mismaFecha = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth()
  * editan: pertenecen a otra pestana del libro).
  */
 export const slotsSemana = (anio, mes, semana) => {
-  const hoy = new Date();
+  const hoy = ahoraLima();
   const inicio = new Date(anio, mes - 1, 1 - offsetMes(anio, mes) + semana * 7);
   const slots = [];
   for (let i = 0; i < 7; i++) {
@@ -61,7 +62,7 @@ export const semanaDelDia = (anio, mes, dia) => Math.floor((dia - 1 + offsetMes(
 
 /** Semana que contiene hoy si el mes es el actual; si no, la primera. */
 export const semanaInicial = (mes, anio) => {
-  const hoy = new Date();
+  const hoy = ahoraLima();
   if (hoy.getMonth() + 1 !== mes || hoy.getFullYear() !== anio) return 0;
   return semanaDelDia(anio, mes, hoy.getDate());
 };
@@ -70,7 +71,7 @@ export const semanaInicial = (mes, anio) => {
 export const celdasMes = (anio, mes) => {
   const total = diasDelMes(anio, mes);
   const off = offsetMes(anio, mes);
-  const hoy = new Date();
+  const hoy = ahoraLima();
   const celdas = Array(off).fill(null);
   for (let d = 1; d <= total; d++) {
     const f = new Date(anio, mes - 1, d);

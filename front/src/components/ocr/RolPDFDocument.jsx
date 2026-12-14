@@ -5,10 +5,11 @@ import '../../utils/polyfillPdf';
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
 import { TURNO_MAP, MESES, COLOR_PRIMARIO } from './constantes';
+import { ahoraLima } from '../../utils/fechaLima';
 
 const COLOR_PRIMARIO_CLARO = '#ECFDF5';
 const COLOR_BARRA = '#064E3B';
-const ANIO_ACTUAL = new Date().getFullYear();
+const ANIO_ACTUAL = ahoraLima().getFullYear();
 
 const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 

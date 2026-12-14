@@ -14,6 +14,7 @@ import { apiClient } from './services/apiClient';
 import { ESTADOS, ESTADOS_META } from './services/solicitudesService';
 import SolicitudesCambioTurno from './SolicitudesCambioTurno';
 import ModalBase, { claseBotonPrimario, claseBotonSecundario } from '../ui/ModalBase';
+import { ahoraLima } from '../../utils/fechaLima';
 
 export const NIVEL_LABELS_APP = {
   0: 'Conformidad del compañero',
@@ -244,7 +245,7 @@ const PESTANAS = [
 
 const ModalSolicitudCambioTurno = ({
   isOpen, onClose,
-  hoja = '', mes = 0, anio = new Date().getFullYear(), area = '',
+  hoja = '', mes = 0, anio = ahoraLima().getFullYear(), area = '',
   userName = 'ADMIN', userRol: userRolProp = 0,
   personal = [], companeros = null, turnosTexto = null, turnosMap = {},
   onCambioAplicado = null, vistaInicial = 'lista',

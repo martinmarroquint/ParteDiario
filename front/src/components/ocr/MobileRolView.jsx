@@ -21,10 +21,11 @@ import {
   FilaEmpleado, CabeceraSemana, NavegadorMes, SelectorMes, PaletaTurnos, VistaMiRol,
   HojaInferior, EsqueletoLista, vibrar, SelectorArea, FranjaGuardia,
 } from './movil/MovilUI';
+import { ahoraLima } from '../../utils/fechaLima';
 
 /** Dia con el que abre un mes: hoy si es el mes actual; si no, el 1. */
 const diaInicialMes = (mes, anio) => {
-  const h = new Date();
+  const h = ahoraLima();
   return h.getMonth() + 1 === mes && h.getFullYear() === anio ? h.getDate() : 1;
 };
 /** Turnos que siempre aparecen en la barra rapida. */
@@ -191,7 +192,7 @@ const MobileRolView = ({
   const [errorCarga, setErrorCarga] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [busqueda, setBusqueda] = useState('');
-  const [semanaActual, setSemanaActual] = useState(() => semanaInicial(new Date().getMonth() + 1, new Date().getFullYear()));
+  const [semanaActual, setSemanaActual] = useState(() => semanaInicial(ahoraLima().getMonth() + 1, ahoraLima().getFullYear()));
   const [yaCargo, setYaCargo] = useState(false);
   const [selectorMesAbierto, setSelectorMesAbierto] = useState(false);
   const [paletaAbierta, setPaletaAbierta] = useState(false);
@@ -214,8 +215,8 @@ const MobileRolView = ({
   // ============================================
   // NAVEGACIÓN MES/AÑO
   // ============================================
-  const mesActualNum = new Date().getMonth() + 1;
-  const anioActualNum = new Date().getFullYear();
+  const mesActualNum = ahoraLima().getMonth() + 1;
+  const anioActualNum = ahoraLima().getFullYear();
   const [mesNavegacion, setMesNavegacion] = useState(mesActualNum);
   // Vista separada: 'area' vs 'propia' (solo mi horario).
   const [vistaPropia, setVistaPropia] = useState(false);
@@ -632,7 +633,7 @@ const MobileRolView = ({
     [diasSemana, diasSeleccionadosSemana],
   );
 
-  const hoyFecha = new Date();
+  const hoyFecha = ahoraLima();
   const esMesHoy = hoyFecha.getMonth() + 1 === mesSeleccionado && hoyFecha.getFullYear() === anioSeleccionado;
   const hayMesAnterior = !!mesVecino(-1);
   const hayMesSiguiente = !!mesVecino(1);
@@ -649,7 +650,7 @@ const MobileRolView = ({
 
   /** Volver a hoy (mismo mes: solo mueve dia/semana, sin recargar). */
   const irHoy = useCallback(() => {
-    const h = new Date();
+    const h = ahoraLima();
     if (h.getMonth() + 1 === mesNavegacion && h.getFullYear() === anioNavegacion) setSemanaActual(semanaInicial(mesNavegacion, anioNavegacion));
     else resetNavegacion(h.getMonth() + 1, h.getFullYear());
   }, [mesNavegacion, anioNavegacion, resetNavegacion]);
@@ -660,14 +661,14 @@ const MobileRolView = ({
   // un jefe tambien ve quien esta de guardia aunque sea de otra area.
   const guardiaHoy = useMemo(() => {
     if (!esMesHoy) return [];
-    const d = new Date().getDate();
+    const d = ahoraLima().getDate();
     return personasDeGuardia(todoElPersonal, p => turnos[p.id]?.[d] || '');
   }, [esMesHoy, todoElPersonal, turnos]);
 
   // Vacaciones / descanso medico de HOY (del area que se ve; el admin, todo).
   const ausentesHoy = useMemo(() => {
     if (!esMesHoy) return null;
-    const d = new Date().getDate();
+    const d = ahoraLima().getDate();
     return ausentesDelDia(personal, p => turnos[p.id]?.[d] || '');
   }, [esMesHoy, personal, turnos]);
 

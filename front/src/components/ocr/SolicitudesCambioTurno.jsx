@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { COLOR_PRIMARIO, TURNO_MAP, NOMBRE_A_CODIGO, MESES, hojaDelMesActual } from './constantes';
 import { solicitudesService } from './services/solicitudesService';
+import { ahoraLima } from '../../utils/fechaLima';
 
 /* ============================================================
    CONSTANTES Y UTILIDADES
@@ -665,7 +666,7 @@ const PersonaResumen = ({ nombre, dni, area, cambios, anio, mes, acento = 'emera
 const SolicitudesCambioTurno = ({
   isOpen, onClose, onEnviado = null,
   mes = 0,
-  anio = new Date().getFullYear(),
+  anio = ahoraLima().getFullYear(),
   hoja = '',
   area = '',
   personal = [],
@@ -708,7 +709,7 @@ const SolicitudesCambioTurno = ({
   const claveEnvioRef = useRef(nuevaClaveEnvio());
 
   /* ---------- fechas ---------- */
-  const hoy = useMemo(() => new Date(), []);
+  const hoy = useMemo(() => ahoraLima(), []);
 
   const estadoDia = useCallback((d) => {
     const y = hoy.getFullYear();

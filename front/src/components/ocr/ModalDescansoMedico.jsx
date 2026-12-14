@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { COLOR_PRIMARIO, MESES } from './constantes';
 import SelectorCIE10 from '../hojaReferencia/SelectorCIE10';
+import { ahoraLima } from '../../utils/fechaLima';
 
 const crearFechaLocal = (anio, mes, dia) =>
   `${anio}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
@@ -125,7 +126,7 @@ const ModalDescansoMedico = ({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
-  const hoy = useMemo(() => new Date(), []);
+  const hoy = useMemo(() => ahoraLima(), []);
   const [mesCalendario, setMesCalendario] = useState(hoy.getMonth());
   const [anioCalendario, setAnioCalendario] = useState(hoy.getFullYear());
   const [fechaInicio, setFechaInicio] = useState(null);

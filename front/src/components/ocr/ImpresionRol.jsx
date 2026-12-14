@@ -7,6 +7,7 @@ import { Loader2, FileDown, Printer } from 'lucide-react';
 import ModalBase, { claseBotonPrimario } from '../ui/ModalBase';
 import { obtenerCodigoArea, COLOR_PRIMARIO, TURNO_MAP, MESES, ordenarPersonalPorGrado } from './constantes';
 import RolPDFDocument from './RolPDFDocument';
+import { ahoraLima } from '../../utils/fechaLima';
 
 const generarCodigoVerificacion = (area, mes, anio, responsable, totalPersonal, totalDias) => {
   const datos = `${area}|${mes}|${anio}|${responsable}|${totalPersonal}|${totalDias}|HRPA-PNP`;
@@ -59,7 +60,7 @@ const ImpresionRol = ({
 
   if (!isOpen) return null;
 
-  const hoy = new Date();
+  const hoy = ahoraLima();
   const fechaStr = `${hoy.getDate()} de ${MESES[hoy.getMonth()]} del ${hoy.getFullYear()}`;
   const horaStr = hoy.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
 

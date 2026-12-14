@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import { X, Eye, CheckCircle2 } from 'lucide-react';
 import { COLOR_PRIMARIO, MESES, DIAS_SEMANA, TURNO_MAP } from './constantes';
+import { ahoraLima } from '../../utils/fechaLima';
 
 const FILAS_POR_PAGINA = 20;
 
@@ -38,7 +39,7 @@ const ModalVistaPrevia = ({
     return h;
   };
 
-  const hoy = new Date();
+  const hoy = ahoraLima();
   const fechaStr = `${hoy.getDate()} de ${MESES[hoy.getMonth()]} del ${hoy.getFullYear()}`;
   const horaStr = hoy.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
 

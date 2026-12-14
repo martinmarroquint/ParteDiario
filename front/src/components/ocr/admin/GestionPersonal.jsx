@@ -13,6 +13,7 @@ import {
 import apiClient from '../services/apiClient';
 import { parseHoja, etiquetaHoja, soloHojasMes, MESES } from '../constantes';
 import ModalBase, { claseInput, claseLabel, claseBotonPrimario, claseBotonSecundario } from '../../ui/ModalBase';
+import { ahoraLima } from '../../../utils/fechaLima';
 
 const VERDE = '#188C5D';
 
@@ -222,7 +223,7 @@ export function ModalPersona({ modo, persona, areas, grados, hojas, hojaActual, 
 // MODAL: preparar el anio (generar las pestanas de mes)
 // ============================================================
 export function ModalPrepararAnio({ hojas, onClose, onGenerado }) {
-  const anioSiguiente = new Date().getFullYear() + 1;
+  const anioSiguiente = ahoraLima().getFullYear() + 1;
   const [anio, setAnio] = useState(Math.max(anioSiguiente, 2027));
   const [estado, setEstado] = useState([]);
   const [cargando, setCargando] = useState(false);

@@ -14,6 +14,7 @@ import {
 import { COLOR_PRIMARIO, MESES, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, parseHoja, aniosDeHojas, mesesDeAnio, hojaParaAnio, nombreHoja } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
 import Diferido, { diferido } from '../ui/Diferido';
+import { ahoraLima } from '../../utils/fechaLima';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
 
@@ -227,7 +228,7 @@ const Encabezado = ({
 }) => {
   // Navegacion por ANIO + MES, solo con las pestanas que existen en el libro.
   const hojaActualInfo = parseHoja(hojaSeleccionada);
-  const anioHoja = hojaActualInfo?.anio || new Date().getFullYear();
+  const anioHoja = hojaActualInfo?.anio || ahoraLima().getFullYear();
   const opcionesAniosHoja = aniosDeHojas(hojasDisponibles).map(a => ({ value: a, label: String(a) }));
   const opcionesMesesHoja = mesesDeAnio(hojasDisponibles, anioHoja).map(m => ({ value: m, label: MESES[m - 1] }));
   const cambiarAnioHoja = (a) => {

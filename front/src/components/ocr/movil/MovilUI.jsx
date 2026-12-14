@@ -9,6 +9,7 @@ import {
 import { TURNO_MAP, TURNOS, MESES, COLOR_PRIMARIO, iniciales } from '../constantes';
 import { SEMANA, celdasMes, fechaLarga, MESES_CORTOS } from './calendario';
 import { ETIQUETA_GUARDIA } from '../guardia';
+import { ahoraLima } from '../../../utils/fechaLima';
 
 // Vibracion corta al tocar (Android). En iOS no existe y no pasa nada.
 export const vibrar = () => { try { navigator.vibrate?.(8); } catch { /* noop */ } };
@@ -84,7 +85,7 @@ export const SelectorMes = ({ abierto, onClose, mes, anio, anios, mesesDisponibl
   const [anioVista, setAnioVista] = useState(anio);
   useEffect(() => { if (abierto) setAnioVista(anio); }, [abierto, anio]);
   const disponibles = mesesDisponibles(anioVista);
-  const hoy = new Date();
+  const hoy = ahoraLima();
   return (
     <HojaInferior abierto={abierto} onClose={onClose} titulo="Elegir mes" subtitulo="Solo se muestran los meses que tienen rol creado">
       <div className="px-5 pb-6">
@@ -288,10 +289,10 @@ export const PaletaTurnos = ({ abierto, onClose, turnoActivo, onElegir }) => {
 // ============================================
 export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, compacto = false }) => {
   const celdas = useMemo(() => celdasMes(anio, mes), [anio, mes]);
-  const hoy = new Date();
+  const hoy = ahoraLima();
   const esMesActual = hoy.getMonth() + 1 === mes && hoy.getFullYear() === anio;
   const [diaSel, setDiaSel] = useState(esMesActual ? hoy.getDate() : 1);
-  useEffect(() => { setDiaSel(esMesActual ? new Date().getDate() : 1); }, [anio, mes, esMesActual]);
+  useEffect(() => { setDiaSel(esMesActual ? ahoraLima().getDate() : 1); }, [anio, mes, esMesActual]);
 
   const total = new Date(anio, mes, 0).getDate();
   const resumen = useMemo(() => {

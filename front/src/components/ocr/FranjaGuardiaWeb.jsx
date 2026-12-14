@@ -8,6 +8,7 @@ import { ShieldCheck, ChevronRight, Umbrella } from 'lucide-react';
 import { personasDeGuardia, ETIQUETA_GUARDIA } from './guardia';
 import { ausentesDelDia, TIPOS_AUSENCIA } from './ausencias';
 import Diferido, { diferido } from '../ui/Diferido';
+import { ahoraLima } from '../../utils/fechaLima';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
 const ModalAusencias = diferido(() => import('./ModalAusencias'));
@@ -16,7 +17,7 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
   const [parteAbierto, setParteAbierto] = useState(false);
   const [ausenciasAbierto, setAusenciasAbierto] = useState(false);
   const { guardia, ausentes } = useMemo(() => {
-    const hoy = new Date();
+    const hoy = ahoraLima();
     if (hoy.getMonth() + 1 !== Number(mes) || hoy.getFullYear() !== Number(anio)) return { guardia: [], ausentes: null };
     const d = hoy.getDate();
     const turnoDe = (p) => turnos[p.id]?.[d] || '';

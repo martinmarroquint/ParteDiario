@@ -4,6 +4,7 @@
 // ✅ NO hay fallbacks en duro para claves o credenciales
 
 import apiClient from './services/apiClient';
+import { ahoraLima } from '../../utils/fechaLima';
 
 export const COLOR_PRIMARIO = '#188C5D';
 
@@ -145,7 +146,7 @@ export const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','
 
 // Años disponibles: dinamicos alrededor del año actual (sin hardcodear).
 export const ANIOS = (() => {
-  const actual = new Date().getFullYear();
+  const actual = ahoraLima().getFullYear();
   return [actual - 1, actual, actual + 1, actual + 2];
 })();
 
@@ -181,8 +182,8 @@ export const soloHojasMes = (hojas) => (hojas || [])
   .filter(esHojaMes)
   .sort((a, b) => { const x = parseHoja(a), y = parseHoja(b); return (x.anio - y.anio) || (x.mes - y.mes); });
 
-export const mesDeHoja = (hoja) => parseHoja(hoja)?.mes || new Date().getMonth() + 1;
-export const anioDeHoja = (hoja) => parseHoja(hoja)?.anio || new Date().getFullYear();
+export const mesDeHoja = (hoja) => parseHoja(hoja)?.mes || ahoraLima().getMonth() + 1;
+export const anioDeHoja = (hoja) => parseHoja(hoja)?.anio || ahoraLima().getFullYear();
 
 /** Texto para mostrar: "NOVIEMBRE" -> "NOVIEMBRE 2026" (sin ambiguedad entre anios). */
 export const etiquetaHoja = (hoja) => {
@@ -220,9 +221,9 @@ export const hojaParaAnio = (hojas, anio, mesPreferido) => {
 };
 
 // Hoja-mes de la fecha actual (el 1 de enero de 2027 ya es "ENERO 2027").
-export const hojaDelMesActual = () => nombreHoja(new Date().getMonth() + 1, new Date().getFullYear());
-export const mesActual = () => new Date().getMonth() + 1;
-export const anioActual = () => new Date().getFullYear();
+export const hojaDelMesActual = () => nombreHoja(ahoraLima().getMonth() + 1, ahoraLima().getFullYear());
+export const mesActual = () => ahoraLima().getMonth() + 1;
+export const anioActual = () => ahoraLima().getFullYear();
 
 // El mes NO es global: cada usuario conserva la hoja-mes que eligio.
 // Preferencia persistida por area en localStorage.

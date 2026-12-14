@@ -7,6 +7,7 @@ import {
   TURNO_MAP, MESES, ANIOS, DIAS_SEMANA,
   nombreHoja, aniosDeHojas, mesesDeAnio, hojaVecina, hojaParaAnio, hojaDelMesActual,
 } from './constantes';
+import { ahoraLima } from '../../utils/fechaLima';
 
 // Helper: hex a rgba con opacidad ajustable
 const hexToRgba = (hex, alpha) => {
@@ -71,7 +72,7 @@ const VistaUsuario = ({
 
   const emp = personalFiltrado?.[0];
 
-  const today = new Date();
+  const today = ahoraLima();
   const diaActual = today.getDate();
   const mesActual = today.getMonth() + 1;
   const anioActual = today.getFullYear();

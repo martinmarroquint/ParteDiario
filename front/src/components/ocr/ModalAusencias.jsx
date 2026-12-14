@@ -7,6 +7,7 @@ import { Umbrella, Search, X } from 'lucide-react';
 import ModalBase, { claseInput } from '../ui/ModalBase';
 import { MESES, iniciales } from './constantes';
 import { TIPOS_AUSENCIA, periodosDelMes } from './ausencias';
+import { ahoraLima } from '../../utils/fechaLima';
 
 const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio, areaInicial = '' }) => {
   const [tipo, setTipo] = useState('VAC');
@@ -14,7 +15,7 @@ const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio
   const [area, setArea] = useState(areaInicial);
 
   const totalDias = new Date(anio, mes, 0).getDate();
-  const hoy = new Date();
+  const hoy = ahoraLima();
   const diaHoy = hoy.getMonth() + 1 === Number(mes) && hoy.getFullYear() === Number(anio) ? hoy.getDate() : null;
 
   const areas = useMemo(() => [...new Set(personal.map(p => String(p.area || '').trim()).filter(a => a && a !== 'SIN_SERVICIO'))].sort(), [personal]);

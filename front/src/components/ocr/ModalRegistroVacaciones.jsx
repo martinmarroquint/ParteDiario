@@ -7,6 +7,7 @@ import {
   ChevronLeft, ChevronRight, RotateCcw, Umbrella, Sun
 } from 'lucide-react';
 import { COLOR_PRIMARIO, MESES } from './constantes';
+import { ahoraLima } from '../../utils/fechaLima';
 
 const crearFechaLocal = (anio, mes, dia) => {
   return `${anio}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
@@ -27,7 +28,7 @@ const ModalRegistroVacaciones = ({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
-  const hoy = useMemo(() => new Date(), []);
+  const hoy = useMemo(() => ahoraLima(), []);
   const [mesCalendario, setMesCalendario] = useState(hoy.getMonth());
   const [anioCalendario, setAnioCalendario] = useState(hoy.getFullYear());
   const [fechaInicio, setFechaInicio] = useState(null);
