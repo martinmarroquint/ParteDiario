@@ -1,5 +1,6 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 from app.models.solicitud import (
     SolicitudCreate, SolicitudApprove, SolicitudReject, SolicitudCancel,
@@ -78,6 +79,67 @@ async def get_estadisticas(current_user: User = Depends(get_current_user)):
         )
 
 
+@router.get("/revisadas", response_model=SolicitudListResponse)
+async def get_revisadas(current_user: User = Depends(get_current_user)):
+    """Solicitudes en las que el usuario ya actuo (para ver su resultado)."""
+    try:
+        solicitudes = await solicitud_service.get_revisadas(current_user.id)
+        return SolicitudListResponse(solicitudes=solicitudes, total=len(solicitudes))
+    except Exception as e:
+        logger.exception(f"Error getting revisadas for user {current_user.id}: {e}")
+        return SolicitudListResponse(solicitudes=[], total=0)
+
+
+# ============================================
+# Encargados temporales (solo administrador)
+# ============================================
+
+class SuplenciaCreate(BaseModel):
+    titular_id: int = Field(..., ge=1)
+    suplente_id: int = Field(..., ge=1)
+    desde: str = Field("", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+    hasta: str = Field("", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+    motivo: str = Field("", max_length=200)
+
+
+def _solo_admin(user: User) -> None:
+    if not _user_is_admin(user):
+        raise HTTPException(status_code=403, detail="Solo el administrador gestiona encargados")
+
+
+@router.get("/suplencias/lista")
+async def listar_suplencias(current_user: User = Depends(get_current_user)):
+    _solo_admin(current_user)
+    return {"suplencias": await solicitud_service.suplencias.listar()}
+
+
+@router.post("/suplencias", status_code=201)
+async def crear_suplencia(data: SuplenciaCreate, current_user: User = Depends(get_current_user)):
+    _solo_admin(current_user)
+    try:
+        s = await solicitud_service.suplencias.crear(
+            current_user, data.titular_id, data.suplente_id, data.desde, data.hasta, data.motivo)
+        return {"suplencia": s}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@router.put("/suplencias/{suplencia_id}/finalizar")
+async def finalizar_suplencia(suplencia_id: str, current_user: User = Depends(get_current_user)):
+    _solo_admin(current_user)
+    try:
+        await solicitud_service.suplencias.finalizar(current_user, suplencia_id)
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
 @router.get("/{solicitud_id}", response_model=SolicitudResponse)
 async def get_solicitud(solicitud_id: str, current_user: User = Depends(get_current_user)):
     """Get a single solicitud with full history.
@@ -98,7 +160,9 @@ async def get_solicitud(solicitud_id: str, current_user: User = Depends(get_curr
                 in_chain = True
                 break
     
-    if not is_requester and not is_admin and not in_chain:
+    # Tambien quien ya actuo en ella (p. ej. un encargado temporal).
+    actuo = any(int(h.get("aprobador_id") or 0) == int(current_user.id) for h in (solicitud.historial or []))
+    if not is_requester and not is_admin and not in_chain and not actuo:
         raise HTTPException(status_code=403, detail="No tiene permisos para ver esta solicitud")
     
     return SolicitudResponse(solicitud=solicitud)

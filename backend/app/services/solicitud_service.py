@@ -14,6 +14,7 @@ from app.models.solicitud import (
 from app.services.sheets_service import GoogleSheetsService
 from app.services.user_service import UserService, HOJA_USUARIOS
 from app.services.role_service import RoleService
+from app.services.suplencia_service import SuplenciaService
 from app.utils.constants import (
     ESTADO_PENDIENTE, ESTADO_APROBADO, ESTADO_DESAPROBADO, ESTADO_CANCELADO,
 )
@@ -82,9 +83,15 @@ _TURNO_NOMBRE = {
     "PT": "OFICIAL DE PERMANENCIA (TARDE)", "CD": "CLASE DE DIA",
 }
 
+# Mismos alias que UserService._row_to_user: antes faltaban 'jefe_depto',
+# 'depto', 'division'... y ese jefe quedaba fuera de la cadena.
 _ROL_MAP = {
-    "usuario": 0, "jefe_area": 1, "jefe_departamento": 2,
-    "jefe_division": 3, "admin": 4, "tramite_documentario": 5,
+    "usuario": 0, "user": 0,
+    "jefe_area": 1, "area": 1,
+    "jefe_departamento": 2, "jefe_depto": 2, "departamento": 2, "depto": 2,
+    "jefe_division": 3, "division": 3,
+    "admin": 4, "administrador": 4,
+    "tramite_documentario": 5, "tramite": 5,
     # Solo lectura: nunca entra a una cadena de aprobacion.
     "visualizador": 6, "visor": 6, "lector": 6, "viewer": 6, "solo_lectura": 6,
 }
@@ -157,6 +164,7 @@ class SolicitudService:
         self.sheets = sheets_service
         self.user_service = UserService(sheets_service)
         self.role_service = RoleService(sheets_service)
+        self.suplencias = SuplenciaService(sheets_service)
 
     # ------------------------------------------------------------------
     # Chain builder
@@ -168,6 +176,7 @@ class SolicitudService:
         excluir_user_id: int | None = None,
         excluir_nombre: str = "",
         incluir_admin: bool = True,
+        nivel_minimo: int = 0,
     ) -> list[dict]:
         """Build approval chain from USUARIOS_OCR.
 
@@ -181,6 +190,12 @@ class SolicitudService:
         El solicitante NUNCA aprueba su propia solicitud: si es jefe de area,
         su nivel se omite y la cadena continua con el siguiente escalon. Si no
         queda ningun jefe, la cadena queda solo con el Administrador.
+
+        Conducto regular: solo entran jefes de nivel SUPERIOR a `nivel_minimo`
+        (el nivel de jefatura del solicitante). Un jefe de departamento no es
+        validado por un jefe de area. Usuarios inactivos no entran (dejaban la
+        solicitud trabada). Si una persona tiene varios niveles, entra UNA vez,
+        en el mas alto.
         """
         rows = await self.sheets.get_range(HOJA_USUARIOS)
         if not rows:
@@ -216,25 +231,21 @@ class SolicitudService:
                 continue
             if excluir_nombre and _norm(nombre) == _norm(excluir_nombre):
                 continue
+            activo_raw = (row[12] if len(row) > 12 else "TRUE") or "TRUE"
+            if str(activo_raw).strip().upper() in ("FALSE", "0", "NO"):
+                continue
 
-            # Una persona puede tener varios niveles de jefatura: entra a la
-            # cadena en CADA uno de sus roles (1=jefe_area, 2=depto, 3=div).
-            for r in roles:
-                if r in (1, 2, 3):
-                    jefes.append({"nombre": nombre, "nivel": r, "user_id": user_id})
+            niveles = [r for r in roles if r in (1, 2, 3) and r > nivel_minimo]
+            if niveles:
+                jefes.append({"nombre": nombre, "nivel": max(niveles), "user_id": user_id})
 
-        # Sort by nivel ascending
-        jefes.sort(key=lambda x: x["nivel"])
-
-        # Deduplicate by (nombre, nivel): la misma persona no se repite en el
-        # mismo nivel, pero puede aparecer en varios niveles distintos.
-        seen = set()
-        cadena = []
+        # Una vez por persona (en su nivel mas alto), de menor a mayor nivel.
+        por_persona: dict = {}
         for j in jefes:
-            clave = (j["nombre"], j["nivel"])
-            if clave not in seen:
-                seen.add(clave)
-                cadena.append(j)
+            clave = j["user_id"] or _norm(j["nombre"])
+            if clave not in por_persona or j["nivel"] > por_persona[clave]["nivel"]:
+                por_persona[clave] = j
+        cadena = sorted(por_persona.values(), key=lambda x: (x["nivel"], _norm(x["nombre"])))
 
         # Always append admin (salvo que el solicitante sea el propio admin:
         # nadie aprueba su propia solicitud).
@@ -262,27 +273,42 @@ class SolicitudService:
             return solicitud.cadena[idx]
         return None
 
-    def _puede_actuar(self, solicitud: Solicitud, actor) -> bool:
-        """True si `actor` es exactamente quien ocupa el paso actual.
+    def _puede_actuar(self, solicitud: Solicitud, actor, suplencias: Optional[dict] = None) -> bool:
+        """True si `actor` puede actuar en el paso actual (ver _como_actua)."""
+        return self._como_actua(solicitud, actor, suplencias) is not None
 
-        Antes bastaba con tener el rol y el area, o ser admin: el admin podia
-        aprobar en cualquier escalon y se saltaba la cadena. Ahora manda la
-        posicion en la cadena, no el rol.
+    def _como_actua(self, solicitud: Solicitud, actor, suplencias: Optional[dict] = None) -> Optional[dict]:
+        """None si `actor` no puede actuar ahora. Si puede, devuelve
+        {"encargado_de": <nombre del titular>} cuando actua como ENCARGADO
+        temporal, o {} cuando actua como titular del paso.
+
+        Manda la posicion en la cadena, no el rol: el admin no se salta
+        escalones. La conformidad del compañero (nivel 0) solo la da el.
         """
         if solicitud.estado != ESTADO_PENDIENTE:
-            return False
+            return None
         if int(solicitud.solicitante_id) == int(actor.id):
-            return False
+            return None
 
         paso = self._paso_actual(solicitud)
         if not paso:
-            return False
+            return None
 
-        uid = paso.get("user_id") or 0
+        uid = int(paso.get("user_id") or 0)
         if uid:
-            return int(uid) == int(actor.id)
+            if uid == int(actor.id):
+                return {}
+            # Encargado temporal vigente de un JEFE (no de la conformidad).
+            if paso.get("nivel") in (1, 2, 3):
+                for s in (suplencias or {}).get(uid, []):
+                    if int(s.get("suplente_id") or 0) == int(actor.id):
+                        return {"encargado_de": paso.get("nombre") or s.get("titular_nombre", "")}
+            return None
+        return {} if self._actua_sin_uid(solicitud, paso, actor) else None
 
-        # Cadenas antiguas sin user_id: se resuelve por nivel + area.
+    def _actua_sin_uid(self, solicitud: Solicitud, paso: dict, actor) -> bool:
+        """Pasos sin user_id: Administrador (nivel 4) o cadenas antiguas
+        (se resuelven por nivel + area)."""
         nivel = paso.get("nivel")
         if nivel == 4:
             return 4 in actor.roles
@@ -366,6 +392,48 @@ class SolicitudService:
                 return str(row[2]).strip().upper() == "FINALIZADO"
         return False
 
+    async def _usuario_de_participante(self, participante: Participante):
+        """Usuario ACTIVO del participante: por DNI (usuario de ingreso) y, si
+        no hay coincidencia, por nombre exacto. None si no tiene acceso."""
+        dni = (participante.dni or "").strip()
+        if dni:
+            u = await self.user_service.get_user_by_usuario(dni)
+            if u and u.activo:
+                return u
+        nombre = _norm(participante.nombre)
+        if not nombre:
+            return None
+        coincidencias = [u for u in await self.user_service.get_all_users(activo=True)
+                         if _norm(u.nombre) == nombre]
+        return coincidencias[0] if len(coincidencias) == 1 else None
+
+    async def _validar_sin_duplicados(self, data: SolicitudCreate) -> None:
+        """No se aceptan dos solicitudes PENDIENTES sobre la misma persona y el
+        mismo dia: la segunda fallaba recien al aprobar ("el turno cambio")."""
+        rows = await self.sheets.get_range(HOJA_SOLICITUDES)
+        if not rows:
+            return
+        claves = {}
+        for p in data.participantes:
+            quien = (p.dni or "").strip() or _norm(p.nombre)
+            for c in p.cambios:
+                claves[(quien, int(c.dia))] = p.nombre
+        for row in rows[1:]:
+            sol = self._row_seguro(row)
+            if (not sol or sol.estado != ESTADO_PENDIENTE
+                    or int(sol.mes) != int(data.mes) or int(sol.anio) != int(data.anio)
+                    or self._fuera_de_plazo(sol)):
+                continue
+            for p in sol.participantes:
+                quien = (p.dni or "").strip() or _norm(p.nombre)
+                for c in p.cambios:
+                    nombre = claves.get((quien, int(c.dia)))
+                    if nombre:
+                        raise ValueError(
+                            f"Ya hay una solicitud pendiente (#{sol.id}) para {nombre} el dia "
+                            f"{c.dia}. Espere su resultado o pida que la cancelen."
+                        )
+
     # ------------------------------------------------------------------
     # CRUD
     # ------------------------------------------------------------------
@@ -437,18 +505,42 @@ class SolicitudService:
             if await self._mes_finalizado(a, data.mes, data.anio):
                 raise ValueError(f"El rol de {hoja_real} para {a} esta FINALIZADO")
 
-        es_admin_solicitante = 4 in (user.roles or [])
+        if 4 in (user.roles or []):
+            raise ValueError(
+                "El administrador modifica el rol directamente desde el panel; "
+                "no necesita registrar una solicitud."
+            )
+        if any(r == 6 for r in (user.roles or [])) and not any(r in (0, 1, 2, 3) for r in user.roles):
+            raise ValueError("Un usuario de solo lectura no puede registrar solicitudes")
+
+        await self._validar_sin_duplicados(data)
+
+        # Conducto regular: la solicitud sube SOBRE el nivel del solicitante.
+        nivel_solicitante = max([r for r in (user.roles or []) if r in (1, 2, 3)], default=0)
         cadena = await self._build_cadena_aprobacion(
             area,
             excluir_user_id=user_id,
             excluir_nombre=(user.nombre or "").strip(),
-            incluir_admin=not es_admin_solicitante,
+            incluir_admin=True,
+            nivel_minimo=nivel_solicitante,
         )
-        if not cadena:
-            raise ValueError(
-                "No hay jefes configurados para tu area; no se puede armar la "
-                "cadena de aprobacion. Contacta al administrador."
-            )
+
+        # Intercambio: el compañero da su conformidad ANTES que los jefes.
+        if len(data.participantes) > 1:
+            companero = await self._usuario_de_participante(data.participantes[1])
+            if not companero:
+                raise ValueError(
+                    f"{data.participantes[1].nombre} no tiene un usuario activo en el sistema y "
+                    "no puede dar su conformidad al intercambio. Pida al administrador que le "
+                    "de acceso."
+                )
+            if int(companero.id) == int(user_id):
+                raise ValueError("No puedes hacer un intercambio contigo mismo")
+            cadena = [{"nombre": companero.nombre, "nivel": 0, "user_id": int(companero.id),
+                       "tipo": "conformidad"}] + [
+                p for p in cadena if int(p.get("user_id") or 0) != int(companero.id)
+            ]
+
         primer_nivel = cadena[0]["nivel"] if cadena else 4
 
         now = ahora_lima_iso()
@@ -522,6 +614,7 @@ class SolicitudService:
         await self.sheets.asegurar_hoja(HOJA_SOLICITUDES, SOLICITUDES_HEADER)
 
         rows = await self.sheets.get_range(HOJA_SOLICITUDES)
+        suplencias = await self.suplencias.vigentes_por_titular()
         result = []
 
         for row in rows[1:] if rows else []:
@@ -535,11 +628,27 @@ class SolicitudService:
                 continue
             if await self._expirar_si_corresponde(sol):
                 continue
-            if self._puede_actuar(sol, user):
+            if self._puede_actuar(sol, user, suplencias):
                 result.append(sol)
 
         result.sort(key=self._orden, reverse=True)
         return result
+
+    async def get_revisadas(self, user_id: int) -> list[Solicitud]:
+        """Solicitudes en las que este usuario ya actuo (aprobo, rechazo o dio
+        conformidad): el jefe ve que paso con lo que valido."""
+        rows = await self.sheets.get_range(HOJA_SOLICITUDES)
+        result = []
+        for row in rows[1:] if rows else []:
+            sol = self._row_seguro(row)
+            if not sol or sol.solicitante_id == user_id:
+                continue
+            if any(int(h.get("aprobador_id") or 0) == int(user_id)
+                   and h.get("accion") in ("APROBADO", "DESAPROBADO") for h in sol.historial):
+                await self._expirar_si_corresponde(sol)
+                result.append(sol)
+        result.sort(key=self._orden, reverse=True)
+        return result[:100]
 
     async def get_estadisticas(self, user_id: int) -> SolicitudStats:
         """Count solicitudes by status for the current user."""
@@ -593,9 +702,10 @@ class SolicitudService:
         if int(aprobador_id) == int(solicitud.solicitante_id):
             raise PermissionError("No puedes aprobar tu propia solicitud de cambio de turno")
 
-        # Solo actua quien ocupa el paso ACTUAL de la cadena. El admin ya no
-        # puede saltarse escalones: recien actua cuando la cadena llega a el.
-        if not self._puede_actuar(solicitud, aprobador):
+        # Solo actua quien ocupa el paso ACTUAL de la cadena (o su encargado
+        # temporal vigente). El admin no se salta escalones.
+        como = self._como_actua(solicitud, aprobador, await self.suplencias.vigentes_por_titular())
+        if como is None:
             raise PermissionError("No es tu turno para aprobar esta solicitud")
 
         now = ahora_lima_iso()
@@ -609,6 +719,8 @@ class SolicitudService:
             "fecha": now,
             "observaciones": data.observaciones or "",
         }
+        if como.get("encargado_de"):
+            historial_entry["encargado_de"] = como["encargado_de"]
         solicitud.historial.append(historial_entry)
 
         # Avanzar por POSICION en la cadena (no por valor de nivel): si hay
@@ -621,7 +733,7 @@ class SolicitudService:
             # Ultimo nivel: aplicar los cambios al rol real ANTES de marcar
             # APROBADO. Si algo falla, la solicitud queda PENDIENTE y se puede
             # reintentar (nunca se pierde el cambio en silencio).
-            errores = await self._aplicar_cambios(solicitud)
+            errores = await self._aplicar_cambios(solicitud, aprobador.nombre)
             if errores:
                 raise ValueError(
                     "No se pudieron aplicar los cambios al rol: " + "; ".join(errores)
@@ -655,7 +767,8 @@ class SolicitudService:
         # Mismo criterio que aprobar: solo el paso actual de la cadena.
         if int(aprobador_id) == int(solicitud.solicitante_id):
             raise PermissionError("No puedes rechazar tu propia solicitud de cambio de turno")
-        if not self._puede_actuar(solicitud, aprobador):
+        como = self._como_actua(solicitud, aprobador, await self.suplencias.vigentes_por_titular())
+        if como is None:
             raise PermissionError("No es tu turno para rechazar esta solicitud")
 
         now = ahora_lima_iso()
@@ -668,6 +781,8 @@ class SolicitudService:
             "fecha": now,
             "observaciones": data.motivo_rechazo,
         }
+        if como.get("encargado_de"):
+            historial_entry["encargado_de"] = como["encargado_de"]
         solicitud.historial.append(historial_entry)
         solicitud.estado = ESTADO_DESAPROBADO
         solicitud.actualizado_en = now
@@ -747,7 +862,7 @@ class SolicitudService:
                 return por_nombre[0]
         return None
 
-    async def _aplicar_cambios(self, solicitud: Solicitud) -> list[str]:
+    async def _aplicar_cambios(self, solicitud: Solicitud, aprobador_nombre: str = "") -> list[str]:
         """Escribe los cambios aprobados en la HOJA DEL MES real (la misma que
         usa el panel) via Apps Script `guardarCelda`, con el NOMBRE del turno.
 
@@ -812,29 +927,42 @@ class SolicitudService:
                         f"'{esperado or 'SIN TURNO'}'). Rechace y pida una nueva solicitud."
                     )
                     continue
-                escrituras.append((participante, cambio.dia, fila, nuevo))
+                escrituras.append((participante, cambio.dia, fila, nuevo, en_hoja))
 
         if errores:
             return errores
 
-        for participante, dia, fila, turno in escrituras:
+        # En el historial CAMBIOS figura quien aprobo y la solicitud.
+        responsable = f"{aprobador_nombre or 'APROBACION'} (solicitud #{solicitud.id})"
+        for participante, dia, fila, turno, anterior in escrituras:
             columna = _col_letter(5 + dia)  # dia 1 -> columna F
             try:
                 result = await self.sheets.guardar_celda(
                     hoja, fila, columna, turno,
-                    responsable=solicitud.solicitante_nombre,
+                    responsable=responsable,
                     area=participante.area,
                     origen="solicitudAprobada",
                 )
                 if isinstance(result, dict) and result.get("error"):
                     errores.append(f"{participante.nombre} dia {dia}: {result['error']}")
-                else:
-                    logger.info(
-                        f"Cambio aplicado: {participante.nombre} dia {dia} "
-                        f"({hoja}!{columna}{fila}) -> {turno}"
-                    )
+                    continue
+                logger.info(
+                    f"Cambio aplicado: {participante.nombre} dia {dia} "
+                    f"({hoja}!{columna}{fila}) -> {turno}"
+                )
             except Exception as e:
                 errores.append(f"{participante.nombre} dia {dia}: {e}")
+                continue
+            # Marca de "celda modificada por solicitud" (punto en el rol).
+            # Es informativa: si falla, el cambio ya quedo aplicado.
+            try:
+                await self.sheets._apps_script_action("registrarCeldaModificada", {
+                    "hoja": hoja, "fila": fila, "dia": dia,
+                    "valorAnterior": anterior, "valorNuevo": turno,
+                    "responsable": responsable, "tipo": "solicitud",
+                })
+            except Exception as e:
+                logger.warning(f"No se pudo marcar la celda modificada ({hoja} fila {fila} dia {dia}): {e}")
         return errores
 
     # ------------------------------------------------------------------
