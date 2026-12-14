@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, Clock, ShieldCheck, Umbrella,
+  ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, ShieldCheck, Umbrella,
 } from 'lucide-react';
 import { TURNO_MAP, TURNOS, MESES, COLOR_PRIMARIO, iniciales } from '../constantes';
 import { SEMANA, celdasMes, fechaLarga, MESES_CORTOS } from './calendario';
@@ -309,11 +309,6 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
     return { horas, servicio, francos, usados: [...usados.entries()].sort((a, b) => b[1] - a[1]) };
   }, [turnosEmp, total]);
 
-  // Proximos 7 dias desde hoy (o desde el 1 si no es el mes actual), dentro del mes.
-  const desde = esMesActual ? hoy.getDate() : 1;
-  const proximos = [];
-  for (let d = desde; d <= Math.min(total, desde + 6); d++) proximos.push(d);
-
   const codSel = turnosEmp[diaSel] || '';
   const tSel = TURNO_MAP[codSel];
   const modSel = celdasModificadas?.get(`${emp.id}-${diaSel}`);
@@ -341,29 +336,6 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
           ))}
         </div>
       </div>
-
-      {proximos.length > 0 && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm">
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2.5 flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{esMesActual ? 'Próximos días' : 'Primeros días'}</p>
-          <div className="flex gap-2 overflow-x-auto scrollbar-hide -mx-1 px-1">
-            {proximos.map(d => {
-              const c = turnosEmp[d] || '';
-              const t = TURNO_MAP[c];
-              const f = new Date(anio, mes - 1, d);
-              const esHoy = esMesActual && d === hoy.getDate();
-              return (
-                <button key={d} onClick={() => setDiaSel(d)}
-                  className={`flex-shrink-0 w-[68px] rounded-2xl p-2 text-center border transition-[filter] active:brightness-95 ${diaSel === d ? 'border-slate-500' : 'border-transparent'}`}
-                  style={{ backgroundColor: t ? t.color : '#f8fafc', color: t ? t.texto : '#94a3b8' }}>
-                  <p className="text-[10px] font-bold uppercase opacity-80">{esHoy ? 'Hoy' : SEMANA.find(s => s.dow === f.getDay())?.corto}</p>
-                  <p className="text-lg font-extrabold leading-tight">{d}</p>
-                  <p className={`font-extrabold ${c ? tamCodigo(c) : 'text-xs'}`}>{c || '—'}</p>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       <div className="bg-white rounded-3xl border border-slate-200/80 p-3 shadow-sm">
         <div className="grid grid-cols-7 gap-1 mb-1.5">

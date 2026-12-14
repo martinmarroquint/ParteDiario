@@ -6,6 +6,7 @@
 // ✅ Tabla proporcionada sin scroll horizontal
 // ✅ Sin firmas en PDF
 
+import '../../utils/polyfillPdf';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { X, Calendar, ChevronLeft, ChevronRight, Loader2, AlertTriangle, FileDown } from 'lucide-react';
 import { PDFDownloadLink, Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';

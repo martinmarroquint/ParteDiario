@@ -39,22 +39,25 @@ import {
 } from './constantes';
 import { colaGuardado } from './services/colaGuardado';
 import { escucharCambios } from './services/tiempoReal';
-import ModalCambioTurno from './ModalCambioTurno';
-import ModalHistorial from './ModalHistorial';
-import ModalSolicitudCambioTurno from './ModalSolicitudCambioTurno';
-import ModalDescansoMedico from './ModalDescansoMedico';
-import PanelControlAdmin from './PanelControlAdmin';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
-import ModalParteDiario from './roleservicio/ModalParteDiario';
 import { personasDeGuardia } from './guardia';
 import { ausentesDelDia } from './ausencias';
-import ModalAusencias from './ModalAusencias';
-import ImpresionRol from './ImpresionRol';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
-import PanelAdminUsuariosOCR from './admin/PanelAdminUsuariosOCR';
 import apiClient from './services/apiClient';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto } from './services/rolMes';
 import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
+import Diferido, { diferido } from '../ui/Diferido';
+// Modales con carga diferida: su codigo se descarga al abrirlos.
+const ImpresionRol = diferido(() => import('./ImpresionRol'));
+const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
+const PanelAdminUsuariosOCR = diferido(() => import('./admin/PanelAdminUsuariosOCR'));
+const ModalSolicitudCambioTurno = diferido(() => import('./ModalSolicitudCambioTurno'));
+const ModalAusencias = diferido(() => import('./ModalAusencias'));
+const PanelControlAdmin = diferido(() => import('./PanelControlAdmin'));
+const ModalDescansoMedico = diferido(() => import('./ModalDescansoMedico'));
+const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
+const ModalHistorial = diferido(() => import('./ModalHistorial'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
 const STORAGE_FILTRO_AREA = 'ocr_movil_filtro_area';
@@ -381,10 +384,10 @@ const MobileRolView = ({
     } catch (e) { console.error('Error al cargar hojas:', e); }
   }, [areaAsignada]);
 
-  useEffect(() => { 
+  useEffect(() => {
     if (cargarHojasRef.current) return;
     cargarHojasRef.current = true;
-    cargarHojas(); 
+    cargarHojas();
   }, [cargarHojas]);
 
   // ============================================
@@ -405,14 +408,14 @@ const MobileRolView = ({
   // ============================================
   const verificarAreaFinalizadaEnSheets = useCallback(async () => {
     if (esAdmin) return false;
-    try { 
+    try {
       const rows = await readSheet('ESTADOS', 'A:C');
-      for (const fila of rows) { 
-        if (fila[0] === hojaSeleccionada && fila[1] === areaAsignada && fila[2] === 'FINALIZADO') return true; 
-      } 
-      return false; 
-    } catch { 
-      return false; 
+      for (const fila of rows) {
+        if (fila[0] === hojaSeleccionada && fila[1] === areaAsignada && fila[2] === 'FINALIZADO') return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
   }, [areaAsignada, esAdmin, hojaSeleccionada]);
 
@@ -425,122 +428,66 @@ const MobileRolView = ({
       console.log('⏳ Carga ya completada o en progreso, omitiendo');
       return;
     }
-    
+
     cargandoRef.current = true;
-    setCargando(true); 
+    setCargando(true);
     setErrorCarga(null);
-    
+
     try {
       const rows = await readSheet(hojaSeleccionada, 'A:AJ');
-      
-      if (rows.length < 2) { 
-        setPersonal([]); 
+
+      if (rows.length < 2) {
+        setPersonal([]);
         setTodoElPersonal([]);
-        setTurnos({}); setTurnosTexto({}); 
-        setTurnosBackup({}); 
+        setTurnos({}); setTurnosTexto({});
+        setTurnosBackup({});
         cargadoRef.current = true;
         cargandoRef.current = false;
         setCargando(false);
-        return; 
-      }
-      
-      const todos = [], filtrados = [], tObj = {}, txObj = {};
-      
-      for (let i = 1; i < rows.length; i++) {
-        const cols = rows[i]; 
-        if (!cols || cols.length < 3) continue;
-        const af = (cols[3] || '').trim();
-        const emp = { id: i, fila: i + 1, dni: (cols[0]||'').trim(), grado: (cols[1]||'').trim(), nombre: (cols[2]||'').trim(), area: af };
-        todos.push(emp);
-        
-        // FILTRO POR ROL
-        let incluir = false;
-        if (esAdmin) {
-          incluir = true;
-        } else if (esVisualizador) {
-          // Lector: sus areas asignadas; sin areas asignadas ve todo.
-          // Su propia fila siempre se incluye aunque trabaje en otra area.
-          const asignadas = (user?.areas || [])
-            .filter(Boolean)
-            .map(a => a.trim().toUpperCase());
-          incluir = (asignadas.length === 0
-            ? true
-            : asignadas.includes((af || '').trim().toUpperCase()) || af === 'SIN_SERVICIO')
-            || esFilaPropia(emp, user);
-        } else if (esJefe) {
-          incluir = af === areaAsignada || af === 'SIN_SERVICIO' || esFilaPropia(emp, user);
-        } else if (esUsuario && user) {
-          const nombreUser = (user.nombre || '').toLowerCase().trim();
-          const nombreEmp = (emp.nombre || '').toLowerCase().trim();
-          incluir = nombreEmp === nombreUser;
-        } else {
-          incluir = af === areaAsignada || af === 'SIN_SERVICIO';
-        }
-        
-        if (incluir) {
-          filtrados.push(emp);
-        }
-        
-        const te = {}, tx = {};
-        for (let d = 0; d < totalDiasMes; d++) {
-          const val = (cols[5+d]||'').trim();
-          tx[d+1] = val;
-          te[d+1] = valorACodigo(val);
-        }
-        tObj[i] = te; txObj[i] = tx;
+        return;
       }
 
-      // Cambios de este dispositivo que aun no confirmo el servidor (p.ej. se
-      // recargo la pagina sin conexion): se muestran con su valor pendiente.
-      for (const p of colaGuardado.pendientesDeHoja(hojaSeleccionada)) {
-        const id = p.fila - 1;
-        if (tObj[id]) tObj[id] = { ...tObj[id], [p.dia]: valorACodigo(p.valor) };
-      }
-      
+      // Logica compartida con la vista de escritorio (services/rolMes).
+      const { todos, turnos: tObj, textos: txObj } = parsearHojaMes(rows, totalDiasMes, hojaSeleccionada);
+      const asignadas = (user?.areas || []).filter(Boolean).map(a => a.trim().toUpperCase());
+      const filtrados = todos.filter((emp) => {
+        const af = emp.area;
+        if (esAdmin) return true;
+        if (esVisualizador) {
+          // Lector: sus areas asignadas (sin areas = todo) + su propia fila.
+          return (asignadas.length === 0 || asignadas.includes(af.toUpperCase()) || af === 'SIN_SERVICIO')
+            || esFilaPropia(emp, user);
+        }
+        if (esJefe) return af === areaAsignada || af === 'SIN_SERVICIO' || esFilaPropia(emp, user);
+        if (esUsuario && user) return esFilaPropia(emp, user); // DNI primero, luego nombre
+        return af === areaAsignada || af === 'SIN_SERVICIO';
+      });
+
       // Verificar si el área está bloqueada
       const bloqueadoPorBoton = await verificarAreaFinalizadaEnSheets();
       if (esAdmin) { setRolHabilitado(true); }
       else if (esVisualizador) { setRolHabilitado(false); }
       else { setRolHabilitado(!bloqueadoPorBoton); actualizarEstadoArea(areaAsignada, bloqueadoPorBoton); }
-      
+
       setPersonal(ordenarPersonalPorGrado(filtrados));
       setTodoElPersonal(todos);
       setTurnos(tObj); setTurnosTexto(txObj);
-      setTurnosBackup(JSON.parse(JSON.stringify(tObj))); 
-      
-      // Cargar celdas modificadas via backend proxy
-      try {
-        const rowsMod = await readSheet('CELDA_MODIFICADA', 'A:H');
-        const mapaMod = new Map();
-        for (let m = 1; m < rowsMod.length; m++) {
-          const row = rowsMod[m];
-          if (String(row[0] || '') !== hojaSeleccionada) continue;
-          const fila = parseInt(row[1]);
-            const dia = parseInt(row[2]);
-            if (!fila || !dia) continue;
-            const empIdForMap = fila - 1;
-            mapaMod.set(`${empIdForMap}-${dia}`, {
-              valorAnterior: String(row[3] || ''),
-              valorNuevo: String(row[4] || ''),
-              responsable: String(row[5] || ''),
-              fecha: row[6] || '',
-              tipo: String(row[7] || 'directo')
-            });
-          }
-          // Siempre actualizar el mapa (aunque esté vacío) para limpiar datos del mes anterior
-          setCeldasModificadas(mapaMod);
-      } catch (e) { console.error('Error cargando CELDA_MODIFICADA:', e); }
-      
+      setTurnosBackup(JSON.parse(JSON.stringify(tObj)));
+
+      // Marcas de celdas modificadas (siempre se reemplazan: limpia el mes anterior).
+      const mapaMod = await leerCeldasModificadas(hojaSeleccionada);
+      if (mapaMod) setCeldasModificadas(mapaMod);
+
       cargadoRef.current = true;
       setYaCargo(true);
 
     } catch (e) {
-      console.error('Error al cargar datos:', e); 
+      console.error('Error al cargar datos:', e);
       setErrorCarga(e.message);
     }
-    finally { 
-      cargandoRef.current = false; 
-      setCargando(false); 
+    finally {
+      cargandoRef.current = false;
+      setCargando(false);
     }
   }, [config.sheetId, config.apiKey, hojaSeleccionada, totalDiasMes, areaAsignada, esAdmin, esVisualizador, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, esJefe, esUsuario, user]);
 
@@ -574,7 +521,7 @@ const MobileRolView = ({
   // ============================================
   useEffect(() => {
     const handleDesbloqueo = (e) => {
-      if (!esVisualizador && e.detail.area === areaAsignada) { 
+      if (!esVisualizador && e.detail.area === areaAsignada) {
         setRolHabilitado(true);
         cargadoRef.current = false;
         cargarDatos();
@@ -591,7 +538,7 @@ const MobileRolView = ({
     let timer = null;
     const handleSolicitudAprobada = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => { 
+      timer = setTimeout(() => {
         if (!guardando && !modalCambioAbierto) {
           cargadoRef.current = false;
           cargarDatos();
@@ -599,9 +546,9 @@ const MobileRolView = ({
       }, 1500);
     };
     window.addEventListener('solicitud-aprobada', handleSolicitudAprobada);
-    return () => { 
-      window.removeEventListener('solicitud-aprobada', handleSolicitudAprobada); 
-      if (timer) clearTimeout(timer); 
+    return () => {
+      window.removeEventListener('solicitud-aprobada', handleSolicitudAprobada);
+      if (timer) clearTimeout(timer);
     };
   }, [cargarDatos, guardando, modalCambioAbierto]);
 
@@ -648,63 +595,25 @@ const MobileRolView = ({
 
     // Cambio de estructura (altas, bajas, filas movidas): recarga completa.
     const todos = todoElPersonalRef.current;
-    const filasValidas = rows.slice(1).filter(c => c && c.length >= 3).length;
-    const estructuraCambio = filasValidas !== todos.length || todos.some(emp => {
-      const c = rows[emp.id] || [];
-      return (c[0] || '').trim() !== emp.dni || (c[2] || '').trim() !== emp.nombre
-        || (c[3] || '').trim() !== emp.area;
-    });
-    if (estructuraCambio) {
+    if (cambioEstructura(rows, todos)) {
       cargadoRef.current = false;
       cargarDatosRef.current?.();
       return;
     }
 
-    const dias = totalDiasMesRef.current;
-    const actual = turnosRef.current;
-    let nuevos = null, nuevosTexto = null;
-    for (const emp of todos) {
-      const c = rows[emp.id] || [];
-      for (let d = 1; d <= dias; d++) {
-        const texto = String(c[4 + d] || '').trim();
-        const remoto = valorACodigo(texto);
-        if ((actual[emp.id]?.[d] || '') === remoto) continue;
-        // Lo que este dispositivo edito y aun no se confirmo (o se confirmo
-        // despues de iniciar esta lectura) manda sobre la lectura remota.
-        if (colaGuardado.protegida(hoja, emp.fila, d, inicioLectura)) continue;
-        if (!nuevos) { nuevos = { ...actual }; nuevosTexto = {}; }
-        nuevos[emp.id] = { ...nuevos[emp.id], [d]: remoto };
-        nuevosTexto[emp.id] = { ...(nuevosTexto[emp.id] || {}), [d]: texto };
-      }
-    }
+    // Lo que este dispositivo edito y aun no se confirmo manda sobre la lectura.
+    const { turnos: nuevos, textos } = deltaRemoto(
+      rows, todos, turnosRef.current, hoja, totalDiasMesRef.current, inicioLectura);
     if (nuevos) {
       turnosRef.current = nuevos;
       setTurnos(nuevos);
       setTurnosBackup(nuevos);
-      setTurnosTexto(prev => {
-        const n = { ...prev };
-        for (const [id, tx] of Object.entries(nuevosTexto)) n[id] = { ...(n[id] || {}), ...tx };
-        return n;
-      });
     }
+    if (todos.length) setTurnosTexto(textos);
 
     // Marcas de celdas modificadas (punto verde).
-    try {
-      const rowsMod = await readSheet('CELDA_MODIFICADA', 'A:H');
-      if (hoja !== hojaActualRef.current) return;
-      const mapa = new Map();
-      for (let m = 1; m < rowsMod.length; m++) {
-        const row = rowsMod[m];
-        if (String(row[0] || '') !== hoja) continue;
-        const fila = parseInt(row[1]), dia = parseInt(row[2]);
-        if (!fila || !dia) continue;
-        mapa.set(`${fila - 1}-${dia}`, {
-          valorAnterior: String(row[3] || ''), valorNuevo: String(row[4] || ''),
-          responsable: String(row[5] || ''), fecha: row[6] || '', tipo: String(row[7] || 'directo')
-        });
-      }
-      setCeldasModificadas(mapa);
-    } catch { /* marcas opcionales */ }
+    const mapa = await leerCeldasModificadas(hoja);
+    if (mapa && hoja === hojaActualRef.current) setCeldasModificadas(mapa);
   }, []);
 
   useEffect(() => {
@@ -918,29 +827,29 @@ const MobileRolView = ({
   // ============================================
   // SELECCIÓN MÚLTIPLE
   // ============================================
-  const toggleSeleccion = useCallback((empId) => { 
-    if (!rolHabilitado && !esAdmin) return; 
-    setSeleccionados(prev => { 
-      const n = new Set(prev); 
-      n.has(empId) ? n.delete(empId) : n.add(empId); 
-      return n; 
-    }); 
+  const toggleSeleccion = useCallback((empId) => {
+    if (!rolHabilitado && !esAdmin) return;
+    setSeleccionados(prev => {
+      const n = new Set(prev);
+      n.has(empId) ? n.delete(empId) : n.add(empId);
+      return n;
+    });
   }, [rolHabilitado, esAdmin]);
 
-  const seleccionarTodos = useCallback(() => { 
-    if (!rolHabilitado && !esAdmin) return; 
+  const seleccionarTodos = useCallback(() => {
+    if (!rolHabilitado && !esAdmin) return;
     setSeleccionados(new Set(listaVisible.map(e => e.id)));
   }, [rolHabilitado, esAdmin, listaVisible]);
 
   const limpiarSeleccion = useCallback(() => setSeleccionados(new Set()), []);
-  const toggleDiaSemana = useCallback((di) => { 
-    if (!rolHabilitado && !esAdmin) return; 
-    setDiasSeleccionadosSemana(prev => prev.includes(di) ? prev.filter(d => d !== di) : [...prev, di]); 
+  const toggleDiaSemana = useCallback((di) => {
+    if (!rolHabilitado && !esAdmin) return;
+    setDiasSeleccionadosSemana(prev => prev.includes(di) ? prev.filter(d => d !== di) : [...prev, di]);
   }, [rolHabilitado, esAdmin]);
 
-  const seleccionarGrupo = useCallback((g) => { 
-    if (!rolHabilitado && !esAdmin) return; 
-    setDiasSeleccionadosSemana(g.dias); 
+  const seleccionarGrupo = useCallback((g) => {
+    if (!rolHabilitado && !esAdmin) return;
+    setDiasSeleccionadosSemana(g.dias);
   }, [rolHabilitado, esAdmin]);
 
   const aplicarTurnoSeleccion = useCallback(() => {
@@ -1291,10 +1200,14 @@ const MobileRolView = ({
 
   const hojasComunes = (
     <>
-      <ModalParteDiario isOpen={mostrarParteDiario} onClose={() => setMostrarParteDiario(false)} />
-      <ModalAusencias isOpen={mostrarAusencias} onClose={() => setMostrarAusencias(false)}
-        personal={personal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
-        areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
+      <Diferido abierto={mostrarParteDiario}>
+        <ModalParteDiario isOpen={mostrarParteDiario} onClose={() => setMostrarParteDiario(false)} />
+      </Diferido>
+      <Diferido abierto={mostrarAusencias}>
+        <ModalAusencias isOpen={mostrarAusencias} onClose={() => setMostrarAusencias(false)}
+          personal={personal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
+          areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
+      </Diferido>
       {esAdmin && (
         <SelectorArea
           abierto={selectorAreaAbierto} onClose={() => setSelectorAreaAbierto(false)}
@@ -1370,28 +1283,32 @@ const MobileRolView = ({
 
         {hojasComunes}
 
-        <ModalSolicitudCambioTurno
-          isOpen={modalSolicitudAbierto}
-          vistaInicial={vistaInicialSolicitud}
-          onClose={() => setModalSolicitudAbierto(false)}
-          config={config}
-          hoja={hojaSeleccionada}
-          mes={mesSeleccionado}
-          anio={anioSeleccionado}
-          area={areaAsignada}
-          userName={user?.nombre || responsable || ''}
-          userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
-          userAreas={user?.areas || []}
-          personal={personal}
-          companeros={todoElPersonal}
-          turnosMap={turnos}
-          turnosTexto={turnosTexto}
-        />
-        <ImpresionRol
-          isOpen={mostrarImpresion} onClose={() => setMostrarImpresion(false)}
-          area={areaAsignada} mes={mesSeleccionado} anio={anioSeleccionado}
-          personal={personalFiltrado} turnos={turnos} responsable={responsable} totalDiasMes={totalDiasMes}
-        />
+        <Diferido abierto={modalSolicitudAbierto}>
+          <ModalSolicitudCambioTurno
+            isOpen={modalSolicitudAbierto}
+            vistaInicial={vistaInicialSolicitud}
+            onClose={() => setModalSolicitudAbierto(false)}
+            config={config}
+            hoja={hojaSeleccionada}
+            mes={mesSeleccionado}
+            anio={anioSeleccionado}
+            area={areaAsignada}
+            userName={user?.nombre || responsable || ''}
+            userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
+            userAreas={user?.areas || []}
+            personal={personal}
+            companeros={todoElPersonal}
+            turnosMap={turnos}
+            turnosTexto={turnosTexto}
+          />
+        </Diferido>
+        <Diferido abierto={mostrarImpresion}>
+          <ImpresionRol
+            isOpen={mostrarImpresion} onClose={() => setMostrarImpresion(false)}
+            area={areaAsignada} mes={mesSeleccionado} anio={anioSeleccionado}
+            personal={personalFiltrado} turnos={turnos} responsable={responsable} totalDiasMes={totalDiasMes}
+          />
+        </Diferido>
         <ModalCambiarPassword
           isOpen={mostrarCambiarPassword} onClose={() => setMostrarCambiarPassword(false)}
           onCambiarPassword={handleCambiarPassword} usuarioNombre={responsable}
@@ -1671,54 +1588,64 @@ const MobileRolView = ({
       </HojaInferior>
 
       {esAdmin && (
-        <ModalCambioTurno 
-          isOpen={modalCambioAbierto} onClose={() => setModalCambioAbierto(false)} 
-          trabajador={trabajadorSeleccionado} turnos={turnos} 
-          mes={mesSeleccionado} anio={anioSeleccionado} responsable={responsable} 
-          onRegistrarCambio={registrarCambioTurno}
-          onGuardarCelda={guardarCeldaConRegistro}
-        />
+        <Diferido abierto={modalCambioAbierto}>
+          <ModalCambioTurno
+            isOpen={modalCambioAbierto} onClose={() => setModalCambioAbierto(false)}
+            trabajador={trabajadorSeleccionado} turnos={turnos}
+            mes={mesSeleccionado} anio={anioSeleccionado} responsable={responsable}
+            onRegistrarCambio={registrarCambioTurno}
+            onGuardarCelda={guardarCeldaConRegistro}
+          />
+        </Diferido>
       )}
 
       {esAdmin && (
-        <ModalHistorial isOpen={modalHistorialAbierto} onClose={() => setModalHistorialAbierto(false)} historialCambios={historialCambios} />
+        <Diferido abierto={modalHistorialAbierto}>
+          <ModalHistorial isOpen={modalHistorialAbierto} onClose={() => setModalHistorialAbierto(false)} historialCambios={historialCambios} />
+        </Diferido>
       )}
 
       {esAdmin && (
-        <PanelControlAdmin
-          isOpen={mostrarPanelAdmin} onClose={() => setMostrarPanelAdmin(false)}
-          areas={todasLasAreas} config={config} onActualizar={handleActualizarEstados}
-          hojaSeleccionada={hojaSeleccionada} hojasDisponibles={hojasDisponibles}
-        />
+        <Diferido abierto={mostrarPanelAdmin}>
+          <PanelControlAdmin
+            isOpen={mostrarPanelAdmin} onClose={() => setMostrarPanelAdmin(false)}
+            areas={todasLasAreas} config={config} onActualizar={handleActualizarEstados}
+            hojaSeleccionada={hojaSeleccionada} hojasDisponibles={hojasDisponibles}
+          />
+        </Diferido>
       )}
 
-      <ModalSolicitudCambioTurno
-        isOpen={modalSolicitudAbierto}
-        vistaInicial={vistaInicialSolicitud}
-        onClose={() => setModalSolicitudAbierto(false)}
-        config={config}
-        hoja={hojaSeleccionada}
-        mes={mesSeleccionado}
-        anio={anioSeleccionado}
-        area={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : (todasLasAreas[0] || areaAsignada)) : areaAsignada}
-        userName={user?.nombre || responsable || 'ADMIN'}
-        userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
-        userAreas={user?.areas || []}
-        personal={personal}
-        companeros={todoElPersonal}
-        turnosMap={turnos}
-        turnosTexto={turnosTexto}
-      />
+      <Diferido abierto={modalSolicitudAbierto}>
+        <ModalSolicitudCambioTurno
+          isOpen={modalSolicitudAbierto}
+          vistaInicial={vistaInicialSolicitud}
+          onClose={() => setModalSolicitudAbierto(false)}
+          config={config}
+          hoja={hojaSeleccionada}
+          mes={mesSeleccionado}
+          anio={anioSeleccionado}
+          area={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : (todasLasAreas[0] || areaAsignada)) : areaAsignada}
+          userName={user?.nombre || responsable || 'ADMIN'}
+          userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
+          userAreas={user?.areas || []}
+          personal={personal}
+          companeros={todoElPersonal}
+          turnosMap={turnos}
+          turnosTexto={turnosTexto}
+        />
+      </Diferido>
 
-      <ModalDescansoMedico
-        isOpen={modalDescansoAbierto}
-        onClose={() => setModalDescansoAbierto(false)}
-        personal={personal}
-        medicos={medicos}
-        config={config}
-        onGuardarDescanso={guardarDescansoMedico}
-        onSuccess={(t) => mostrarToast(t?.titulo ? `${t.titulo}: ${t.mensaje}` : String(t?.mensaje || t || ''), t?.tipo || 'success')}
-      />
+      <Diferido abierto={modalDescansoAbierto}>
+        <ModalDescansoMedico
+          isOpen={modalDescansoAbierto}
+          onClose={() => setModalDescansoAbierto(false)}
+          personal={personal}
+          medicos={medicos}
+          config={config}
+          onGuardarDescanso={guardarDescansoMedico}
+          onSuccess={(t) => mostrarToast(t?.titulo ? `${t.titulo}: ${t.mensaje}` : String(t?.mensaje || t || ''), t?.tipo || 'success')}
+        />
+      </Diferido>
 
       <ModalFrancosInvalidos
         isOpen={mostrarModalFrancos}
@@ -1732,17 +1659,19 @@ const MobileRolView = ({
         }}
       />
 
-      <ImpresionRol
-        isOpen={mostrarImpresion}
-        onClose={() => setMostrarImpresion(false)}
-        area={areaAsignada}
-        mes={mesSeleccionado}
-        anio={anioSeleccionado}
-        personal={personalFiltrado}
-        turnos={turnos}
-        responsable={responsable}
-        totalDiasMes={totalDiasMes}
-      />
+      <Diferido abierto={mostrarImpresion}>
+        <ImpresionRol
+          isOpen={mostrarImpresion}
+          onClose={() => setMostrarImpresion(false)}
+          area={areaAsignada}
+          mes={mesSeleccionado}
+          anio={anioSeleccionado}
+          personal={personalFiltrado}
+          turnos={turnos}
+          responsable={responsable}
+          totalDiasMes={totalDiasMes}
+        />
+      </Diferido>
 
       {/* Modal Cambiar Contraseña - Todos los usuarios */}
       <ModalCambiarPassword
@@ -1754,10 +1683,12 @@ const MobileRolView = ({
 
       {/* Panel Admin Usuarios - Solo admin */}
       {esAdmin && (
-        <PanelAdminUsuariosOCR
-          isOpen={mostrarAdminUsuarios}
-          onClose={() => setMostrarAdminUsuarios(false)}
-        />
+        <Diferido abierto={mostrarAdminUsuarios}>
+          <PanelAdminUsuariosOCR
+            isOpen={mostrarAdminUsuarios}
+            onClose={() => setMostrarAdminUsuarios(false)}
+          />
+        </Diferido>
       )}
     </div>
   );

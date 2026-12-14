@@ -32,7 +32,10 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom'],
-          ui: ['framer-motion', 'date-fns']
+          ui: ['framer-motion', 'date-fns'],
+          // Iconos en un solo archivo (antes ~25 archivos diminutos al
+          // separar los modales en carga diferida).
+          iconos: ['lucide-react']
         }
       }
     }

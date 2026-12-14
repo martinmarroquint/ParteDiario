@@ -5,6 +5,7 @@
 // clic (usePDF bajo demanda, documento memoizado) — cero renders en bucle.
 // Layout table-fixed: se ajusta al 100%, sin scroll horizontal.
 
+import '../utils/polyfillPdf';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Loader2, FileDown, FileWarning } from 'lucide-react';
 import { usePDF } from '@react-pdf/renderer';

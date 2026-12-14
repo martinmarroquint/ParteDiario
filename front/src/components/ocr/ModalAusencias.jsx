@@ -31,6 +31,15 @@ const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio
     return { periodos: lista.length, personas: new Set(lista.map(p => p.persona.id)).size, hoy: diaHoy ? lista.filter(p => p.desde <= diaHoy && diaHoy <= p.hasta).length : 0 };
   };
   const lista = filtrados.filter(p => p.tipo === tipo);
+  // Mes actual: primero quienes estan ausentes HOY, luego los proximos y al
+  // final los que ya terminaron. Otro mes: por fecha de inicio.
+  const grupos = diaHoy
+    ? [
+      { k: 'hoy', titulo: 'Hoy', items: lista.filter(p => p.desde <= diaHoy && diaHoy <= p.hasta) },
+      { k: 'prox', titulo: 'Próximos', items: lista.filter(p => p.desde > diaHoy) },
+      { k: 'pas', titulo: 'Ya terminaron', items: lista.filter(p => p.hasta < diaHoy) },
+    ].filter(g => g.items.length)
+    : [{ k: 'mes', titulo: '', items: lista }];
 
   if (!isOpen) return null;
   return (
@@ -72,24 +81,39 @@ const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio
         {lista.length === 0 ? (
           <p className="py-12 text-center text-[14px] text-slate-400">Nadie con {TIPOS_AUSENCIA.find(t => t.k === tipo).label.toLowerCase()} en este mes{area ? ` en ${area}` : ''}.</p>
         ) : (
-          <ul className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
-            {lista.map((p, i) => {
-              const enCurso = diaHoy && p.desde <= diaHoy && diaHoy <= p.hasta;
-              return (
-                <li key={`${p.persona.id}-${p.desde}-${i}`} className="px-3.5 py-3 flex items-center gap-3">
-                  <span className="w-10 h-10 rounded-xl bg-slate-100 text-slate-500 grid place-items-center text-[12px] font-extrabold flex-shrink-0">{iniciales(p.persona.nombre)}</span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-bold text-slate-900 leading-tight">{p.persona.nombre}</p>
-                    <p className="text-[12px] text-slate-500 truncate">{p.persona.grado} · {p.persona.area}</p>
-                  </div>
-                  <div className="text-right flex-shrink-0">
-                    <p className="text-[13px] font-bold text-slate-800 tabular-nums">{p.desde === p.hasta ? `Día ${p.desde}` : `${p.desde} al ${p.hasta}`}</p>
-                    <p className="text-[12px] text-slate-500">{p.dias} {p.dias === 1 ? 'día' : 'días'}{enCurso ? <span className="ml-1.5 font-bold text-emerald-700">· hoy</span> : null}</p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="space-y-4">
+            {grupos.map(g => (
+              <section key={g.k} aria-label={g.titulo || undefined}>
+                {g.titulo && (
+                  <p className={`mb-1.5 px-1 text-[12px] font-bold uppercase tracking-wide ${g.k === 'hoy' ? 'text-emerald-700' : 'text-slate-500'}`}>
+                    {g.titulo} <span className="font-semibold text-slate-400">({g.items.length})</span>
+                  </p>
+                )}
+                <ul className={`bg-white rounded-2xl border divide-y divide-slate-100 overflow-hidden ${g.k === 'hoy' ? 'border-emerald-200' : 'border-slate-200'} ${g.k === 'pas' ? 'opacity-70' : ''}`}>
+                  {g.items.map((p, i) => {
+                    const restantes = g.k === 'hoy' ? p.hasta - diaHoy : null;
+                    return (
+                      <li key={`${p.persona.id}-${p.desde}-${i}`} className="px-3.5 py-3 flex items-center gap-3">
+                        <span className="w-10 h-10 rounded-xl bg-slate-100 text-slate-500 grid place-items-center text-[12px] font-extrabold flex-shrink-0">{iniciales(p.persona.nombre)}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[14px] font-bold text-slate-900 leading-tight">{p.persona.nombre}</p>
+                          <p className="text-[12px] text-slate-500 truncate">{p.persona.grado} · {p.persona.area}</p>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <p className="text-[13px] font-bold text-slate-800 tabular-nums">{p.desde === p.hasta ? `Día ${p.desde}` : `${p.desde} al ${p.hasta}`}</p>
+                          <p className="text-[12px] text-slate-500">
+                            {g.k === 'hoy'
+                              ? (restantes === 0 ? 'Último día hoy' : `Retorna el ${p.hasta + 1 <= totalDias ? p.hasta + 1 : 'próximo mes'}`)
+                              : `${p.dias} ${p.dias === 1 ? 'día' : 'días'}`}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
         )}
         <p className="mt-3 text-[12px] text-slate-400">Según el rol de {MESES[mes - 1]} {anio}. Vacaciones incluye el permiso a cuenta de vacaciones.</p>
       </div>

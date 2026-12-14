@@ -1,6 +1,7 @@
 // src/components/ocr/RolPDFDocument.jsx
 // DOCUMENTO PDF PROFESIONAL - VERSIÓN CORREGIDA
 // ✅ Usa TURNO_MAP desde constantes.js (misma fuente que el sistema)
+import '../../utils/polyfillPdf';
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
 import { TURNO_MAP, MESES, COLOR_PRIMARIO } from './constantes';

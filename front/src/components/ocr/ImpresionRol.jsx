@@ -1,5 +1,6 @@
 // src/components/ocr/ImpresionRol.jsx
 // VERSIÓN FINAL - DESCARGA DIRECTA SIN VISTA PREVIA
+import '../../utils/polyfillPdf';
 import React, { useState, useMemo } from 'react';
 import { PDFDownloadLink } from '@react-pdf/renderer';
 import { Loader2, FileDown, Printer } from 'lucide-react';

@@ -74,7 +74,6 @@ const VistaUsuario = ({
   }, [hoveredCell, updateTooltipPos]);
 
   const emp = personalFiltrado?.[0];
-  if (!emp) return null;
 
   const today = new Date();
   const diaActual = today.getDate();
@@ -116,7 +115,9 @@ const VistaUsuario = ({
     if (onAnioChange) onAnioChange({ target: { value: anioActual } });
   };
 
-  const turnosEmpleado = turnos[emp.id] || {};
+  // Sin persona: los hooks igual se ejecutan (mismo orden en cada render) y
+  // recien despues se devuelve null. Antes el return iba antes de los hooks.
+  const turnosEmpleado = (emp && turnos[emp.id]) || {};
 
   // Stats
   const stats = useMemo(() => {
@@ -193,6 +194,8 @@ const VistaUsuario = ({
       borderStyle: 'solid',
     };
   };
+
+  if (!emp) return null;
 
   return (
     <div className="h-full flex flex-col bg-gray-50/30 print:bg-white" data-tour="tour-mi-horario">

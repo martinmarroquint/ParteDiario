@@ -6,18 +6,29 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import Login from '../components/ocr/auth/Login';
-import PanelTrabajo from '../components/ocr/PanelTrabajo';
-import MobileRolView from '../components/ocr/MobileRolView';
-import ModalDescansoMedico from '../components/ocr/ModalDescansoMedico';
-import ModalRegistroVacaciones from '../components/ocr/ModalRegistroVacaciones';
-import ParteDiario from '../components/ocr/ParteDiario';
-import ModalSolicitudCambioTurno from '../components/ocr/ModalSolicitudCambioTurno';
-import PanelAdminUsuariosOCR from '../components/ocr/admin/PanelAdminUsuariosOCR';
-import MesaDePartes from '../components/mesapartes/MesaDePartes';
+import Diferido, { diferido, precargar } from '../components/ui/Diferido';
+// Carga diferida: cada dispositivo descarga solo SU vista (movil o PC) y cada
+// modal se descarga al abrirlo por primera vez.
+const importarVistaPC = () => import('../components/ocr/PanelTrabajo');
+const importarVistaMovil = () => import('../components/ocr/MobileRolView');
+const PanelTrabajo = diferido(importarVistaPC);
+const MobileRolView = diferido(importarVistaMovil);
+
+const esDispositivoMovil = () => {
+  if (typeof window === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /iPhone|iPad|iPod|Android|webOS|BlackBerry|Windows Phone/i.test(ua) || window.innerWidth < 768;
+};
+const ModalDescansoMedico = diferido(() => import('../components/ocr/ModalDescansoMedico'));
+const ModalRegistroVacaciones = diferido(() => import('../components/ocr/ModalRegistroVacaciones'));
+const ParteDiario = diferido(() => import('../components/ocr/ParteDiario'));
+const ModalSolicitudCambioTurno = diferido(() => import('../components/ocr/ModalSolicitudCambioTurno'));
+const PanelAdminUsuariosOCR = diferido(() => import('../components/ocr/admin/PanelAdminUsuariosOCR'));
+const MesaDePartes = diferido(() => import('../components/mesapartes/MesaDePartes'));
+const GuidedTour = diferido(() => import('../components/ocr/tour/GuidedTour'));
 import { DEFAULT_GOOGLE_CONFIG, MESES, hojaDelMesActual, nombreHoja, mesActual as mesActualFn, anioActual as anioActualFn, initTurnosDinamicos, postToAppsScript, readSheet, getSheetMetadata } from '../components/ocr/constantes';
 import { apiClient } from '../components/ocr/services/apiClient';
 import { authService } from '../components/ocr/services/authService';
-import GuidedTour from '../components/ocr/tour/GuidedTour';
 import { shouldShowTour, resetTour } from '../components/ocr/tour/TourSteps';
 import { descansosService } from '../components/ocr/services/descansosService';
 import { vacacionesService } from '../components/ocr/services/vacacionesService';
@@ -129,7 +140,9 @@ const PanelOCRContent = () => {
   const mesActivo = mesActualFn();
   const anioActivo = anioActualFn();
 
-  const [isMobile, setIsMobile] = useState(false);
+  // Se calcula desde el primer render: si empezaba en false, el celular
+  // descargaba primero la vista de escritorio y luego la movil.
+  const [isMobile, setIsMobile] = useState(esDispositivoMovil);
 
   // Mostrar modo al iniciar
   useEffect(() => {
@@ -417,16 +430,19 @@ const PanelOCRContent = () => {
   // DETECTAR MÓVIL - MEMOIZADO
   // ============================================================
   useEffect(() => {
-    const checkMobile = () => {
-      const ua = navigator.userAgent || '';
-      const mobile = /iPhone|iPad|iPod|Android|webOS|BlackBerry|Windows Phone/i.test(ua);
-      const smallScreen = window.innerWidth < 768;
-      setIsMobile(mobile || smallScreen);
-    };
-    checkMobile();
+    const checkMobile = () => setIsMobile(esDispositivoMovil());
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
+
+  // Mientras se escribe la contraseña, se descarga en segundo plano la vista
+  // de este dispositivo: al ingresar, el panel aparece al instante.
+  useEffect(() => {
+    if (isAuthenticated) return undefined;
+    const precarga = () => precargar(isMobile ? importarVistaMovil : importarVistaPC);
+    const id = window.requestIdleCallback ? window.requestIdleCallback(precarga, { timeout: 3000 }) : setTimeout(precarga, 1500);
+    return () => (window.cancelIdleCallback ? window.cancelIdleCallback(id) : clearTimeout(id));
+  }, [isAuthenticated, isMobile]);
 
   // ============================================================
   // GUARDAR SESIÓN
@@ -875,14 +891,20 @@ const PanelOCRContent = () => {
       {/* ============================================================
           PANEL PRINCIPAL - OPTIMIZADO CON useMemo
           ============================================================ */}
-      {mostrarMesaPartes ? (
-        <MesaDePartes
-          onSalir={cerrarMesaPartes}
-          esAdmin={esAdmin}
-          esTramite={esTramite}
-          user={user}
-        />
-      ) : panelContent}
+      <Diferido fallback={(
+        <div className="min-h-[100dvh] grid place-items-center bg-gray-50" role="status" aria-label="Cargando">
+          <span className="w-10 h-10 rounded-full border-4 border-emerald-500/25 border-t-emerald-600 animate-spin" />
+        </div>
+      )}>
+        {mostrarMesaPartes ? (
+          <MesaDePartes
+            onSalir={cerrarMesaPartes}
+            esAdmin={esAdmin}
+            esTramite={esTramite}
+            user={user}
+          />
+        ) : panelContent}
+      </Diferido>
 
       {/* ============================================================
           MODALES
@@ -892,62 +914,65 @@ const PanelOCRContent = () => {
           <CheckCircle2 className="w-4 h-4" /> Cambios aplicados al rol. La grilla se actualizara al recargar.
         </div>
       )}
-      <ModalDescansoMedico
-        isOpen={mostrarDescansoMedico}
-        onClose={cerrarDescansoMedico}
-        personal={todoElPersonal}
-        medicos={medicosSistema}
-        config={config}
-        onGuardarDescanso={handleGuardarDescanso}
-      />
-
-      <ModalRegistroVacaciones
-        isOpen={mostrarVacaciones}
-        onClose={cerrarVacaciones}
-        personal={todoElPersonal}
-        config={config}
-        onGuardarVacaciones={handleGuardarVacaciones}
-      />
-
-      <ParteDiario
-        isOpen={mostrarParteDiario}
-        onClose={cerrarParteDiario}
-        areaAsignada={areaSeleccionada}
-        todasLasAreas={areas.filter(a => a !== 'TODAS')}
-      />
-
-      <ModalSolicitudCambioTurno
-        isOpen={mostrarCambiosTurno}
-        onClose={cerrarCambiosTurno}
-        config={config}
-        hoja={hojaActiva}
-        mes={mesActivo}
-        anio={anioActivo}
-        area={areaSeleccionada || 'SIN AREA'}
-        userName={user?.nombre || 'ADMIN'}
-        userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
-        userAreas={
-          (user?.areas?.length > 0) ? user.areas :
-          (user?.area ? [user.area] :
-            (isAdmin ? ['TODAS'] : []))
-        }
-        personal={todoElPersonal}
-        onCambioAplicado={handleCambioAplicado}
-      />
-
-      {isAdmin && (
-        <PanelAdminUsuariosOCR
-          isOpen={mostrarAdminUsuarios}
-          onClose={cerrarAdminUsuarios}
+      <Diferido abierto={mostrarDescansoMedico}>
+        <ModalDescansoMedico
+          isOpen={mostrarDescansoMedico}
+          onClose={cerrarDescansoMedico}
+          personal={todoElPersonal}
+          medicos={medicosSistema}
+          config={config}
+          onGuardarDescanso={handleGuardarDescanso}
         />
-      )}
+      </Diferido>
+
+      <Diferido abierto={mostrarVacaciones}>
+        <ModalRegistroVacaciones
+          isOpen={mostrarVacaciones}
+          onClose={cerrarVacaciones}
+          personal={todoElPersonal}
+          config={config}
+          onGuardarVacaciones={handleGuardarVacaciones}
+        />
+      </Diferido>
+
+      <Diferido abierto={mostrarParteDiario}>
+        <ParteDiario
+          isOpen={mostrarParteDiario}
+          onClose={cerrarParteDiario}
+          areaAsignada={areaSeleccionada}
+          todasLasAreas={areas.filter(a => a !== 'TODAS')}
+        />
+      </Diferido>
+
+      <Diferido abierto={mostrarCambiosTurno}>
+        <ModalSolicitudCambioTurno
+          isOpen={mostrarCambiosTurno}
+          onClose={cerrarCambiosTurno}
+          config={config}
+          hoja={hojaActiva}
+          mes={mesActivo}
+          anio={anioActivo}
+          area={areaSeleccionada || 'SIN AREA'}
+          userName={user?.nombre || 'ADMIN'}
+          userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
+          userAreas={
+            (user?.areas?.length > 0) ? user.areas :
+            (user?.area ? [user.area] :
+              (isAdmin ? ['TODAS'] : []))
+          }
+          personal={todoElPersonal}
+          onCambioAplicado={handleCambioAplicado}
+        />
+      </Diferido>
+
+      <Diferido abierto={isAdmin && mostrarAdminUsuarios}>
+        <PanelAdminUsuariosOCR isOpen onClose={cerrarAdminUsuarios} />
+      </Diferido>
 
       {/* Tour Guiado */}
-      <GuidedTour
-        user={user}
-        run={runTour}
-        onComplete={handleTourComplete}
-      />
+      <Diferido abierto={runTour} fallback={null}>
+        <GuidedTour user={user} run={runTour} onComplete={handleTourComplete} />
+      </Diferido>
     </>
   );
 };

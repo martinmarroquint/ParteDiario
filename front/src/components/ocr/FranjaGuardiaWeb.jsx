@@ -7,8 +7,10 @@ import React, { useMemo, useState } from 'react';
 import { ShieldCheck, ChevronRight, Umbrella } from 'lucide-react';
 import { personasDeGuardia, ETIQUETA_GUARDIA } from './guardia';
 import { ausentesDelDia, TIPOS_AUSENCIA } from './ausencias';
-import ModalParteDiario from './roleservicio/ModalParteDiario';
-import ModalAusencias from './ModalAusencias';
+import Diferido, { diferido } from '../ui/Diferido';
+// Modales con carga diferida: su codigo se descarga al abrirlos.
+const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
+const ModalAusencias = diferido(() => import('./ModalAusencias'));
 
 const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial = '' }) => {
   const [parteAbierto, setParteAbierto] = useState(false);
@@ -59,9 +61,13 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
           <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
         </button>
       </div>
-      <ModalParteDiario isOpen={parteAbierto} onClose={() => setParteAbierto(false)} />
-      <ModalAusencias isOpen={ausenciasAbierto} onClose={() => setAusenciasAbierto(false)}
-        personal={personal} turnos={turnos} mes={mes} anio={anio} areaInicial={areaInicial} />
+      <Diferido abierto={parteAbierto}>
+        <ModalParteDiario isOpen={parteAbierto} onClose={() => setParteAbierto(false)} />
+      </Diferido>
+      <Diferido abierto={ausenciasAbierto}>
+        <ModalAusencias isOpen={ausenciasAbierto} onClose={() => setAusenciasAbierto(false)}
+          personal={personal} turnos={turnos} mes={mes} anio={anio} areaInicial={areaInicial} />
+      </Diferido>
     </>
   );
 };

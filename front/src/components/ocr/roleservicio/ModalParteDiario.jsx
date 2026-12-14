@@ -6,6 +6,7 @@
 // cuando el usuario hace clic en DESCARGAR (usePDF bajo demanda) y el
 // documento esta memoizado: cero renders en bucle, cero carga innecesaria.
 
+import '../../../utils/polyfillPdf';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { X, Loader2, FileDown, AlertTriangle, FileWarning } from 'lucide-react';
 import { usePDF } from '@react-pdf/renderer';

@@ -79,6 +79,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
   const [itemsPorPagina] = useState(20);
   // Escritorio: pestana, filtro por acceso y orden de la tabla.
   const [pestana, setPestana] = useState('personal');
+  const [fichaId, setFichaId] = useState(null);
   const [filtroAcceso, setFiltroAcceso] = useState(''); // '' | con | sin | inactivos
   const [orden, setOrden] = useState({ campo: 'nombre', dir: 1 });
   const [mensaje, setMensaje] = useState(null);
@@ -250,6 +251,9 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
       return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * orden.dir;
     });
   }, [itemsFiltrados, filtroAcceso, orden]);
+
+  const fichaItem = useMemo(() => (fichaId == null ? null : personalConUsuario.find(i => i.id === fichaId) || null),
+    [fichaId, personalConUsuario]);
 
   const itemsPaginados = useMemo(() => {
     const inicio = (pagina - 1) * itemsPorPagina;
@@ -804,7 +808,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
                         <li key={item.id} className={`bg-white rounded-2xl border border-slate-200 p-3 ${item.estado === 'BAJA' ? 'opacity-60' : ''}`}>
                           <div className="flex items-start gap-3">
                             <span className={`w-11 h-11 rounded-2xl grid place-items-center text-[13px] font-extrabold flex-shrink-0 ${tiene ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{iniciales(item.nombre)}</span>
-                            <div className="min-w-0 flex-1">
+                            <div className="min-w-0 flex-1 cursor-pointer" onClick={() => setFichaId(item.id)}>
                               <p className="text-[15px] font-bold text-slate-900 leading-tight">
                                 {item.nombre}
                                 {item.estado === 'BAJA' && <span className="ml-1.5 align-middle px-1.5 py-0.5 bg-red-100 text-red-700 rounded text-[10px] font-bold">BAJA</span>}
@@ -842,20 +846,20 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
                     })}
                   </ul>
 
-                  {/* PC: tabla */}
-                  <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-                    <table className="w-full">
+                  {/* PC: tabla. Toda la fila abre la ficha de la persona. */}
+                  <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+                    <table className="w-full min-w-[720px]">
                       <thead className="bg-slate-50/80 border-b border-slate-200">
                         <tr>
-                          {[['nombre', 'Persona', 'w-[34%]'], ['area', 'Área', 'w-[22%]'], ['acceso', 'Acceso al sistema', 'w-[26%]']].map(([campo, t, w]) => (
-                            <th key={campo} className={`${w} px-4 py-3 text-left`}>
+                          {[['nombre', 'Persona'], ['area', 'Área'], ['acceso', 'Acceso al sistema']].map(([campo, t]) => (
+                            <th key={campo} className="px-4 py-3 text-left">
                               <button type="button" onClick={() => setOrden(o => ({ campo, dir: o.campo === campo ? -o.dir : 1 }))}
                                 className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-500 hover:text-slate-800">
                                 {t}{orden.campo === campo && <ChevronDown className={`w-3.5 h-3.5 ${orden.dir < 0 ? 'rotate-180' : ''}`} />}
                               </button>
                             </th>
                           ))}
-                          <th className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wide text-slate-500">Acciones</th>
+                          <th className="w-[1%] px-4 py-3" aria-label="Acciones" />
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -863,53 +867,46 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
                           const tiene = item.tieneUsuario;
                           const areasU = areasDeUsuario(item);
                           return (
-                            <tr key={item.id} className={`group hover:bg-slate-50/70 ${item.estado === 'BAJA' ? 'opacity-60' : ''}`}>
+                            <tr key={item.id} onClick={() => setFichaId(item.id)}
+                              className={`cursor-pointer hover:bg-emerald-50/40 ${item.estado === 'BAJA' ? 'opacity-60' : ''}`}>
                               <td className="px-4 py-3">
-                                <div className="flex items-center gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
                                   <span className={`w-10 h-10 rounded-xl grid place-items-center text-[12px] font-extrabold flex-shrink-0 ${tiene ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{iniciales(item.nombre)}</span>
                                   <div className="min-w-0">
-                                    <p className="text-[14px] font-bold text-slate-900 truncate">
+                                    <p className="text-[14px] font-bold text-slate-900">
                                       {item.nombre}
                                       {item.estado === 'BAJA' && <span className="ml-1.5 align-middle px-1.5 py-0.5 bg-red-100 text-red-700 rounded text-[10px] font-bold">BAJA</span>}
                                     </p>
-                                    <p className="text-[12px] text-slate-500 truncate">{item.grado || '—'} · <span className="font-mono">{item.dni || 'sin DNI'}</span></p>
+                                    <p className="text-[12px] text-slate-500">{item.grado || '—'} · <span className="font-mono">{item.dni || 'sin DNI'}</span></p>
                                   </div>
                                 </div>
                               </td>
                               <td className="px-4 py-3">
-                                <p className="text-[13px] text-slate-700 truncate" title={item.area}>{item.area || '—'}</p>
-                                {areasU && areasU.length > 0 && <p className="text-[11px] text-emerald-700 truncate" title={areasU.join(', ')}>Gestiona: {areasU.join(', ')}</p>}
+                                <p className="text-[13px] text-slate-700">{item.area || '—'}</p>
+                                {areasU && areasU.length > 0 && <p className="text-[11px] text-emerald-700 line-clamp-1" title={areasU.join(', ')}>Gestiona: {areasU.join(', ')}</p>}
                               </td>
                               <td className="px-4 py-3">
                                 {tiene ? (
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${item.usuario.activo ? 'bg-emerald-500' : 'bg-red-400'}`} title={item.usuario.activo ? 'Activo' : 'Desactivado'} />
+                                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${item.usuario.activo ? 'bg-emerald-500' : 'bg-red-400'}`} />
                                     <span className="text-[13px] font-mono font-semibold text-slate-700">{item.usuario.usuario}</span>
                                     <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol).replace(' (solo lectura)', '')}</span>
                                     {!item.usuario.activo && <span className="text-[11px] font-bold text-red-600">Desactivado</span>}
                                   </div>
-                                ) : item.estado !== 'BAJA' ? (
-                                  <button onClick={() => abrirCrearUsuario(item)}
-                                    className="h-8 px-3 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/60 text-emerald-700 text-[12px] font-bold flex items-center gap-1.5 hover:bg-emerald-50">
-                                    <PlusCircle className="w-3.5 h-3.5" /> Dar acceso
-                                  </button>
-                                ) : <span className="text-[12px] text-slate-400">—</span>}
+                                ) : <span className="text-[12px] text-slate-400">{item.estado === 'BAJA' ? '—' : 'Sin acceso'}</span>}
                               </td>
-                              <td className="px-4 py-3">
-                                <div className="flex items-center justify-end gap-1">
-                                  {tiene && (
-                                    <>
-                                      <button onClick={() => abrirEditarUsuario(item)} title="Editar rol y áreas" className="h-8 px-2.5 rounded-lg text-[12px] font-semibold text-blue-700 hover:bg-blue-50 flex items-center gap-1"><Edit className="w-3.5 h-3.5" /> Editar</button>
-                                      <button onClick={() => resetearPassword(item)} title="Restablecer contraseña" className="h-8 px-2.5 rounded-lg text-[12px] font-semibold text-amber-700 hover:bg-amber-50 flex items-center gap-1"><Key className="w-3.5 h-3.5" /> Clave</button>
-                                      <button onClick={() => toggleActivo(item)} title={item.usuario.activo ? 'Desactivar acceso' : 'Activar acceso'}
-                                        className={`w-8 h-8 grid place-items-center rounded-lg ${item.usuario.activo ? 'text-red-500 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'}`}>
-                                        {item.usuario.activo ? <XCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-                                      </button>
-                                    </>
-                                  )}
-                                  {padronInfo.inicializado && <span className="w-px h-5 bg-slate-200 mx-1" />}
-                                  {accionesPadron(item)}
-                                </div>
+                              <td className="px-4 py-3 whitespace-nowrap text-right">
+                                {!tiene && item.estado !== 'BAJA' ? (
+                                  <button type="button" onClick={(e) => { e.stopPropagation(); abrirCrearUsuario(item); }}
+                                    className="h-9 px-3 rounded-lg text-white text-[12px] font-bold inline-flex items-center gap-1.5" style={{ backgroundColor: COLOR_MODAL }}>
+                                    <PlusCircle className="w-4 h-4" /> Dar acceso
+                                  </button>
+                                ) : (
+                                  <button type="button" onClick={(e) => { e.stopPropagation(); setFichaId(item.id); }}
+                                    className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5">
+                                    Gestionar <ChevronRight className="w-4 h-4" />
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           );
@@ -924,6 +921,87 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
         </div>
         )}
       </ModalBase>
+
+
+      {/* ============================================================
+          FICHA DE LA PERSONA (escritorio y celular): todas las acciones
+          ============================================================ */}
+      {fichaItem && (
+        <ModalBase
+          onClose={() => setFichaId(null)}
+          titulo={fichaItem.nombre}
+          subtitulo={`${fichaItem.grado || 'Sin grado'} · DNI ${fichaItem.dni || '—'}`}
+          icono={User}
+          ancho="sm:max-w-lg"
+          z="z-[450]"
+        >
+          <div className="space-y-4">
+            <section className="rounded-2xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-[12px] font-bold uppercase tracking-wide text-slate-500">Datos del personal</p>
+                <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${fichaItem.estado === 'BAJA' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                  {fichaItem.estado === 'BAJA' ? 'De baja' : 'En servicio'}
+                </span>
+              </div>
+              <dl className="grid grid-cols-2 gap-2 text-[13px]">
+                <div><dt className="text-slate-400 text-[11px]">Grado</dt><dd className="font-semibold text-slate-800">{fichaItem.grado || '—'}</dd></div>
+                <div><dt className="text-slate-400 text-[11px]">DNI</dt><dd className="font-semibold text-slate-800 font-mono">{fichaItem.dni || '—'}</dd></div>
+                <div className="col-span-2"><dt className="text-slate-400 text-[11px]">Área</dt><dd className="font-semibold text-slate-800">{fichaItem.area || '—'}</dd></div>
+              </dl>
+              {padronInfo.inicializado && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {fichaItem.estado === 'BAJA' ? (
+                    <button type="button" onClick={() => setModalPersona({ modo: 'reactivar', persona: fichaItem })} disabled={procesandoPersona}
+                      className={`${claseBotonSecundario} !h-10`}><RotateCcw className="w-4 h-4" /> Reactivar</button>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => setModalPersona({ modo: 'editar', persona: fichaItem })} disabled={procesandoPersona}
+                        className={`${claseBotonSecundario} !h-10`}><Pencil className="w-4 h-4" /> Editar datos</button>
+                      <button type="button" onClick={() => darDeBaja(fichaItem)} disabled={procesandoPersona}
+                        className={`${claseBotonSecundario} !h-10 !text-red-600`}><UserMinus className="w-4 h-4" /> Dar de baja</button>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-slate-200 p-4">
+              <p className="text-[12px] font-bold uppercase tracking-wide text-slate-500 mb-2">Acceso al sistema</p>
+              {fichaItem.tieneUsuario ? (
+                <>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={`w-2.5 h-2.5 rounded-full ${fichaItem.usuario.activo ? 'bg-emerald-500' : 'bg-red-400'}`} />
+                    <span className="text-[15px] font-mono font-bold text-slate-900">{fichaItem.usuario.usuario}</span>
+                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(fichaItem.usuario.rol)}`}>{getRolLabel(fichaItem.usuario.rol)}</span>
+                    <span className={`text-[12px] font-bold ${fichaItem.usuario.activo ? 'text-emerald-700' : 'text-red-600'}`}>{fichaItem.usuario.activo ? 'Activo' : 'Desactivado'}</span>
+                  </div>
+                  {(() => {
+                    const a = areasDeUsuario(fichaItem);
+                    return a && a.length > 0 ? <p className="text-[13px] text-slate-600 mt-2"><span className="text-slate-400">Áreas:</span> {a.join(', ')}</p> : null;
+                  })()}
+                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button type="button" onClick={() => abrirEditarUsuario(fichaItem)} className={`${claseBotonSecundario} !h-11 !bg-blue-50 !text-blue-700`}><Edit className="w-4 h-4" /> Rol y áreas</button>
+                    <button type="button" onClick={() => resetearPassword(fichaItem)} className={`${claseBotonSecundario} !h-11 !bg-amber-50 !text-amber-700`}><Key className="w-4 h-4" /> Contraseña</button>
+                    <button type="button" onClick={() => toggleActivo(fichaItem)} disabled={guardando}
+                      className={`${claseBotonSecundario} !h-11 ${fichaItem.usuario.activo ? '!bg-red-50 !text-red-600' : '!bg-emerald-50 !text-emerald-700'}`}>
+                      {fichaItem.usuario.activo ? <><XCircle className="w-4 h-4" /> Desactivar</> : <><CheckCircle2 className="w-4 h-4" /> Activar</>}
+                    </button>
+                  </div>
+                </>
+              ) : fichaItem.estado === 'BAJA' ? (
+                <p className="text-[13px] text-slate-500">Personal dado de baja: reactívelo para darle acceso.</p>
+              ) : (
+                <>
+                  <p className="text-[13px] text-slate-500 mb-3">Esta persona todavía no puede ingresar al sistema.</p>
+                  <button type="button" onClick={() => abrirCrearUsuario(fichaItem)} className={`${claseBotonPrimario} w-full`} style={{ backgroundColor: COLOR_MODAL }}>
+                    <PlusCircle className="w-5 h-5" /> Dar acceso al sistema
+                  </button>
+                </>
+              )}
+            </section>
+          </div>
+        </ModalBase>
+      )}
 
       {/* ============================================================
           MODAL: DAR / EDITAR ACCESO (credenciales)

@@ -9,6 +9,7 @@
 //  - Los anchos de columna SUMAN 100% para no dejar hueco a la derecha.
 //  - Vehiculos van lado a lado (lista | disponibilidad) para no ocupar tanto.
 
+import '../utils/polyfillPdf';
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
 

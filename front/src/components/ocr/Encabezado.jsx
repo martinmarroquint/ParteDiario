@@ -13,7 +13,9 @@ import {
 } from 'lucide-react';
 import { COLOR_PRIMARIO, MESES, ANIOS, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, parseHoja, aniosDeHojas, mesesDeAnio, hojaParaAnio, nombreHoja } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
-import ModalParteDiario from './roleservicio/ModalParteDiario';
+import Diferido, { diferido } from '../ui/Diferido';
+// Modales con carga diferida: su codigo se descarga al abrirlos.
+const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
 
 const TURNOS_RAPIDOS = Object.keys(TURNO_MAP);
 const TURNOS_LISTA = Object.values(TURNO_MAP).filter((v, i, a) => a.findIndex(t => t.codigo === v.codigo) === i);
@@ -1177,10 +1179,12 @@ const Encabezado = ({
     </header>
 
     {/* Modal Parte Diario (se abre dentro del sistema) */}
-    <ModalParteDiario
-      isOpen={mostrarParteDiario}
-      onClose={() => setMostrarParteDiario(false)}
-    />
+    <Diferido abierto={mostrarParteDiario}>
+      <ModalParteDiario
+        isOpen={mostrarParteDiario}
+        onClose={() => setMostrarParteDiario(false)}
+      />
+    </Diferido>
     </>
   );
 };
