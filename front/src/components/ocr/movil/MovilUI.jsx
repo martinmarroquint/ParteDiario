@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, ShieldCheck, Umbrella,
+  ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, ShieldCheck, Umbrella, ArrowRightLeft,
 } from 'lucide-react';
 import { TURNO_MAP, TURNOS, MESES, COLOR_PRIMARIO, iniciales } from '../constantes';
 import { SEMANA, celdasMes, fechaLarga, MESES_CORTOS } from './calendario';
@@ -171,7 +171,7 @@ export const CabeceraSemana = ({ slots, semana, totalSemanas, rango, onPrev, onN
 // ============================================
 export const FilaEmpleado = React.memo(function FilaEmpleado({
   emp, turnosEmp, slots, celdasModificadas, seleccionado, francosInvalidos,
-  rolHabilitado, esAdmin, onToggle, onDia, onKey, onCambio,
+  rolHabilitado, esAdmin, onToggle, onDia, onKey, onCambio, onTrasladar = null,
 }) {
   let horasSemana = 0;
   slots.forEach(s => { if (!s.fuera) { const t = TURNO_MAP[turnosEmp?.[s.dia] || '']; if (t?.horas) horasSemana += t.horas; } });
@@ -195,6 +195,11 @@ export const FilaEmpleado = React.memo(function FilaEmpleado({
         </div>
         {francosInvalidos && <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-md flex-shrink-0">3+ F</span>}
         <span className="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-50 text-slate-600 flex-shrink-0 tabular-nums" title="Horas de la semana">{horasSemana}h</span>
+        {esAdmin && rolHabilitado && onTrasladar && (
+          <button onClick={() => onTrasladar(emp)} className="w-8 h-8 grid place-items-center rounded-full text-slate-500 active:bg-slate-100 flex-shrink-0" title="Trasladar a otra área" aria-label={`Trasladar a ${emp.nombre} a otra área`}>
+            <ArrowRightLeft className="w-4 h-4" />
+          </button>
+        )}
         {esAdmin && (
           <button onClick={() => onCambio(emp)} className="w-8 h-8 grid place-items-center rounded-full text-amber-500 active:bg-amber-50 flex-shrink-0" title="Registrar cambio con historial" aria-label="Registrar cambio con historial">
             <FileText className="w-4 h-4" />

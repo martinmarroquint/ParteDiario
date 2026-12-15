@@ -9,13 +9,14 @@ import {
   Loader2, Search, Shield, ChevronDown, Check,
   Zap, Trash2, Copy, Repeat, ChevronUp, Plus, Minus, SaveIcon, Play, ChevronLeft, ChevronRight,
   UserPlus, X, Users, Building2, GraduationCap, Inbox,
-  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2, LayoutGrid
+  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2, LayoutGrid, ArrowRightLeft, UtensilsCrossed
 } from 'lucide-react';
 import { COLOR_PRIMARIO, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, soloHojasMes, hojaVecina, hojaDelMesActual, distanciaMeses, etiquetaDistancia, nombreMesLegible } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
 import Diferido, { diferido } from '../ui/Diferido';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
+const ModalRancho = diferido(() => import('./ModalRancho'));
 
 const TURNOS_RAPIDOS = Object.keys(TURNO_MAP);
 const TURNOS_LISTA = Object.values(TURNO_MAP).filter((v, i, a) => a.findIndex(t => t.codigo === v.codigo) === i);
@@ -276,6 +277,7 @@ const Encabezado = ({
   personalDisponible, busquedaPersonalAgregar, onBusquedaPersonalAgregarChange,
   onAgregarPersonal,
   onAplicarPatron, onCopiarFila, onAplicarPatronRotativo,
+  onTrasladarSeleccionados = null,
   onRegistrarDescanso,
   onAbrirAdminUsuarios = null,
   onAbrirMesaPartes = null,
@@ -331,6 +333,7 @@ const Encabezado = ({
   const [mostrarDias, setMostrarDias] = useState(false);
   const [mostrarRotacion, setMostrarRotacion] = useState(false);
   const [mostrarParteDiario, setMostrarParteDiario] = useState(false);
+  const [mostrarRancho, setMostrarRancho] = useState(false);
   const [patron, setPatron] = useState(['M', 'T', 'N']);
   const [inicio, setInicio] = useState(0);
   const [plantillas, setPlantillas] = useState(() => {
@@ -744,6 +747,10 @@ const Encabezado = ({
                 id: 'parte', texto: 'Parte diario', detalle: 'Quién está de turno hoy',
                 icono: CalendarDays, color: 'bg-teal-50 text-teal-700', onClick: () => setMostrarParteDiario(true),
               },
+              esAdmin && !esVisualizador && {
+                id: 'rancho', texto: 'Rancho del día', detalle: 'Relación en vivo · Excel',
+                icono: UtensilsCrossed, color: 'bg-orange-50 text-orange-700', onClick: () => setMostrarRancho(true),
+              },
               onAbrirMesaPartes && {
                 id: 'mesa', texto: 'Mesa de partes', detalle: 'Documentos y oficios',
                 icono: FileText, color: 'bg-amber-50 text-amber-700', onClick: onAbrirMesaPartes,
@@ -804,12 +811,13 @@ const Encabezado = ({
       </div>
 
       {/* ============================================================
-          SEGUNDA FILA: Buscador, turnos, AGREGAR PERSONAL
+          SEGUNDA FILA: Buscador, turno activo, agregar personal,
+          turnos rapidos, rotacion y acciones de la seleccion (una sola fila)
           ============================================================ */}
       {rolHabilitado && (esAdmin || esJefe || esVisualizador) && (
         <>
           <div className="px-5 py-2 border-t border-gray-100 bg-gray-50/50">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
               
               {/* Buscador */}
               {(esAdmin || esJefe || esVisualizador) && (
@@ -1002,27 +1010,14 @@ const Encabezado = ({
                 </div>
               )}
 
-              {seleccionadosSize > 0 && (
-                <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
-                  <span className="text-[10px] text-gray-500">{seleccionadosSize} seleccionado{seleccionadosSize > 1 ? 's' : ''}</span>
-                  <button onClick={onLimpiarSeleccion} className="h-7 px-2 text-[10px] font-medium text-gray-400 hover:text-gray-600 hover:bg-white rounded-lg border border-transparent hover:border-gray-200 transition-all">Cancelar</button>
-                </div>
-              )}
-            </div>
-          </div>
+              {(esAdmin || esJefe) && onToggleAgregar && <div className="w-px h-5 bg-gray-300 flex-shrink-0" />}
 
-          {/* ============================================================
-              TERCERA FILA: Acciones rápidas
-              ============================================================ */}
-          <div className="px-5 py-1.5 border-t border-gray-100">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              
-              {/* Turnos Rapidos */}
+              {/* Turnos Rapidos (misma fila que el buscador) */}
               <div className="relative flex-shrink-0" data-tour="tour-turnos-rapidos">
                 <button 
                   id="btn-turnos-rapidos"
                   onClick={() => { setMostrarDias(!mostrarDias); setMostrarRotacion(false); }}
-                  className={`h-7 px-3 text-[10px] font-medium rounded-lg border flex items-center gap-1.5 transition-all whitespace-nowrap ${
+                  className={`h-8 px-3 text-[11px] font-medium rounded-lg border flex items-center gap-1.5 transition-all whitespace-nowrap ${
                     mostrarDias ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50 hover:border-gray-300'
                   }`}
                 >
@@ -1062,7 +1057,7 @@ const Encabezado = ({
                   id="btn-rotacion"
                   onClick={() => { setMostrarRotacion(!mostrarRotacion); setMostrarDias(false); }}
                   disabled={seleccionadosSize === 0 || diasAfectados.length === 0}
-                  className={`h-7 px-3 text-[10px] font-medium rounded-lg border flex items-center gap-1.5 transition-all disabled:opacity-40 whitespace-nowrap ${
+                  className={`h-8 px-3 text-[11px] font-medium rounded-lg border flex items-center gap-1.5 transition-all disabled:opacity-40 whitespace-nowrap ${
                     mostrarRotacion ? 'bg-emerald-50 text-emerald-700 border-emerald-300' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50 hover:border-gray-300'
                   }`}
                 >
@@ -1164,25 +1159,34 @@ const Encabezado = ({
                 )}
               </div>
 
+              {/* Acciones de la seleccion: a la derecha de la misma fila */}
               {seleccionadosSize > 0 && (
-                <>
+                <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
+                  <span className="text-[10px] text-gray-500 whitespace-nowrap">{seleccionadosSize} seleccionado{seleccionadosSize > 1 ? 's' : ''}</span>
+                  <button onClick={onLimpiarSeleccion} className="h-8 px-2 text-[11px] font-medium text-gray-400 hover:text-gray-600 hover:bg-white rounded-lg border border-transparent hover:border-gray-200 transition-all">Cancelar</button>
                   <div className="w-px h-5 bg-gray-300 flex-shrink-0" />
                   <button onClick={onAplicarPatron} disabled={diasAfectados.length === 0}
-                    className="h-7 px-3 text-[10px] font-semibold text-white rounded-lg disabled:opacity-40 flex items-center gap-1.5 whitespace-nowrap transition-all hover:opacity-90 flex-shrink-0"
+                    className="h-8 px-3 text-[11px] font-semibold text-white rounded-lg disabled:opacity-40 flex items-center gap-1.5 whitespace-nowrap transition-all hover:opacity-90 flex-shrink-0"
                     style={{ backgroundColor: COLOR_PRIMARIO }}>
                     <Zap className="w-3 h-3 flex-shrink-0" /> Aplicar {turnoActivo}
                   </button>
                   {seleccionadosSize > 1 && (
                     <button onClick={onCopiarFila} 
-                      className="h-7 px-2.5 text-[10px] font-medium text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
+                      className="h-8 px-2.5 text-[11px] font-medium text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
                       <Copy className="w-3 h-3 flex-shrink-0" /> Copiar fila
                     </button>
                   )}
+                  {onTrasladarSeleccionados && (
+                    <button onClick={onTrasladarSeleccionados}
+                      className="h-8 px-2.5 text-[11px] font-medium text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
+                      <ArrowRightLeft className="w-3 h-3 flex-shrink-0" /> Trasladar
+                    </button>
+                  )}
                   <button onClick={onLimpiarTurnos} 
-                    className="h-7 px-2.5 text-[10px] font-medium text-red-500 bg-white border border-red-200 rounded-lg hover:bg-red-50 hover:text-red-600 flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
+                    className="h-8 px-2.5 text-[11px] font-medium text-red-500 bg-white border border-red-200 rounded-lg hover:bg-red-50 hover:text-red-600 flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
                     <Trash2 className="w-3 h-3 flex-shrink-0" /> Limpiar turnos
                   </button>
-                </>
+                </div>
               )}
             </div>
           </div>
@@ -1228,6 +1232,9 @@ const Encabezado = ({
         isOpen={mostrarParteDiario}
         onClose={() => setMostrarParteDiario(false)}
       />
+    </Diferido>
+    <Diferido abierto={mostrarRancho}>
+      <ModalRancho onClose={() => setMostrarRancho(false)} />
     </Diferido>
     </>
   );
