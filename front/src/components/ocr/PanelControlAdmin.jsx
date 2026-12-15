@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import {
   hojaDelMesActual, postToAppsScript, colorUsuario, etiquetaHoja, leerEstadosDelMes, areaBloqueadaEn,
-  MESES, parseHoja, soloHojasMes, aniosDeHojas, nombreHoja, hojaVecina,
+  MESES, parseHoja, soloHojasMes, aniosDeHojas, nombreHoja, hojaVecina, getSheetMetadata,
 } from './constantes';
 import apiClient from './services/apiClient';
 import ModalBase, { claseInput } from '../ui/ModalBase';
@@ -109,6 +109,20 @@ const SelectorMes = ({ hojas, valor, onCambiar, deshabilitado }) => {
   );
 };
 
+// Respaldo si no se pudo leer la lista de pestanas del libro: 12 meses atras y
+// 12 adelante del mes actual, para que el admin igual pueda navegar.
+const ventanaDeMeses = () => {
+  const hoy = parseHoja(hojaDelMesActual());
+  if (!hoy) return [hojaDelMesActual()];
+  const lista = [];
+  for (let d = -12; d <= 12; d++) {
+    const t = hoy.anio * 12 + (hoy.mes - 1) + d;
+    const h = nombreHoja((t % 12) + 1, Math.floor(t / 12));
+    if (parseHoja(h)) lista.push(h);
+  }
+  return lista;
+};
+
 const FILTROS = [
   { k: 'todas', label: 'Todas' },
   { k: 'disponibles', label: 'Disponibles' },
@@ -143,7 +157,35 @@ const PanelControlAdmin = ({ isOpen, onClose, areas = [], config, onActualizar, 
     prevIsOpen.current = isOpen;
   }, [isOpen, hojaSeleccionada]);
 
-  const opcionesMes = hojasDisponibles.length > 0 ? hojasDisponibles : [mesTrabajoTmp || hojaDelMesActual()];
+  // Lista de meses del selector. Antes, si el padre no habia logrado leer las
+  // pestanas (frecuente en el celular con red lenta), el selector quedaba con
+  // UN solo mes y las flechas/meses salian deshabilitados. Ahora el panel la
+  // vuelve a pedir al abrirse y, si tampoco puede, usa una ventana de +-12 meses.
+  const [hojasPropias, setHojasPropias] = useState([]);
+  const [sinListaMeses, setSinListaMeses] = useState(false);
+  const hojasPadre = useMemo(() => soloHojasMes(hojasDisponibles), [hojasDisponibles]);
+  useEffect(() => {
+    if (!isOpen || hojasPadre.length > 1 || hojasPropias.length > 1) return undefined;
+    let vivo = true;
+    setSinListaMeses(false);
+    (async () => {
+      try {
+        const lista = soloHojasMes(await getSheetMetadata());
+        if (!vivo) return;
+        if (lista.length > 1) setHojasPropias(lista); else setSinListaMeses(true);
+      } catch (e) {
+        console.error('Control de areas: no se pudo leer la lista de meses:', e);
+        if (vivo) setSinListaMeses(true);
+      }
+    })();
+    return () => { vivo = false; };
+  }, [isOpen, hojasPadre.length, hojasPropias.length]);
+
+  const opcionesMes = hojasPadre.length > 1 ? hojasPadre
+    : hojasPropias.length > 1 ? hojasPropias
+      : sinListaMeses ? ventanaDeMeses()
+        : (hojasPadre.length ? hojasPadre : [mesTrabajoTmp || hojaDelMesActual()]);
+  const usandoRespaldoMeses = sinListaMeses && hojasPadre.length <= 1 && hojasPropias.length <= 1;
 
   // Refs para que la carga NO se repita cada vez que el padre re-renderiza con
   // otra identidad de `areas`/`onActualizar`: antes, al bloquear un area el
@@ -342,6 +384,9 @@ const PanelControlAdmin = ({ isOpen, onClose, areas = [], config, onActualizar, 
               <CalendarDays className="w-3.5 h-3.5" /> Mes que va a controlar
             </p>
             <SelectorMes hojas={opcionesMes} valor={mesTrabajo} onCambiar={setMesTrabajoTmp} deshabilitado={guardando} />
+            {usandoRespaldoMeses && (
+              <p className="mt-2 text-[11px] text-amber-700">No se pudo leer qué meses existen en el libro; se muestran 12 meses atrás y 12 adelante.</p>
+            )}
             {distintoDelPanel && (
               <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
                 <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-px" />

@@ -1004,7 +1004,7 @@ const PanelOCRContent = () => {
       </Diferido>
 
       <Diferido abierto={isAdmin && mostrarAdminUsuarios}>
-        <PanelAdminUsuariosOCR isOpen onClose={cerrarAdminUsuarios} />
+        <PanelAdminUsuariosOCR isOpen onClose={cerrarAdminUsuarios} areasSistema={areas} />
       </Diferido>
 
       {/* Tour Guiado */}

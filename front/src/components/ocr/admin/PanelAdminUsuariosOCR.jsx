@@ -65,7 +65,7 @@ Object.entries(ROL_NUM_A_STRING).forEach(([num, str]) => {
 });
 // ============================================================
 
-const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
+const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
   // ============================================================
   // ESTADO
   // ============================================================
@@ -131,8 +131,11 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
       // allSettled: si falla el padron, la lista de USUARIOS igual se muestra
       // (antes un fallo del padron dejaba el panel sin usuarios y no se
       // podia cambiar usuario/contrasena).
+      // El padron se reintenta una vez (Google a veces tarda en la red movil).
+      const padronConReintento = () => apiClient.getPadron()
+        .catch(() => new Promise(r => setTimeout(r, 1500)).then(() => apiClient.getPadron()));
       const [resPadron, resUsuarios] = await Promise.allSettled([
-        apiClient.getPadron(),
+        padronConReintento(),
         adminUsuariosService.obtenerUsuarios(),
       ]);
       if (resUsuarios.status === 'rejected') throw resUsuarios.reason;
@@ -301,9 +304,18 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
     return { total, conUsuario, sinUsuario, porRol, activos, inactivos };
   }, [personal, usuarios, buscarUsuario]);
 
+  // Areas para asignar. Antes salian SOLO del padron: si su lectura fallaba
+  // (comun en el celular) la lista quedaba vacia y no se podia asignar areas.
+  // Ahora se unen el padron, las areas que ya conoce el sistema y las que ya
+  // tienen asignadas los usuarios.
   const areasDisponibles = useMemo(() => {
-    return [...new Set(personal.map(p => p.area).filter(Boolean))].sort();
-  }, [personal]);
+    const todas = [
+      ...personal.map(p => p.area),
+      ...(areasSistema || []),
+      ...usuarios.flatMap(u => [...(u.areas || []), ...(u.areas_consulta || [])]),
+    ].map(a => String(a || '').trim()).filter(a => a && a !== 'TODAS');
+    return [...new Set(todas)].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [personal, areasSistema, usuarios]);
 
   const gradosDisponibles = useMemo(() => {
     return [...new Set(personal.map(p => p.grado).filter(Boolean))].sort();

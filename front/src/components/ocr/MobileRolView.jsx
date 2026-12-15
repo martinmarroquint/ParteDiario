@@ -383,21 +383,32 @@ const MobileRolView = ({
   // ============================================
   // CARGA DE HOJAS
   // ============================================
-  const cargarHojas = useCallback(async () => {
+  // Se reintenta si falla: antes un solo fallo (red movil lenta) dejaba la
+  // lista de meses vacia toda la sesion y el Control de areas no navegaba.
+  const reintentoHojasRef = useRef(null);
+  useEffect(() => () => clearTimeout(reintentoHojasRef.current), []);
+  const cargarHojas = useCallback(async (intento = 0) => {
     try {
       const h = await getSheetMetadata();
       const hMeses = soloHojasMes(h);
+      if (!hMeses.length) throw new Error('El libro no devolvio pestanas de mes');
       setHojasDisponibles(hMeses);
 
       // Apps Script health check eliminado — el backend maneja las escrituras
       setAppsScriptError('');
 
-      const hojaElegida = hojaInicialParaArea(areaAsignada, hMeses);
+      const hojaElegida = hojaInicialParaArea(areaAsignada, {}, hMeses);
       setConfig(prev => {
         if (prev.sheetName === hojaElegida) return prev;
         return { ...prev, sheetName: hojaElegida };
       });
-    } catch (e) { console.error('Error al cargar hojas:', e); }
+    } catch (e) {
+      console.error('Error al cargar hojas:', e);
+      if (intento < 4) {
+        clearTimeout(reintentoHojasRef.current);
+        reintentoHojasRef.current = setTimeout(() => cargarHojas(intento + 1), 3000 * (intento + 1));
+      }
+    }
   }, [areaAsignada]);
 
   useEffect(() => {
@@ -556,13 +567,16 @@ const MobileRolView = ({
     const handleDesbloqueo = (e) => {
       if (!esVisualizador && e.detail.area === areaAsignada) {
         setRolHabilitado(true);
+        // Igual que en PC: guardar el desbloqueo localmente. Si la recarga no
+        // corre (ya habia una en curso), el estado guardado no queda "bloqueado".
+        actualizarEstadoArea(areaAsignada, false);
         cargadoRef.current = false;
         cargarDatos();
       }
     };
     window.addEventListener('area-desbloqueada', handleDesbloqueo);
     return () => window.removeEventListener('area-desbloqueada', handleDesbloqueo);
-  }, [areaAsignada, cargarDatos, esVisualizador]);
+  }, [areaAsignada, cargarDatos, esVisualizador, actualizarEstadoArea]);
 
   // ============================================
   // SOLICITUD APROBADA
@@ -1111,9 +1125,11 @@ const MobileRolView = ({
 
   const handleActualizarEstados = useCallback((ne) => {
     localStorage.setItem(`${STORAGE_ESTADOS}_${hojaSeleccionada}`, JSON.stringify(ne));
-    if (ne[areaAsignada] === true && !esAdmin) setRolHabilitado(false);
-    else if ((ne[areaAsignada] === false || ne[areaAsignada] === undefined) && !esAdmin) setRolHabilitado(true);
-  }, [hojaSeleccionada, areaAsignada, esAdmin]);
+    // El visualizador siempre queda en solo lectura, aunque se desbloquee el area.
+    if (esAdmin || esVisualizador) return;
+    if (ne[areaAsignada] === true) setRolHabilitado(false);
+    else if (ne[areaAsignada] === false || ne[areaAsignada] === undefined) setRolHabilitado(true);
+  }, [hojaSeleccionada, areaAsignada, esAdmin, esVisualizador]);
 
   useEffect(() => {
     const handleRegistrarCambios = async (e) => {
@@ -1769,6 +1785,7 @@ const MobileRolView = ({
             isOpen={mostrarPanelAdmin} onClose={() => setMostrarPanelAdmin(false)}
             areas={todasLasAreas} config={config} onActualizar={handleActualizarEstados}
             hojaSeleccionada={hojaSeleccionada} hojasDisponibles={hojasDisponibles}
+            areaAdmin={areaAsignada}
           />
         </Diferido>
       )}
@@ -1845,6 +1862,7 @@ const MobileRolView = ({
           <PanelAdminUsuariosOCR
             isOpen={mostrarAdminUsuarios}
             onClose={() => setMostrarAdminUsuarios(false)}
+            areasSistema={todasLasAreas}
           />
         </Diferido>
       )}
