@@ -23,6 +23,7 @@ import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalido
 import apiClient from './services/apiClient';
 import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea } from './services/rolMes';
 import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
+import AvisoMesLejano from './AvisoMesLejano';
 import { descansosService } from './services/descansosService';
 import { colaGuardado } from './services/colaGuardado';
 import { escucharCambios } from './services/tiempoReal';
@@ -1403,6 +1404,11 @@ const PanelTrabajo = ({
       )}
       {appsScriptError && <div className="px-4 py-2.5 text-center text-xs font-medium print:hidden bg-amber-50 border-b border-amber-300 flex items-center justify-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0"/><span className="text-amber-800"><strong>Apps Script:</strong> {appsScriptError}</span></div>}
 
+      {/* Quien edita: aviso si el mes esta lejos del actual (mes equivocado) */}
+      {!esUsuario && !vistaPropia && !esVisualizador && (
+        <AvisoMesLejano hoja={hojaSeleccionada} hojasDisponibles={hojasDisponibles}
+          onIr={(h) => handleHojaChange({ target: { value: h } })} />
+      )}
       <FranjaGuardiaWeb personal={todoElPersonal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
         areaInicial={areaEfectiva && areaEfectiva !== 'TODAS' ? areaEfectiva : ''} />
 

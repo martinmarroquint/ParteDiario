@@ -91,7 +91,7 @@ const VistaUsuario = ({
     : onMesChange && onMesChange({ target: { value: m } });
   const irAAnio = (a) => {
     if (!porPestanas) { onAnioChange && onAnioChange({ target: { value: a } }); return; }
-    const h = hojaParaAnio(hojasDisponibles, a, mesSeleccionado);
+    const h = hojaParaAnio(hojasDisponibles, a, anioSeleccionado);
     if (h) onCambiarHoja(h);
   };
   const mover = (dir) => {

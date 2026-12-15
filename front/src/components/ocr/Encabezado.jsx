@@ -11,10 +11,9 @@ import {
   UserPlus, X, Users, Building2, GraduationCap, Inbox,
   UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays
 } from 'lucide-react';
-import { COLOR_PRIMARIO, MESES, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, parseHoja, aniosDeHojas, mesesDeAnio, hojaParaAnio, nombreHoja } from './constantes';
+import { COLOR_PRIMARIO, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, soloHojasMes, hojaVecina, hojaDelMesActual, distanciaMeses, etiquetaDistancia, nombreMesLegible } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
 import Diferido, { diferido } from '../ui/Diferido';
-import { ahoraLima } from '../../utils/fechaLima';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
 
@@ -226,19 +225,18 @@ const Encabezado = ({
   rolGuardado = false,
   usuariosActivos = []
 }) => {
-  // Navegacion por ANIO + MES, solo con las pestanas que existen en el libro.
-  const hojaActualInfo = parseHoja(hojaSeleccionada);
-  const anioHoja = hojaActualInfo?.anio || ahoraLima().getFullYear();
-  const opcionesAniosHoja = aniosDeHojas(hojasDisponibles).map(a => ({ value: a, label: String(a) }));
-  const opcionesMesesHoja = mesesDeAnio(hojasDisponibles, anioHoja).map(m => ({ value: m, label: MESES[m - 1] }));
-  const cambiarAnioHoja = (a) => {
-    const h = hojaParaAnio(hojasDisponibles, a, hojaActualInfo?.mes);
-    if (h && h !== hojaSeleccionada) onHojaChange({ target: { value: h } });
-  };
-  const cambiarMesHoja = (m) => {
-    const h = nombreHoja(m, anioHoja);
-    if (h && h !== hojaSeleccionada) onHojaChange({ target: { value: h } });
-  };
+  // Navegacion SECUENCIAL por meses (‹ Diciembre 2026 ›): la flecha
+  // siguiente de diciembre lleva a enero del anio siguiente. Antes habia un
+  // selector de Mes y otro de Anio, y cambiar el anio conservaba el mes
+  // (DICIEMBRE 2026 -> DICIEMBRE 2027): se llenaba el mes equivocado.
+  const opcionesHojas = soloHojasMes(hojasDisponibles).map(h => {
+    const etiqueta = etiquetaDistancia(distanciaMeses(h));
+    return { value: h, label: `${nombreMesLegible(h)}${etiqueta ? ` · ${etiqueta}` : ''}` };
+  });
+  const hojaAnterior = hojaVecina(hojasDisponibles, hojaSeleccionada, -1);
+  const hojaSiguiente = hojaVecina(hojasDisponibles, hojaSeleccionada, 1);
+  const hojaHoy = hojaDelMesActual();
+  const irAHoja = (h) => { if (h && h !== hojaSeleccionada) onHojaChange({ target: { value: h } }); };
 
   // Dedupe defensivo: aunque el dato traiga el area repetida, se muestra una vez.
   const areasJefeUnicas = [...new Map(
@@ -465,23 +463,35 @@ const Encabezado = ({
             </div>
           )}
 
-          {/* Selector de Anio + Mes - Admin, Jefes y Visualizador */}
+          {/* Navegador de mes secuencial - Admin, Jefes y Visualizador */}
           {(esAdmin || esJefe || esVisualizador) && (
-            <div className="flex-shrink-0 flex items-center gap-1">
+            <div className="flex-shrink-0 flex items-center gap-1" aria-label="Mes del rol">
+              <button type="button" onClick={() => irAHoja(hojaAnterior)} disabled={!hojaAnterior || cargando || guardando}
+                aria-label={hojaAnterior ? `Mes anterior: ${nombreMesLegible(hojaAnterior)}` : 'Mes anterior'}
+                title={hojaAnterior ? nombreMesLegible(hojaAnterior) : ''}
+                className="h-8 w-8 grid place-items-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-30">
+                <ChevronLeft className="w-4 h-4" />
+              </button>
               <SelectPersonalizado
-                value={hojaActualInfo?.mes}
-                onChange={cambiarMesHoja}
-                opciones={opcionesMesesHoja}
+                value={hojaSeleccionada}
+                onChange={irAHoja}
+                opciones={opcionesHojas}
                 placeholder="Mes"
                 disabled={cargando || guardando}
               />
-              <SelectPersonalizado
-                value={anioHoja}
-                onChange={cambiarAnioHoja}
-                opciones={opcionesAniosHoja}
-                placeholder="Año"
-                disabled={cargando || guardando || opcionesAniosHoja.length < 2}
-              />
+              <button type="button" onClick={() => irAHoja(hojaSiguiente)} disabled={!hojaSiguiente || cargando || guardando}
+                aria-label={hojaSiguiente ? `Mes siguiente: ${nombreMesLegible(hojaSiguiente)}` : 'Mes siguiente'}
+                title={hojaSiguiente ? nombreMesLegible(hojaSiguiente) : ''}
+                className="h-8 w-8 grid place-items-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-30">
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              {hojaSeleccionada !== hojaHoy && hojasDisponibles.includes(hojaHoy) && (
+                <button type="button" onClick={() => irAHoja(hojaHoy)} disabled={cargando || guardando}
+                  className="h-8 px-2.5 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
+                  style={{ backgroundColor: COLOR_PRIMARIO }}>
+                  Mes actual
+                </button>
+              )}
             </div>
           )}
 

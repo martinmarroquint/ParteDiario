@@ -46,6 +46,7 @@ import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import apiClient from './services/apiClient';
 import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea } from './services/rolMes';
 import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
+import AvisoMesLejano from './AvisoMesLejano';
 import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import Diferido, { diferido } from '../ui/Diferido';
@@ -1176,6 +1177,7 @@ const MobileRolView = ({
   );
 
   const cabecera = ({ titulo, subtitulo, icono = null, atras = null, mostrarHoy, derecha = null }) => (
+    <>
     <header className="text-white px-3 pb-3 pt-[max(env(safe-area-inset-top),10px)]" style={{ background: `linear-gradient(160deg, ${COLOR_PRIMARIO} 0%, #12704a 100%)` }}>
       <div className="flex items-center gap-1.5">
         {atras && (
@@ -1204,6 +1206,12 @@ const MobileRolView = ({
         />
       </div>
     </header>
+    {/* Quien edita: aviso si el mes esta lejos del actual (mes equivocado) */}
+    {!esUsuario && !vistaPropia && !esVisualizador && (
+      <AvisoMesLejano hoja={hojaSeleccionada} hojasDisponibles={hojasDisponibles}
+        onIr={(h) => { const p = parseHoja(h); if (p) resetNavegacion(p.mes, p.anio); }} />
+    )}
+    </>
   );
 
   const hojasComunes = (

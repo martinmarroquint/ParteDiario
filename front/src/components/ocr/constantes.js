@@ -226,10 +226,35 @@ export const hojaVecina = (hojas, hoja, direccion) => {
 };
 
 /** Al cambiar de anio: el mismo mes si existe; si no, el primero disponible. */
-export const hojaParaAnio = (hojas, anio, mesPreferido) => {
+/**
+ * Pestana al cambiar de ANIO, en forma SECUENCIAL: hacia adelante cae en el
+ * primer mes del anio (enero) y hacia atras en el ultimo (diciembre).
+ * Antes se conservaba el mes: desde DICIEMBRE 2026, elegir 2027 llevaba a
+ * DICIEMBRE 2027 y se llenaba el mes equivocado.
+ * `anioDesde`: anio que se esta viendo (sin el, primer mes del anio).
+ */
+export const hojaParaAnio = (hojas, anio, anioDesde = null) => {
   const meses = mesesDeAnio(hojas, anio);
   if (!meses.length) return null;
-  return nombreHoja(meses.includes(Number(mesPreferido)) ? mesPreferido : meses[0], anio);
+  const haciaAtras = anioDesde != null && Number(anio) < Number(anioDesde);
+  return nombreHoja(haciaAtras ? meses[meses.length - 1] : meses[0], anio);
+};
+
+/** Meses entre la pestana y el mes en curso (hora de Lima): 0 = en curso, 1 = proximo... */
+export const distanciaMeses = (hoja) => {
+  const p = parseHoja(hoja);
+  if (!p) return 0;
+  const h = ahoraLima();
+  return (p.anio * 12 + p.mes) - (h.getFullYear() * 12 + h.getMonth() + 1);
+};
+
+/** 'mes en curso' / 'proximo mes' / 'mes anterior' / '' */
+export const etiquetaDistancia = (d) => (d === 0 ? 'mes en curso' : d === 1 ? 'próximo mes' : d === -1 ? 'mes anterior' : '');
+
+/** "DICIEMBRE 2027" -> "Diciembre 2027" */
+export const nombreMesLegible = (hoja) => {
+  const p = parseHoja(hoja);
+  return p ? `${MESES[p.mes - 1]} ${p.anio}` : String(hoja || '');
 };
 
 // Hoja-mes de la fecha actual (el 1 de enero de 2027 ya es "ENERO 2027").
