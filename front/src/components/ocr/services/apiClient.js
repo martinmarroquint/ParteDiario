@@ -487,6 +487,11 @@ class ApiClient {
     return this.get('/vacaciones/saldo', { anio });
   }
 
+  /** Borrador del rol de un mes para un area (no escribe; solo sugiere celdas vacias). */
+  async getBorrador(hoja, area) {
+    return this.get('/roles/borrador', { hoja, area });
+  }
+
   /** Descansos medicos del anio por persona (solo jefes y administrador). */
   async getReporteDescansos(anio) {
     return this.get('/descansos/reporte-anual', { anio });

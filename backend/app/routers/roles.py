@@ -11,6 +11,8 @@ from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_jefe_or_admin
 from app.models.user import User
 from app.utils.turnos import catalogo as catalogo_turnos, turnos_desde_bd
+from app.utils.hojas import nombre_hoja, parse_hoja
+from app.services.borrador_rol import generar_borrador, _norm as _norm_area
 
 router = APIRouter(prefix="/roles", tags=["Roles de Servicio"])
 
@@ -113,6 +115,47 @@ async def desfinalizar_rol(
     
     result = await role_service.desfinalizar_rol(data.mes, data.anio, data.area)
     return result
+
+
+@router.get("/borrador")
+async def get_borrador(
+    hoja: str = Query(..., description="Pestana destino, p. ej. 'ENERO 2027'"),
+    area: str = Query(..., min_length=2),
+    current_user: User = Depends(require_jefe_or_admin),
+):
+    """Borrador del rol de `hoja` para `area`, continuando el patron de cada
+    persona desde los meses anteriores. Solo para celdas vacias; no escribe
+    nada (el panel lo aplica tras la revision del jefe)."""
+    info = parse_hoja(hoja)
+    if not info:
+        raise HTTPException(status_code=400, detail="Pestana invalida")
+    roles = current_user.roles or []
+    if 4 not in roles:
+        mias = {_norm_area(a) for a in (current_user.areas or [])}
+        if _norm_area(area) not in mias:
+            raise HTTPException(status_code=403, detail="Solo puede preparar el borrador de su area")
+    mes, anio = info
+    m1, a1 = (12, anio - 1) if mes == 1 else (mes - 1, anio)
+    m2, a2 = (12, a1 - 1) if m1 == 1 else (m1 - 1, a1)
+    try:
+        destino = await sheets_service.get_range(hoja, "A:AJ")
+        anterior = await sheets_service.get_range(nombre_hoja(m1, a1), "A:AJ", ttl=300)
+    except Exception:
+        raise HTTPException(status_code=503, detail="No se pudieron leer los meses del rol. Intente de nuevo.")
+    if not anterior or len(anterior) < 2:
+        raise HTTPException(status_code=404, detail=f"No hay rol de {nombre_hoja(m1, a1)} para tomar el patron")
+    try:
+        anterior2 = await sheets_service.get_range(nombre_hoja(m2, a2), "A:AJ", ttl=300)
+    except Exception:
+        anterior2 = None
+    personas = generar_borrador(
+        (anio, mes, destino), (a1, m1, anterior), (a2, m2, anterior2) if anterior2 else None, area,
+    )
+    return {
+        "hoja": hoja, "area": area,
+        "desde": [nombre_hoja(m1, a1)] + ([nombre_hoja(m2, a2)] if anterior2 else []),
+        "personas": personas,
+    }
 
 
 @router.get("/turnos")

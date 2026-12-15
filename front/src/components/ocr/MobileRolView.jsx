@@ -12,7 +12,7 @@ import {
   Search, X, Save, CheckCircle2, AlertTriangle, User, Loader2, Shield, FileText, Inbox,
   History, RefreshCw, XCircle, Trash2, ArrowLeft, Repeat, Stethoscope, LayoutGrid,
   ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer, Info, Lock, Eye,
-  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck
+  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck, Wand2
 } from 'lucide-react';
 import {
   SEMANA, slotsSemana as calcularSlotsSemana, semanaInicial, semanaDelDia, totalSemanasMes, rangoSemana,
@@ -58,6 +58,7 @@ const ModalSolicitudCambioTurno = diferido(() => import('./ModalSolicitudCambioT
 const ModalAusencias = diferido(() => import('./ModalAusencias'));
 const ModalSaldoVacaciones = diferido(() => import('./SaldoVacaciones'));
 const ModalReporteDescansos = diferido(() => import('./ReporteDescansos'));
+const ModalBorradorRol = diferido(() => import('./BorradorRol'));
 const CalculadoraTurnos = diferido(() => import('./CalculadoraTurnos'));
 const TarjetaMiSaldo = diferido(() => import('./SaldoVacaciones').then(m => ({ default: m.TarjetaMiSaldo })));
 const PanelControlAdmin = diferido(() => import('./PanelControlAdmin'));
@@ -199,6 +200,7 @@ const MobileRolView = ({
   const [mostrarAusencias, setMostrarAusencias] = useState(false);
   const [mostrarSaldo, setMostrarSaldo] = useState(false);
   const [mostrarDescansos, setMostrarDescansos] = useState(false);
+  const [mostrarBorrador, setMostrarBorrador] = useState(false);
   const [confirmarIncompleto, avisoIncompleto] = useConfirmarRolIncompleto();
   const [calculadoraAbierta, setCalculadoraAbierta] = useState(false);
   const [toast, setToast] = useState(null);
@@ -892,6 +894,23 @@ const MobileRolView = ({
 
   const handleAbrirModalCambio = useCallback((emp) => { setTrabajadorSeleccionado(emp); setModalCambioAbierto(true); }, []);
 
+  // Borrador del mes: sugerencias por persona, solo para celdas vacias.
+  const areaBorrador = esAdmin ? (filtroArea && filtroArea !== 'TODAS' ? filtroArea : '') : areaAsignada;
+  const empDeBorrador = useCallback((p) => (p.dni && personalRef.current.find(e => e.dni === p.dni))
+    || personalRef.current.find(e => e.fila === p.fila), []);
+  const aplicarBorrador = useCallback((personas) => {
+    const cambios = [];
+    personas.forEach((p) => {
+      const emp = empDeBorrador(p);
+      if (!emp) return;
+      Object.entries(p.sugerencias || {}).forEach(([dia, codigo]) => {
+        if (!turnosRef.current?.[emp.id]?.[Number(dia)]) cambios.push({ empId: emp.id, dia: Number(dia), codigo });
+      });
+    });
+    const n = aplicarCeldas(cambios);
+    mostrarToast(n ? `Borrador aplicado: ${n} celdas. Revise antes de finalizar.` : 'No quedaban celdas vacías', n ? 'success' : 'info');
+  }, [empDeBorrador, aplicarCeldas, mostrarToast]);
+
   // ============================================
   // REGISTRAR CAMBIO DE TURNO (async para evitar lock contention con guardarCelda)
   // ============================================
@@ -1154,6 +1173,10 @@ const MobileRolView = ({
     { icono: ClipboardList, texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
     !esUsuario && { icono: Umbrella, texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
     !esUsuario && { icono: CalendarCheck, texto: `Saldo de vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
+    (esAdmin || esJefe) && !esVisualizador && rolHabilitado && { icono: Wand2, texto: 'Borrador del mes (sugerido)', onClick: () => {
+      if (!areaBorrador) { mostrarToast('Elija un área en el filtro para preparar su borrador', 'info'); return; }
+      setMostrarBorrador(true);
+    } },
     (esAdmin || esJefe) && !esVisualizador && { icono: Stethoscope, texto: `Descansos médicos ${anioSeleccionado}`, onClick: () => setMostrarDescansos(true) },
     !esUsuario && { icono: Calculator, texto: 'Calculadora de turnos', onClick: () => setCalculadoraAbierta(true) },
     { icono: Printer, texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
@@ -1228,6 +1251,12 @@ const MobileRolView = ({
           areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
       </Diferido>
       {avisoIncompleto}
+      <Diferido abierto={mostrarBorrador}>
+        <ModalBorradorRol isOpen={mostrarBorrador} onClose={() => setMostrarBorrador(false)}
+          hoja={hojaSeleccionada} area={areaBorrador}
+          turnosActuales={(p) => { const e = empDeBorrador(p); return e ? turnos[e.id] : {}; }}
+          onAplicar={aplicarBorrador} />
+      </Diferido>
       <Diferido abierto={mostrarDescansos}>
         <ModalReporteDescansos isOpen={mostrarDescansos} onClose={() => setMostrarDescansos(false)} anio={anioSeleccionado}
           areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />

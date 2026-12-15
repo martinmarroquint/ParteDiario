@@ -36,6 +36,7 @@ const ModalSolicitudCambioTurno = diferido(() => import('./ModalSolicitudCambioT
 const ModalDescansoMedico = diferido(() => import('./ModalDescansoMedico'));
 const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
 const ModalHistorial = diferido(() => import('./ModalHistorial'));
+const ModalBorradorRol = diferido(() => import('./BorradorRol'));
 const CalculadoraTurnos = diferido(() => import('./CalculadoraTurnos'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
@@ -1243,6 +1244,30 @@ const PanelTrabajo = ({
   };
 
   const [confirmarIncompleto, avisoIncompleto] = useConfirmarRolIncompleto();
+
+  // Borrador del mes (sugerencias por persona; solo celdas vacias).
+  const [mostrarBorrador, setMostrarBorrador] = useState(false);
+  const puedeBorrador = puedeEditar && !!areaEfectiva && areaEfectiva !== 'TODAS';
+  const empDeBorrador = (p) => (p.dni && todoElPersonal.find(e => e.dni === p.dni)) || todoElPersonal.find(e => e.fila === p.fila);
+  const aplicarBorrador = (personas) => {
+    const cambios = [];
+    personas.forEach((p) => {
+      const emp = empDeBorrador(p);
+      if (!emp) return;
+      Object.entries(p.sugerencias || {}).forEach(([dia, codigo]) => {
+        const d = Number(dia);
+        if (!turnos[emp.id]?.[d]) cambios.push({ emp, d, codigo }); // nunca pisa lo ya cargado
+      });
+    });
+    if (!cambios.length) { mostrarMensajeTemporal('error', 'No quedaban celdas vacías para aplicar', 3000); return; }
+    setTurnos(prev => {
+      const n = { ...prev };
+      cambios.forEach(({ emp, d, codigo }) => { n[emp.id] = { ...(n[emp.id] || {}), [d]: codigo }; });
+      return n;
+    });
+    cambios.forEach(({ emp, d, codigo }) => guardarCeldaInmediato(emp.fila, d, codigo));
+    mostrarMensajeTemporal('success', `Borrador aplicado: ${cambios.length} celdas. Revise y ajuste antes de entregar.`, 6000);
+  };
   const handleConfirmarVistaPrevia = async () => { setMostrarVistaPrevia(false); await handleGuardar(); };
   const handleFinalizar = async () => { if (esAdmin) { await handleGuardar(); return; } if (!window.confirm('Finalizar y guardar el rol? Una vez guardado no podra editarlo.')) return; await handleGuardar(); };
   const handleHabilitar = () => { if (!esAdmin) { mostrarMensajeTemporal('error', 'Solo el administrador puede habilitar.'); return; } if (!window.confirm('Habilitar edicion?')) return; setRolHabilitado(true); actualizarEstadoArea(areaEfectiva, false); desmarcarArea(); setRolGuardado(false); mostrarMensajeTemporal('success', 'Rol habilitado para edicion'); };
@@ -1301,6 +1326,7 @@ const PanelTrabajo = ({
         onFinalizar={handleFinalizar}
         onHabilitar={handleHabilitar}
         onGuardar={handleGuardar}
+        onBorrador={puedeBorrador ? () => setMostrarBorrador(true) : null}
         onImprimir={handleAbrirImpresion}
         onSalir={onSalir}
         onPanelAdmin={esAdmin ? () => setMostrarPanelAdmin(true) : null}
@@ -1485,6 +1511,12 @@ const PanelTrabajo = ({
       </div>
 
       {avisoIncompleto}
+      <Diferido abierto={mostrarBorrador}>
+        <ModalBorradorRol isOpen={mostrarBorrador} onClose={() => setMostrarBorrador(false)}
+          hoja={hojaSeleccionada} area={areaEfectiva}
+          turnosActuales={(p) => { const e = empDeBorrador(p); return e ? turnos[e.id] : {}; }}
+          onAplicar={aplicarBorrador} />
+      </Diferido>
 
       {/* Calculadora de turnos del mes con vacaciones (encima del indicador de guardado) */}
       <Diferido fallback={null}>

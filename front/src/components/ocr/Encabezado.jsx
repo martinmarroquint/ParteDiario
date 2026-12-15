@@ -9,7 +9,7 @@ import {
   Loader2, Search, Shield, ChevronDown, Check,
   Zap, Trash2, Copy, Repeat, ChevronUp, Plus, Minus, SaveIcon, Play, ChevronLeft, ChevronRight,
   UserPlus, X, Users, Building2, GraduationCap, Inbox,
-  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays
+  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2
 } from 'lucide-react';
 import { COLOR_PRIMARIO, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, soloHojasMes, hojaVecina, hojaDelMesActual, distanciaMeses, etiquetaDistancia, nombreMesLegible } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
@@ -186,7 +186,7 @@ const SelectPersonalizado = ({ value, onChange, opciones, placeholder, disabled 
 
 const Encabezado = ({
   esAdmin, areaAsignada, personalLength, rolHabilitado,
-  onGuardar, onImprimir, onSalir, onPanelAdmin, onAbrirCambiosTurno, guardando,
+  onGuardar, onBorrador = null, onImprimir, onSalir, onPanelAdmin, onAbrirCambiosTurno, guardando,
   hojaSeleccionada, hojasDisponibles, onHojaChange,
   onRecargar, cargando,
   busqueda, onBusquedaChange,
@@ -571,6 +571,17 @@ const Encabezado = ({
                 <TooltipPremium text="Recargar">
                   <button onClick={onRecargar} disabled={cargando} className={btnBase}>
                     <RefreshCw className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`} />
+                  </button>
+                </TooltipPremium>
+              )}
+
+              {/* Borrador del mes: continua el patron de cada persona */}
+              {onBorrador && !rolGuardado && (
+                <TooltipPremium text="Sugerir turnos para las celdas vacías según el patrón de cada persona">
+                  <button onClick={onBorrador} disabled={guardando || cargando}
+                    className="h-8 px-3 text-xs font-semibold rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 transition-all disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
+                    <Wand2 className="w-3.5 h-3.5 flex-shrink-0" />
+                    Borrador
                   </button>
                 </TooltipPremium>
               )}
