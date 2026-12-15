@@ -471,6 +471,19 @@ const PanelOCRContent = () => {
 
     let cancelled = false;
 
+    // Antes se intentaba UNA sola vez: si Google fallaba justo al entrar, la
+    // lista de areas quedaba vacia y el admin no podia entrar a otros roles
+    // hasta recargar. Ahora se reintenta hasta tener datos.
+    let timerReintento = null;
+    let intento = 0;
+    const ESPERAS = [2000, 4000, 8000, 15000, 30000];
+    const reintentar = () => {
+      if (cancelled) return;
+      const espera = ESPERAS[Math.min(intento, ESPERAS.length - 1)];
+      intento++;
+      timerReintento = setTimeout(cargar, espera);
+    };
+
     const cargar = async () => {
       try {
         const [hojas, rows] = await Promise.all([
@@ -479,6 +492,12 @@ const PanelOCRContent = () => {
         ]);
 
         if (cancelled) return;
+
+        if (!Array.isArray(rows) || rows.length < 2) {
+          console.warn('Lista de personal/areas vacia; se reintenta');
+          reintentar();
+          return;
+        }
 
         setHojasDisponibles(hojas);
 
@@ -507,12 +526,13 @@ const PanelOCRContent = () => {
         if (cancelled) return;
         // "No autenticado" es flujo esperado si aún no hay sesión: no es error.
         if (e?.code === 'NOT_AUTHENTICATED') return;
-        console.error('Error cargando datos:', e);
+        console.error('Error cargando datos (se reintenta):', e);
+        reintentar();
       }
     };
     cargar();
 
-    return () => { cancelled = true; };
+    return () => { cancelled = true; if (timerReintento) clearTimeout(timerReintento); };
   }, [tokenSesion, hojaActiva]);
 
   // Un visualizador global no tiene areas asignadas: arrancar en la primera.

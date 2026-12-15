@@ -128,10 +128,19 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
     try {
       // Personal desde el padron PERSONAL (o del mes actual si aun no existe)
       // y usuarios desde el backend.
-      const [padron, usuariosListRaw] = await Promise.all([
+      // allSettled: si falla el padron, la lista de USUARIOS igual se muestra
+      // (antes un fallo del padron dejaba el panel sin usuarios y no se
+      // podia cambiar usuario/contrasena).
+      const [resPadron, resUsuarios] = await Promise.allSettled([
         apiClient.getPadron(),
         adminUsuariosService.obtenerUsuarios(),
       ]);
+      if (resUsuarios.status === 'rejected') throw resUsuarios.reason;
+      const usuariosListRaw = resUsuarios.value || [];
+      const padron = resPadron.status === 'fulfilled' ? (resPadron.value || {}) : {};
+      if (resPadron.status === 'rejected') {
+        setError(`No se pudo cargar el personal (${resPadron.reason?.message || 'error'}). Los usuarios si se cargaron; pulse actualizar para reintentar.`);
+      }
       const personalList = padron.personal || [];
       setPadronInfo({
         inicializado: !!padron.inicializado,
