@@ -34,6 +34,7 @@ const ModalSolicitudCambioTurno = diferido(() => import('./ModalSolicitudCambioT
 const ModalDescansoMedico = diferido(() => import('./ModalDescansoMedico'));
 const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
 const ModalHistorial = diferido(() => import('./ModalHistorial'));
+const CalculadoraTurnos = diferido(() => import('./CalculadoraTurnos'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
 const STORAGE_RESPALDO_LOCAL = 'ocr_respaldo_local';
@@ -1468,6 +1469,11 @@ const PanelTrabajo = ({
           </div>
         )}
       </div>
+
+      {/* Calculadora de turnos del mes con vacaciones (encima del indicador de guardado) */}
+      <Diferido fallback={null}>
+        <CalculadoraTurnos diasMesSugerido={totalDiasMes} claseBoton="bottom-16 right-4" clasePanel="bottom-32 sm:right-4" />
+      </Diferido>
 
       {/* Estado de guardado: nunca se pierde un cambio; aqui se ve si ya llego al servidor. */}
       {!esVisualizador && (estadoGuardado.pendientes > 0 || estadoGuardado.enviando || estadoGuardado.ultimoOk > 0) && (

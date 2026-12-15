@@ -8,6 +8,7 @@ import {
   nombreHoja, aniosDeHojas, mesesDeAnio, hojaVecina, hojaParaAnio, hojaDelMesActual,
 } from './constantes';
 import { ahoraLima } from '../../utils/fechaLima';
+import { TarjetaMiSaldo } from './SaldoVacaciones';
 
 // Helper: hex a rgba con opacidad ajustable
 const hexToRgba = (hex, alpha) => {
@@ -211,6 +212,9 @@ const VistaUsuario = ({
               </div>
             )}
           </div>
+
+          {/* Saldo anual de vacaciones (30 dias; VACACIONES + PCV) */}
+          <TarjetaMiSaldo anio={anioSeleccionado} className="mt-3 !rounded-lg !border-gray-100" />
 
           {/* Stats */}
           <div className="mt-3 bg-white rounded-lg border border-gray-100 p-4">

@@ -3,16 +3,18 @@
 // periodos. Se calcula del rol ya cargado (no consulta al servidor).
 
 import React, { useMemo, useState } from 'react';
-import { Umbrella, Search, X } from 'lucide-react';
+import { Umbrella, Search, X, CalendarCheck, ChevronRight } from 'lucide-react';
 import ModalBase, { claseInput } from '../ui/ModalBase';
 import { MESES, iniciales } from './constantes';
 import { TIPOS_AUSENCIA, periodosDelMes } from './ausencias';
 import { ahoraLima } from '../../utils/fechaLima';
+import { ModalSaldoVacaciones } from './SaldoVacaciones';
 
 const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio, areaInicial = '' }) => {
   const [tipo, setTipo] = useState('VAC');
   const [q, setQ] = useState('');
   const [area, setArea] = useState(areaInicial);
+  const [verSaldo, setVerSaldo] = useState(false);
 
   const totalDias = new Date(anio, mes, 0).getDate();
   const hoy = ahoraLima();
@@ -43,6 +45,9 @@ const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio
     : [{ k: 'mes', titulo: '', items: lista }];
 
   if (!isOpen) return null;
+  if (verSaldo) {
+    return <ModalSaldoVacaciones isOpen onClose={() => setVerSaldo(false)} anio={Number(anio)} areaInicial={area} />;
+  }
   return (
     <ModalBase onClose={onClose} titulo="Vacaciones y descansos" subtitulo={`${MESES[mes - 1]} ${anio}`} icono={Umbrella}
       ancho="sm:max-w-3xl" pantallaCompleta z="z-[320]" cuerpoClassName="p-0" fondoCuerpo="bg-slate-50">
@@ -63,6 +68,13 @@ const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio
             );
           })}
         </div>
+        <button type="button" onClick={() => setVerSaldo(true)}
+          className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
+          <CalendarCheck className="h-4 w-4 text-slate-400" aria-hidden="true" />
+          <span className="flex-1">Saldo anual de vacaciones {anio}</span>
+          <span className="text-[12px] font-normal text-slate-400">30 días por persona</span>
+          <ChevronRight className="h-4 w-4 text-slate-300" aria-hidden="true" />
+        </button>
         <div className="flex gap-2">
           <div className="relative flex-1 min-w-0">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />

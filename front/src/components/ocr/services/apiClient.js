@@ -482,6 +482,11 @@ class ApiClient {
     return this.get('/vacaciones', params);
   }
 
+  /** Saldo anual (30 dias; VACACIONES + PCV). Cada rol recibe solo lo que puede ver. */
+  async getSaldoVacaciones(anio) {
+    return this.get('/vacaciones/saldo', { anio });
+  }
+
   async getMisVacaciones(params = {}) {
     return this.get('/vacaciones/mis', params);
   }

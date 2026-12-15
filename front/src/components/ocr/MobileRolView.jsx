@@ -12,7 +12,7 @@ import {
   Search, X, Save, CheckCircle2, AlertTriangle, User, Loader2, Shield, FileText, Inbox,
   History, RefreshCw, XCircle, Trash2, ArrowLeft, Repeat, Stethoscope, LayoutGrid,
   ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer, Info, Lock, Eye,
-  ChevronDown, ClipboardList, Umbrella
+  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck
 } from 'lucide-react';
 import {
   SEMANA, slotsSemana as calcularSlotsSemana, semanaInicial, semanaDelDia, totalSemanasMes, rangoSemana,
@@ -54,6 +54,9 @@ const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'
 const PanelAdminUsuariosOCR = diferido(() => import('./admin/PanelAdminUsuariosOCR'));
 const ModalSolicitudCambioTurno = diferido(() => import('./ModalSolicitudCambioTurno'));
 const ModalAusencias = diferido(() => import('./ModalAusencias'));
+const ModalSaldoVacaciones = diferido(() => import('./SaldoVacaciones'));
+const CalculadoraTurnos = diferido(() => import('./CalculadoraTurnos'));
+const TarjetaMiSaldo = diferido(() => import('./SaldoVacaciones').then(m => ({ default: m.TarjetaMiSaldo })));
 const PanelControlAdmin = diferido(() => import('./PanelControlAdmin'));
 const ModalDescansoMedico = diferido(() => import('./ModalDescansoMedico'));
 const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
@@ -191,6 +194,8 @@ const MobileRolView = ({
   const [selectorAreaAbierto, setSelectorAreaAbierto] = useState(false);
   const [mostrarParteDiario, setMostrarParteDiario] = useState(false);
   const [mostrarAusencias, setMostrarAusencias] = useState(false);
+  const [mostrarSaldo, setMostrarSaldo] = useState(false);
+  const [calculadoraAbierta, setCalculadoraAbierta] = useState(false);
   const [toast, setToast] = useState(null);
   // Estado de la cola de guardado: {pendientes, enviando, error, ultimoOk}
   const [estadoGuardado, setEstadoGuardado] = useState(colaGuardado.estado);
@@ -1138,6 +1143,8 @@ const MobileRolView = ({
     { icono: Inbox, texto: esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes', badge: pendingSolicitudesCount, onClick: () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); } },
     { icono: ClipboardList, texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
     !esUsuario && { icono: Umbrella, texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
+    !esUsuario && { icono: CalendarCheck, texto: `Saldo de vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
+    !esUsuario && { icono: Calculator, texto: 'Calculadora de turnos', onClick: () => setCalculadoraAbierta(true) },
     { icono: Printer, texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
     { icono: RefreshCw, texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
     { icono: Key, texto: 'Cambiar contraseña', onClick: () => setMostrarCambiarPassword(true) },
@@ -1202,6 +1209,14 @@ const MobileRolView = ({
           personal={personal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
           areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
       </Diferido>
+      <Diferido abierto={mostrarSaldo}>
+        <ModalSaldoVacaciones isOpen={mostrarSaldo} onClose={() => setMostrarSaldo(false)} anio={anioSeleccionado}
+          areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
+      </Diferido>
+      <Diferido abierto={calculadoraAbierta} fallback={null}>
+        <CalculadoraTurnos abierta={calculadoraAbierta} onCerrar={() => setCalculadoraAbierta(false)}
+          diasMesSugerido={totalDiasMes} clasePanel="bottom-24" />
+      </Diferido>
       {esAdmin && (
         <SelectorArea
           abierto={selectorAreaAbierto} onClose={() => setSelectorAreaAbierto(false)}
@@ -1262,8 +1277,15 @@ const MobileRolView = ({
             navigateMonth(dx < 0 ? 1 : -1);
           }}>
             <VistaMiRol emp={emp} turnosEmp={turnos[emp.id] || {}} anio={anioSeleccionado} mes={mesSeleccionado} celdasModificadas={celdasModificadas} />
+            <Diferido fallback={null}>
+              <TarjetaMiSaldo anio={anioSeleccionado} usuario={user} className="mx-4 mb-28 mt-1" />
+            </Diferido>
           </div>
         )}
+
+        <Diferido fallback={null}>
+          <CalculadoraTurnos diasMesSugerido={totalDiasMes} claseBoton="bottom-24 right-4" clasePanel="bottom-40" />
+        </Diferido>
 
         <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 safe-area-bottom">
           <div className="max-w-md mx-auto px-4 py-3">
