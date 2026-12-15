@@ -71,6 +71,12 @@ print("\n=== PERMISOS (dato de salud) ===")
 todos = calcular_descansos({1: enero, 2: febrero}, 2027)
 check("admin ve todo", len(filtrar_por_permiso(todos, [4], [], "", "")), 3)
 check("jefe solo su area", sorted(p["dni"] for p in filtrar_por_permiso(todos, [1], ["Y"], "9", "Z")), ["4"])
+areas_todas = sorted({p["area"] for p in todos})
+otra = next(a for a in areas_todas if a != "Y")
+check("jefe + area de consulta: ve ambas",
+      sorted({p["area"] for p in filtrar_por_permiso(todos, [1], ["Y"], "9", "Z", [otra])}), sorted({"Y", otra}))
+check("usuario con area de consulta: la ve",
+      {p["area"] for p in filtrar_por_permiso(todos, [0], [], "9", "Z", [otra])}, {otra})
 
 print(f"\nRESULTADO: {TOTAL - len(FALLAS)}/{TOTAL} pruebas OK")
 sys.exit(1 if FALLAS else 0)

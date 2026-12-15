@@ -50,6 +50,7 @@ async def get_saldo_vacaciones(
     dni = dni_de_usuario(current_user)
     personas = filtrar_por_permiso(
         calcular_saldos(meses), current_user.roles, current_user.areas, dni, current_user.nombre,
+        current_user.areas_consulta,
     )
     return {
         "anio": anio,

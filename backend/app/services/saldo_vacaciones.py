@@ -109,14 +109,16 @@ def es_propia(persona: dict, dni: str, nombre: str) -> bool:
 
 
 def filtrar_por_permiso(personas: list[dict], roles: list[int], areas: list[str],
-                        dni: str, nombre: str) -> list[dict]:
+                        dni: str, nombre: str,
+                        areas_consulta: list[str] | None = None) -> list[dict]:
     """Administrador y visualizador: todos. Jefes: sus areas (y su propia
-    fila). Resto: solo su propia fila."""
+    fila). Resto: solo su propia fila. A cualquiera se le suman sus areas
+    de consulta (solo lectura): verlas no le da permiso de editar ni aprobar."""
     roles = roles or []
     if 4 in roles or 6 in roles:
         return personas
+    visibles = {_clave_nombre(a) for a in (areas_consulta or []) if a}
     if any(r in roles for r in (1, 2, 3)):
-        mias = {_clave_nombre(a) for a in (areas or [])}
-        return [p for p in personas
-                if _clave_nombre(p["area"]) in mias or es_propia(p, dni, nombre)]
-    return [p for p in personas if es_propia(p, dni, nombre)]
+        visibles |= {_clave_nombre(a) for a in (areas or []) if a}
+    return [p for p in personas
+            if _clave_nombre(p["area"]) in visibles or es_propia(p, dni, nombre)]

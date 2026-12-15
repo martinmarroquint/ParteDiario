@@ -133,6 +133,7 @@ class AuthService:
                 "rol_principal": rol_principal,
                 "roles": user.roles,
                 "areas": user.areas,
+                "areas_consulta": user.areas_consulta,
                 "requiere_cambio_password": user.requiere_cambio_password,
             }
         }

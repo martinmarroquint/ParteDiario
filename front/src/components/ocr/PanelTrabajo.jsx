@@ -4,7 +4,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  X, AlertTriangle, Loader2, RefreshCw, CheckCircle2, XCircle, User,
+  X, AlertTriangle, Loader2, RefreshCw, CheckCircle2, XCircle, User, Eye,
 } from 'lucide-react';
 import {
   TURNO_MAP, NOMBRE_A_CODIGO, HOJA_CAMBIOS, COLOR_PRIMARIO, MESES,
@@ -89,6 +89,8 @@ const areasUnicas = (arr) => {
   });
   return salida;
 };
+
+const claveArea = (a) => String(a || '').trim().replace(/\s+/g, ' ').toUpperCase();
 
 const PanelTrabajo = ({
   areaAsignada,
@@ -183,14 +185,27 @@ const PanelTrabajo = ({
     return areaAsignada;
   }, [esAdmin, esVisualizador, esJefe, areaSeleccionadaAdmin, areaSeleccionadaJefe, areaAsignada]);
 
+  // Areas que gestiona (edita y aprueba) y areas que solo consulta (ver).
+  // Todo lo que puede ver: sus areas + las de consulta.
+  const areasVisibles = useMemo(
+    () => areasUnicas([...(user?.areas || []), ...(user?.areas_consulta || [])]),
+    [user]
+  );
+  // El area abierta es de consulta si no esta entre las que gestiona.
+  const areaEsConsulta = useMemo(() => {
+    if (esAdmin || !areaEfectiva || areaEfectiva === 'TODAS') return false;
+    const gestion = new Set((user?.areas || []).map(claveArea));
+    return !gestion.has(claveArea(areaEfectiva));
+  }, [esAdmin, areaEfectiva, user]);
+
   // Un visualizador con areas asignadas no debe quedar en 'TODAS'.
   useEffect(() => {
     if (!esVisualizador) return;
-    const asignadas = (user?.areas || []).filter(Boolean);
+    const asignadas = areasVisibles;
     if (asignadas.length && (areaSeleccionadaAdmin === 'TODAS' || !asignadas.includes(areaSeleccionadaAdmin))) {
       setAreaSeleccionadaAdmin(asignadas[0]);
     }
-  }, [esVisualizador, user, areaSeleccionadaAdmin]);
+  }, [esVisualizador, areasVisibles, areaSeleccionadaAdmin]);
 
   const [rolHabilitado, setRolHabilitado] = useState(() => {
     if (esAdmin) return true;
@@ -254,28 +269,29 @@ const PanelTrabajo = ({
     if (esAdmin) {
       return todasLasAreas;
     } else if (esVisualizador) {
-      const asignadas = (user?.areas || []).filter(Boolean);
+      const asignadas = areasVisibles;
       return asignadas.length ? todasLasAreas.filter(a => asignadas.includes(a)) : todasLasAreas;
     } else if (esJefe && user) {
-      return areasUnicas(user.areas || []);
+      // Primero las que gestiona; despues las de consulta (solo ver).
+      return areasVisibles;
     } else if (esUsuario) {
       return user?.area ? [user.area] : [];
     }
     return [];
-  }, [esAdmin, esVisualizador, esJefe, esUsuario, todasLasAreas, user]);
+  }, [esAdmin, esVisualizador, esJefe, esUsuario, todasLasAreas, user, areasVisibles]);
 
   // Opciones del selector de area grande (admin / visualizador).
   const areasSelectorAdmin = useMemo(() => {
     const base = areasUnicas(todasLasAreas.filter(a => a !== 'TODAS' && a !== 'SIN_SERVICIO'));
     if (esVisualizador) {
-      const asignadas = areasUnicas((user?.areas || []).filter(Boolean));
+      const asignadas = areasVisibles;
       if (asignadas.length) {
         const filtradas = base.filter(a => asignadas.includes(a));
         return filtradas.length ? filtradas : asignadas;
       }
     }
     return ['TODAS', ...base];
-  }, [todasLasAreas, esVisualizador, user]);
+  }, [todasLasAreas, esVisualizador, areasVisibles]);
 
   // Personal filtrado según rol y área seleccionada
   const personalFiltradoPorRol = useMemo(() => {
@@ -289,7 +305,7 @@ const PanelTrabajo = ({
       if (vistaPropia) return personal.filter(p => esFilaPropia(p, user));
       // Lector: ve sus areas asignadas; sin areas asignadas ve todo.
       if (!areaSeleccionadaAdmin || areaSeleccionadaAdmin === 'TODAS') {
-        const asignadas = (user?.areas || []).filter(Boolean);
+        const asignadas = areasVisibles;
         if (!asignadas.length) return personal;
         const set = new Set(asignadas.map(a => a.trim().toUpperCase()));
         return personal.filter(p => set.has((p.area || '').trim().toUpperCase()));
@@ -305,7 +321,7 @@ const PanelTrabajo = ({
       return personal.filter(p => (p.nombre || '').toLowerCase().trim() === nombreUser);
     }
     return personal;
-  }, [esAdmin, esVisualizador, esJefe, esUsuario, personal, areaSeleccionadaAdmin, areaSeleccionadaJefe, areaAsignada, user, vistaPropia]);
+  }, [esAdmin, esVisualizador, esJefe, esUsuario, personal, areaSeleccionadaAdmin, areaSeleccionadaJefe, areaAsignada, user, vistaPropia, areasVisibles]);
 
   const personalFiltrado = useMemo(() => {
     // Si no hay busqueda, devolver directamente (ya esta ordenado)
@@ -337,16 +353,17 @@ const PanelTrabajo = ({
 
   // Permisos según rol — solo se puede editar si el rol está habilitado (abierto)
   // El visualizador ve todo pero NUNCA escribe.
-  const puedeEditar = rolHabilitado && (esAdmin || esJefe) && !esVisualizador;
-  const puedeAgregarPersonal = (esAdmin || esJefe) && !esVisualizador;
+  // Un area de consulta se ve igual que la propia pero nunca se edita.
+  const puedeEditar = rolHabilitado && (esAdmin || esJefe) && !esVisualizador && !areaEsConsulta;
+  const puedeAgregarPersonal = (esAdmin || esJefe) && !esVisualizador && !areaEsConsulta;
   const puedeImprimir = esJefe || esAdmin || esVisualizador;
   const puedeRecargar = esAdmin || esJefe || esVisualizador;
   const puedeBandeja = true;
   // Solicitar un cambio no modifica el rol: lo aprueban los jefes.
   // El admin cambia el rol directamente; el lector solo consulta.
   const puedeSolicitarCambio = !esAdmin && !esVisualizador;
-  const puedeDescansoMedico = true;
-  const puedeVacaciones = (esAdmin || esJefe) && !esVisualizador;
+  const puedeDescansoMedico = !areaEsConsulta;
+  const puedeVacaciones = (esAdmin || esJefe) && !esVisualizador && !areaEsConsulta;
 
   // El visualizador siempre ve el rol como "abierto" (solo consulta): asi
   // tiene el buscador y las celdas sin candado, pero no puede escribir nada.
@@ -1411,6 +1428,12 @@ const PanelTrabajo = ({
       />
 
       {mensaje && <div className={`px-4 py-3 text-center text-sm font-medium print:hidden flex items-center justify-center gap-2 ${mensaje.tipo === 'success' ? 'bg-emerald-50 text-emerald-700 border-b border-emerald-200' : mensaje.tipo === 'error' ? 'bg-red-50 text-red-700 border-b border-red-200' : mensaje.tipo === 'warning' ? 'bg-amber-50 text-amber-700 border-b border-amber-200' : 'bg-blue-50 text-blue-700 border-b border-blue-200'}`}>{mensaje.tipo === 'success' && <CheckCircle2 className="w-4 h-4" />}{mensaje.tipo === 'error' && <XCircle className="w-4 h-4" />}{mensaje.tipo === 'warning' && <AlertTriangle className="w-4 h-4" />}{mensaje.tipo === 'info' && <Loader2 className="w-4 h-4 animate-spin" />}{mensaje.texto}</div>}
+      {areaEsConsulta && !vistaPropia && (
+        <div className="px-4 py-2.5 text-center text-sm font-medium print:hidden bg-sky-50 text-sky-800 border-b border-sky-200 flex items-center justify-center gap-2">
+          <Eye className="w-4 h-4 flex-shrink-0" />
+          Solo consulta: puede ver el rol de {areaEfectiva}, pero no editarlo ni aprobar cambios.
+        </div>
+      )}
       {totalFrancosInvalidos > 0 && puedeEditar && !francosDescartados && (
         <div
           className="px-4 py-3 text-center text-sm font-medium print:hidden bg-red-50 border-b-2 border-red-200 flex items-center justify-center gap-2 cursor-pointer hover:bg-red-100 transition-colors"

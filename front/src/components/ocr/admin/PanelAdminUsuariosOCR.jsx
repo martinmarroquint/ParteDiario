@@ -35,6 +35,8 @@ const ROLES_DISPONIBLES = [
 
 // Roles que trabajan con una lista de areas asignadas.
 const ROLES_CON_AREAS = ['jefe_area', 'jefe_departamento', 'jefe_division', 'visualizador'];
+// Roles que pueden tener, ademas, areas de SOLO CONSULTA (ver sin editar ni aprobar).
+const ROLES_JEFE = ['jefe_area', 'jefe_departamento', 'jefe_division'];
 
 const DESCRIPCION_ROL = {
   admin: 'Control total del sistema',
@@ -94,12 +96,14 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
     rol: 'usuario',
     area: '',
     areas: [],  // Areas que gestiona (para jefe_area/depto/division)
+    areasConsulta: [],  // Areas que solo puede ver (sin editar ni aprobar)
     activo: true
   });
   const [mostrarPassword, setMostrarPassword] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [erroresForm, setErroresForm] = useState({});
   const [busquedaArea, setBusquedaArea] = useState('');
+  const [busquedaConsulta, setBusquedaConsulta] = useState('');
 
   // Padron de personal (hoja PERSONAL)
   const [padronInfo, setPadronInfo] = useState({ inicializado: true, origen: '', hojas: [], hoja_actual: '' });
@@ -151,6 +155,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
           salt: '',           // Never exposed by backend
           rol: rolStr,
           areas: Array.isArray(u.areas) ? u.areas : [],
+          areas_consulta: Array.isArray(u.areas_consulta) ? u.areas_consulta : [],
           area: Array.isArray(u.areas) ? u.areas.join(',') : (u.areas || ''),
           fecha_creacion: u.creado_en || '',
           ultimo_acceso: '',
@@ -362,6 +367,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
       rol: 'usuario',
       area: empleado.area,
       areas: [empleado.area],  // Default: solo su area
+      areasConsulta: [],
       activo: true
     });
     setModalUsuario({ empleado, accion: 'crear' });
@@ -393,8 +399,10 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
       rol: user.rol,
       area: empleado.area,
       areas: areasArr,
+      areasConsulta: Array.isArray(user.areas_consulta) ? [...user.areas_consulta] : [],
       activo: user.activo
     });
+    setBusquedaConsulta('');
     setModalUsuario({ empleado, accion: 'editar' });
     setMostrarPassword(false);
     setErroresForm({});
@@ -431,6 +439,10 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
       // Mapear rol string a numerico para el backend
       const ROL_MAP = { admin: 4, tramite_documentario: 5, jefe_division: 3, jefe_departamento: 2, jefe_area: 1, visualizador: 6, usuario: 0 };
       const rolNumerico = ROL_MAP[formData.rol] || 0;
+      // Solo los jefes llevan areas de consulta, y nunca una que ya gestionan.
+      const areasConsulta = ROLES_JEFE.includes(formData.rol)
+        ? (formData.areasConsulta || []).filter(a => !(formData.areas || []).includes(a))
+        : [];
 
       if (modalUsuario.accion === 'crear') {
         const payload = {
@@ -442,6 +454,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
           dni: formData.usuario,
           roles: [rolNumerico],
           areas: formData.areas || [],
+          areas_consulta: areasConsulta,
         };
 
         await apiClient.createUser(payload);
@@ -460,6 +473,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
           correo: '',
           roles: [rolNumerico],
           areas: formData.areas || [],
+          areas_consulta: areasConsulta,
           activo: formData.activo,
         };
 
@@ -1181,6 +1195,54 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
                 )}
               </div>
             )}
+
+            {/* Areas de consulta (jefes): ver otras areas sin editarlas ni aprobar */}
+            {ROLES_JEFE.includes(formData.rol) && (() => {
+              const consulta = formData.areasConsulta || [];
+              const opciones = areasDisponibles.filter(a => !formData.areas.includes(a));
+              const visibles = opciones.filter(a => !busquedaConsulta || a.toLowerCase().includes(busquedaConsulta.toLowerCase()));
+              return (
+                <div>
+                  <p className={claseLabel}>
+                    Áreas de consulta (solo ver)
+                    <span className="normal-case font-semibold text-slate-400 tracking-normal"> · {consulta.length} elegida{consulta.length !== 1 ? 's' : ''}</span>
+                  </p>
+                  <p className="text-[12px] text-slate-500 mb-2">
+                    Puede ver el rol y los reportes de estas áreas, pero no editarlas ni aprobar sus cambios.
+                  </p>
+                  <div className="relative mb-2">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input type="search" value={busquedaConsulta} onChange={e => setBusquedaConsulta(e.target.value)} placeholder="Buscar área" className={`${claseInput} pl-10 bg-slate-50`} />
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white max-h-48 overflow-y-auto divide-y divide-slate-100">
+                    {visibles.length === 0 ? (
+                      <p className="text-sm text-slate-400 text-center py-4">No se encontraron áreas</p>
+                    ) : visibles.map(area => {
+                      const marcada = consulta.includes(area);
+                      return (
+                        <label key={area} className="flex items-center gap-3 px-3 min-h-[48px] cursor-pointer active:bg-slate-50">
+                          <input type="checkbox" checked={marcada}
+                            onChange={e => setFormData({ ...formData, areasConsulta: e.target.checked ? [...consulta, area] : consulta.filter(a => a !== area) })}
+                            className="w-5 h-5 rounded border-slate-300 text-sky-600 focus:ring-sky-500" />
+                          <span className={`text-[14px] sm:text-sm ${marcada ? 'font-bold text-slate-900' : 'text-slate-700'}`}>{area}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {consulta.filter(a => !formData.areas.includes(a)).length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {consulta.filter(a => !formData.areas.includes(a)).map(area => (
+                        <span key={area} className="pl-2.5 pr-1 h-8 bg-sky-100 text-sky-800 rounded-full text-[12px] font-bold flex items-center gap-1">
+                          {area}
+                          <button type="button" onClick={() => setFormData({ ...formData, areasConsulta: consulta.filter(a => a !== area) })} aria-label={`Quitar ${area}`}
+                            className="w-6 h-6 grid place-items-center rounded-full hover:bg-sky-200"><X className="w-3.5 h-3.5" /></button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Activo (solo al editar) */}
             {modalUsuario.accion === 'editar' && (

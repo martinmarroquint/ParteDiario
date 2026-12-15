@@ -36,7 +36,7 @@ async def get_roles(
     is_privileged = any(r in user_roles for r in [1, 2, 3, 4])  # jefes + admin
     
     if not is_privileged:
-        user_areas = [a.upper() for a in (current_user.areas or [])]
+        user_areas = [a.upper() for a in (current_user.areas or []) + (current_user.areas_consulta or [])]
         if area.upper() not in user_areas:
             raise HTTPException(status_code=403, detail="No tiene acceso a los roles de esta área")
     

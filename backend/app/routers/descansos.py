@@ -63,6 +63,7 @@ async def reporte_anual_descansos(
     dni = dni_de_usuario(current_user)
     personas = filtrar_por_permiso(
         calcular_descansos(meses, anio), current_user.roles, current_user.areas, dni, current_user.nombre,
+        current_user.areas_consulta,
     )
     return {
         "anio": anio,

@@ -160,7 +160,8 @@ async def reporte_anual_cambios(
     solicitudes = [x for x in (solicitud_service._row_seguro(r) for r in (filas_sol or [])[1:] if r) if x]
     personas = calcular_cambios(anio, solicitudes, filas_cambios, indice_padron(filas_padron))
     dni = dni_de_usuario(current_user)
-    personas = filtrar_por_permiso(personas, current_user.roles, current_user.areas, dni, current_user.nombre)
+    personas = filtrar_por_permiso(personas, current_user.roles, current_user.areas, dni, current_user.nombre,
+                                   current_user.areas_consulta)
     return {"anio": anio, "personas": personas}
 
 

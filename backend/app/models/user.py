@@ -21,6 +21,8 @@ class UserCreate(BaseModel):
     dni: str = Field("", max_length=20)
     roles: list[int] = Field(default=[0])
     areas: list[str] = Field(default=[])
+    # Areas que solo puede VER (sin editar ni aprobar). Las que gestiona van en `areas`.
+    areas_consulta: list[str] = Field(default=[])
 
 
 class UserUpdate(BaseModel):
@@ -31,6 +33,7 @@ class UserUpdate(BaseModel):
     activo: Optional[bool] = None
     roles: Optional[list[int]] = None
     areas: Optional[list[str]] = None
+    areas_consulta: Optional[list[str]] = None
 
 
 class User(UserBase):
@@ -38,6 +41,7 @@ class User(UserBase):
     password: str = ""
     roles: list[int] = [0]
     areas: list[str] = []
+    areas_consulta: list[str] = []
     creado_en: Optional[str] = None
     requiere_cambio_password: bool = False
     salt: str = ""
@@ -64,6 +68,7 @@ class UserResponse(BaseModel):
     activo: bool = True
     roles: list[int] = [0]
     areas: list[str] = []
+    areas_consulta: list[str] = []
     creado_en: Optional[str] = None
     requiere_cambio_password: bool = False
 

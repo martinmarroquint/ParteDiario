@@ -107,6 +107,7 @@ class UserService:
             "",                                     # L: bloqueado_hasta
             "TRUE",                                 # M: activo (nuevo usuario siempre activo)
             "TRUE",                                 # N: requiere_cambio_password
+            json.dumps(user_data.areas_consulta),   # O: areas_consulta_json (solo lectura)
         ]
         
         await self.sheets.append_row(HOJA_USUARIOS, row)
@@ -122,6 +123,7 @@ class UserService:
             activo=getattr(user_data, 'activo', True),
             roles=user_data.roles,
             areas=user_data.areas,
+            areas_consulta=user_data.areas_consulta,
         )
     
     async def update_user(self, user_id: int, user_data: UserUpdate) -> User:
@@ -147,6 +149,8 @@ class UserService:
             await self.sheets.update_cell(HOJA_USUARIOS, f"G{row_index}", ",".join(str(r) for r in user_data.roles))
         if user_data.areas is not None:
             await self.sheets.update_cell(HOJA_USUARIOS, f"H{row_index}", json.dumps(user_data.areas))
+        if user_data.areas_consulta is not None:
+            await self.sheets.update_cell(HOJA_USUARIOS, f"O{row_index}", json.dumps(user_data.areas_consulta))
         
         self._cache_del(user_id)
         return await self.get_user_by_id(user_id)
@@ -165,6 +169,7 @@ class UserService:
             "correo": "C",
             "roles": "G",
             "areas": "H",
+            "areas_consulta": "O",
             "dni": "D",
             "activo": "M",
             "requiere_cambio_password": "N",
@@ -214,6 +219,7 @@ class UserService:
         L (11): bloqueado_hasta
         M (12): activo
         N (13): requiere_cambio
+        O (14): areas_consulta_json (areas que solo puede ver)
         """
         def safe_get(index, default=""):
             return row[index] if len(row) > index else default
@@ -246,12 +252,18 @@ class UserService:
         if not roles:
             roles = [0]
         
-        # Parse areas from column H (JSON array)
-        areas_str = safe_get(7, "")
-        try:
-            areas = json.loads(areas_str) if areas_str.startswith("[") else [a.strip() for a in areas_str.split(",") if a.strip()]
-        except (json.JSONDecodeError, TypeError):
-            areas = [a.strip() for a in areas_str.split(",") if a.strip()]
+        def parse_areas(texto) -> list[str]:
+            texto = str(texto or "").strip()
+            try:
+                if texto.startswith("["):
+                    return [str(a).strip() for a in json.loads(texto) if str(a).strip()]
+            except (json.JSONDecodeError, TypeError):
+                pass
+            return [a.strip() for a in texto.split(",") if a.strip()]
+
+        # Areas que gestiona (H) y areas que solo consulta (O)
+        areas = parse_areas(safe_get(7, ""))
+        areas_consulta = parse_areas(safe_get(14, ""))
         
         # Parse activo from column M
         activo_str = safe_get(12, "TRUE")
@@ -275,6 +287,7 @@ class UserService:
             activo=activo,
             roles=roles if roles else [0],
             areas=areas,
+            areas_consulta=areas_consulta,
             creado_en=safe_get(8, ""),
             requiere_cambio_password=requiere_cambio,
             salt=safe_get(5, ""),  # Column F: salt

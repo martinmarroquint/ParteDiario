@@ -20,6 +20,7 @@ class UserBasic(BaseModel):
     rol_principal: int
     roles: list[int] = [0]
     areas: list[str]
+    areas_consulta: list[str] = []
     requiere_cambio_password: bool = False
 
 

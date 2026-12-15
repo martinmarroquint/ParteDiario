@@ -457,7 +457,7 @@ const MobileRolView = ({
 
       // Logica compartida con la vista de escritorio (services/rolMes).
       const { todos, turnos: tObj, textos: txObj } = parsearHojaMes(rows, totalDiasMes, hojaSeleccionada);
-      const asignadas = (user?.areas || []).filter(Boolean).map(a => a.trim().toUpperCase());
+      const asignadas = [...(user?.areas || []), ...(esVisualizador ? (user?.areas_consulta || []) : [])].filter(Boolean).map(a => a.trim().toUpperCase());
       const filtrados = todos.filter((emp) => {
         const af = emp.area;
         if (esAdmin) return true;
@@ -693,7 +693,7 @@ const MobileRolView = ({
       r = r.filter(p => esFilaPropia(p, user));
     } else if (esVisualizador || esJefe) {
       // En la vista del area no se mezcla la fila propia si es de otra area.
-      const asignadas = (user?.areas || []).filter(Boolean).map(a => a.trim().toUpperCase());
+      const asignadas = [...(user?.areas || []), ...(esVisualizador ? (user?.areas_consulta || []) : [])].filter(Boolean).map(a => a.trim().toUpperCase());
       const areaGestionada = String(areaAsignada || '').trim().toUpperCase();
       r = r.filter(p => !esFilaPropia(p, user)
         || (asignadas.length
