@@ -187,7 +187,7 @@ const PanelOCRContent = () => {
         if (e?.code === 'NOT_AUTHENTICATED') {
           // Si el token expiró, limpiar sesión para no quedar con datos viejos.
           const msg = String(e.message || '').toLowerCase();
-          if (msg.includes('expirada')) {
+          if (msg.includes('expirada') && !(await apiClient._sesionSigueValida())) {
             localStorage.removeItem('ocr_auth_token');
             localStorage.removeItem('ocr_user_data');
             window.location.href = '/';
@@ -195,7 +195,7 @@ const PanelOCRContent = () => {
           return;
         }
         console.warn('Backend no disponible, usando datos locales:', e.message);
-        if (String(e.message || '').toLowerCase().includes('expirada')) {
+        if (String(e.message || '').toLowerCase().includes('expirada') && !(await apiClient._sesionSigueValida())) {
           localStorage.removeItem('ocr_auth_token');
           localStorage.removeItem('ocr_user_data');
           window.location.href = '/';

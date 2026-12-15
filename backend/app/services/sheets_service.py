@@ -40,6 +40,19 @@ class GoogleSheetsService:
     # datos previos a la escritura durante todo el TTL.
     _cache_generation: int = 0
     
+    # ULTIMA LECTURA BUENA de cada rango (no se borra al invalidar). Si Google
+    # falla (cuota 429, timeout, red) se devuelve esta copia en vez de una
+    # lista vacia: una lista vacia hacia que el panel mostrara el rol vacio,
+    # que el token de cambios variara (recargas sin sentido para todos) y que
+    # la sesion se cerrara (usuario "no encontrado").
+    _ultima_buena: dict[tuple, Any] = {}
+    # Enfriamiento tras un fallo: durante unos segundos no se vuelve a llamar
+    # a Google por ese rango (sin esto, con la cuota agotada cada peticion
+    # reintentaba al instante y la saturacion no terminaba nunca).
+    _fallo_hasta: dict[tuple, float] = {}
+    _ENFRIAMIENTO_FALLO = 8.0
+    _ENFRIAMIENTO_CUOTA = 20.0
+
     # Hojas cuya existencia ya se intento asegurar en este proceso (evita
     # llamar a Apps Script en cada peticion).
     _hojas_aseguradas: set[str] = set()
@@ -141,6 +154,11 @@ class GoogleSheetsService:
         cached = self._cache_get(cache_key)
         if cached is not None:
             return cached
+
+        cls = self.__class__
+        if time.time() < cls._fallo_hasta.get(cache_key, 0):
+            # Google fallo hace poco: no insistir, servir la ultima copia buena.
+            return cls._ultima_buena.get(cache_key, [])
         
         # Single-flight: si YA hay una lectura en curso de este rango
         # (caché expirado y varias peticiones a la vez), espera esa misma —
@@ -179,13 +197,19 @@ class GoogleSheetsService:
         url = f"{self.base_url}/{self.sheet_id}/values/{range_str}"
         params = {"key": self.api_key, "majorDimension": "ROWS"}
         
+        cls = self.__class__
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=20.0) as client:
                 response = await client.get(url, params=params)
+                if response.status_code in (429, 500, 502, 503, 504):
+                    # Fallo transitorio de Google: un reintento breve.
+                    await asyncio.sleep(1.5)
+                    response = await client.get(url, params=params)
                 response.raise_for_status()
                 data = response.json()
                 rows = data.get("values", [])
-                cls = self.__class__
+                cls._ultima_buena[cache_key] = rows
+                cls._fallo_hasta.pop(cache_key, None)
                 # Si hubo una escritura (invalidacion) mientras leiamos, NO
                 # cachear: el resultado puede ser anterior a esa escritura.
                 if cls._cache_generation != generation:
@@ -200,8 +224,14 @@ class GoogleSheetsService:
         except httpx.HTTPError as e:
             # No registrar la URL: lleva la API key como parametro.
             estado = getattr(getattr(e, "response", None), "status_code", None)
-            logger.error(f"Error reading sheet {sheet_name}: {type(e).__name__} {estado or ''}".rstrip())
-            return []
+            espera = cls._ENFRIAMIENTO_CUOTA if estado == 429 else cls._ENFRIAMIENTO_FALLO
+            cls._fallo_hasta[cache_key] = time.time() + espera
+            respaldo = cls._ultima_buena.get(cache_key)
+            logger.error(
+                f"Error reading sheet {sheet_name}: {type(e).__name__} {estado or ''}".rstrip()
+                + (" (se usa la ultima lectura buena)" if respaldo is not None else "")
+            )
+            return respaldo if respaldo is not None else []
     
     async def update_range(self, sheet_name: str, cell_range: str, values: list[list]) -> dict:
         """Update data in a sheet range (uses Apps Script)."""

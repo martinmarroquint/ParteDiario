@@ -981,7 +981,8 @@ const PanelTrabajo = ({
     };
 
     verificar();
-    const it = setInterval(verificar, 10000);
+    // Cada 30 s y solo con la pestana visible (antes cada 10 s siempre).
+    const it = setInterval(() => { if (document.visibilityState === 'visible') verificar(); }, 30000);
     return () => { activo = false; clearInterval(it); };
   }, [esAdmin]);
 

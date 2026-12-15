@@ -119,6 +119,13 @@ async def _token_cambios(hoja: str) -> tuple[str, str]:
         heartbeat = str(filas[0][0]) if filas and filas[0] else ""
     except Exception:
         pass
+    # Si Google no respondio, conservar el ultimo heartbeat conocido: antes el
+    # token pasaba de "N|abc" a "N|" y de vuelta, y TODOS los paneles abiertos
+    # recargaban el rol dos veces por cada falla de la API.
+    if heartbeat:
+        _HEARTBEAT_VISTO["__ultimo__"] = heartbeat
+    else:
+        heartbeat = _HEARTBEAT_VISTO.get("__ultimo__", "")
     if hoja and heartbeat:
         anterior = _HEARTBEAT_VISTO.get(hoja)
         _HEARTBEAT_VISTO[hoja] = heartbeat

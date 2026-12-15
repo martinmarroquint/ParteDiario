@@ -55,7 +55,15 @@ class UserService:
         cached = self._cache_get(user_id)
         if cached is not None:
             return cached
-        rows = await self.sheets.find_rows(HOJA_USUARIOS, 0, str(user_id))
+        todas = await self.sheets.get_range(HOJA_USUARIOS)
+        if not todas:
+            # get_range devuelve [] cuando Google Sheets falla (cuota 429,
+            # timeout, red). La hoja de usuarios NUNCA esta vacia (tiene
+            # cabecera), asi que esto es un fallo temporal, no "usuario
+            # inexistente". Antes se devolvia None -> 401 -> el navegador
+            # cerraba la sesion de los usuarios conectados.
+            raise RuntimeError("No se pudo leer la hoja de usuarios (temporal)")
+        rows = [r for r in todas if len(r) > 0 and r[0] == str(user_id)]
         if not rows:
             return None
         user = self._row_to_user(rows[0])

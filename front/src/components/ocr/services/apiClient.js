@@ -71,6 +71,49 @@ class ApiClient {
     }
   }
 
+  /**
+   * true si la sesion sigue siendo valida pese a un 401. El token debe estar
+   * vigente (fecha de expiracion) y /users/me debe responder bien tras una
+   * breve espera. Las comprobaciones simultaneas comparten una sola consulta.
+   */
+  _sesionSigueValida() {
+    if (this._verificandoSesion) return this._verificandoSesion;
+    this._verificandoSesion = (async () => {
+      const token = this.getToken();
+      if (!token) return false;
+      try {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        if (!payload.exp || payload.exp * 1000 <= Date.now()) return false;
+      } catch {
+        return false;
+      }
+      let rechazos = 0;
+      const esperas = [1500, 4000];
+      for (const espera of esperas) {
+        await this._esperar(espera);
+        try {
+          const r = await fetch(`${this.baseUrl}/users/me`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (r.ok) return true;
+          if (r.status === 401) {
+            const det = String((await r.json().catch(() => ({}))).detail || '');
+            // Token rechazado por firma/expiracion: definitivo.
+            if (/expirado|token inv[aá]lido$/i.test(det)) return false;
+            rechazos++;
+          }
+        } catch { /* red caida: se reintenta */ }
+      }
+      // Rechazado en todos los intentos (p. ej. cuenta eliminada): salir.
+      // Si solo fallo la red o el servidor, NO se saca al usuario con el
+      // token vigente (la proxima accion volvera a comprobar).
+      return rechazos < esperas.length;
+    })().finally(() => {
+      setTimeout(() => { this._verificandoSesion = null; }, 10000);
+    });
+    return this._verificandoSesion;
+  }
+
   getUser() {
     try {
       const data = localStorage.getItem('ocr_user_data');
@@ -192,9 +235,16 @@ class ApiClient {
           if (intento < _retries) { await this._esperar(_retryDelays[intento] ?? 5000); continue; }
           throw new Error('El servidor no pudo validar la sesión en este momento. Intente de nuevo en unos segundos.');
         }
-        if (!options._skipAuthRedirect) {
+        // Antes de sacar al usuario se CONFIRMA que la sesion no sirve: un
+        // 401 suelto (falla momentanea del servidor) cerraba la sesion de
+        // gente que seguia trabajando.
+        if (!options._skipAuthRedirect && !(await this._sesionSigueValida())) {
           this.removeToken();
           window.location.href = '/';
+          throw new Error('Sesión expirada. Por favor, inicie sesión nuevamente.');
+        }
+        if (!options._skipAuthRedirect) {
+          throw new Error('El servidor no pudo validar la sesión en este momento. Intente de nuevo en unos segundos.');
         }
         throw new Error('Sesión expirada. Por favor, inicie sesión nuevamente.');
       }
