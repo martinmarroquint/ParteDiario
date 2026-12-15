@@ -4,7 +4,7 @@
 // Abre el parte diario o el reporte de vacaciones/descansos del mes.
 
 import React, { useMemo, useState } from 'react';
-import { ShieldCheck, ChevronRight, Umbrella, CalendarCheck } from 'lucide-react';
+import { ShieldCheck, ChevronRight, Umbrella, CalendarCheck, Stethoscope } from 'lucide-react';
 import { personasDeGuardia, ETIQUETA_GUARDIA } from './guardia';
 import { ausentesDelDia, TIPOS_AUSENCIA } from './ausencias';
 import Diferido, { diferido } from '../ui/Diferido';
@@ -13,11 +13,13 @@ import { ahoraLima } from '../../utils/fechaLima';
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
 const ModalAusencias = diferido(() => import('./ModalAusencias'));
 const ModalSaldoVacaciones = diferido(() => import('./SaldoVacaciones'));
+const ModalReporteDescansos = diferido(() => import('./ReporteDescansos'));
 
-const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial = '' }) => {
+const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial = '', puedeReportes = false }) => {
   const [parteAbierto, setParteAbierto] = useState(false);
   const [ausenciasAbierto, setAusenciasAbierto] = useState(false);
   const [saldoAbierto, setSaldoAbierto] = useState(false);
+  const [descansosAbierto, setDescansosAbierto] = useState(false);
   const { guardia, ausentes } = useMemo(() => {
     const hoy = ahoraLima();
     if (hoy.getMonth() + 1 !== Number(mes) || hoy.getFullYear() !== Number(anio)) return { guardia: [], ausentes: null };
@@ -69,7 +71,18 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
           <span className="font-semibold">Saldo de vacaciones {anio}</span>
           <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
         </button>
+        {puedeReportes && (
+          <button type="button" onClick={() => setDescansosAbierto(true)} title={`Descansos médicos del año ${anio}`}
+            className="flex-shrink-0 flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700">
+            <Stethoscope className="w-3.5 h-3.5 text-slate-500" />
+            <span className="font-semibold">Descansos médicos {anio}</span>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+          </button>
+        )}
       </div>
+      <Diferido abierto={descansosAbierto}>
+        <ModalReporteDescansos isOpen={descansosAbierto} onClose={() => setDescansosAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />
+      </Diferido>
       <Diferido abierto={saldoAbierto}>
         <ModalSaldoVacaciones isOpen={saldoAbierto} onClose={() => setSaldoAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />
       </Diferido>

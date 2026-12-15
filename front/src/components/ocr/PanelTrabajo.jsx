@@ -1410,7 +1410,8 @@ const PanelTrabajo = ({
           onIr={(h) => handleHojaChange({ target: { value: h } })} />
       )}
       <FranjaGuardiaWeb personal={todoElPersonal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
-        areaInicial={areaEfectiva && areaEfectiva !== 'TODAS' ? areaEfectiva : ''} />
+        areaInicial={areaEfectiva && areaEfectiva !== 'TODAS' ? areaEfectiva : ''}
+        puedeReportes={(esAdmin || esJefe) && !esVisualizador} />
 
       <div className="flex-1 overflow-auto print:overflow-visible">
         {personalFiltrado.length === 0 && !cargando ? (

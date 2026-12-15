@@ -57,6 +57,7 @@ const PanelAdminUsuariosOCR = diferido(() => import('./admin/PanelAdminUsuariosO
 const ModalSolicitudCambioTurno = diferido(() => import('./ModalSolicitudCambioTurno'));
 const ModalAusencias = diferido(() => import('./ModalAusencias'));
 const ModalSaldoVacaciones = diferido(() => import('./SaldoVacaciones'));
+const ModalReporteDescansos = diferido(() => import('./ReporteDescansos'));
 const CalculadoraTurnos = diferido(() => import('./CalculadoraTurnos'));
 const TarjetaMiSaldo = diferido(() => import('./SaldoVacaciones').then(m => ({ default: m.TarjetaMiSaldo })));
 const PanelControlAdmin = diferido(() => import('./PanelControlAdmin'));
@@ -197,6 +198,7 @@ const MobileRolView = ({
   const [mostrarParteDiario, setMostrarParteDiario] = useState(false);
   const [mostrarAusencias, setMostrarAusencias] = useState(false);
   const [mostrarSaldo, setMostrarSaldo] = useState(false);
+  const [mostrarDescansos, setMostrarDescansos] = useState(false);
   const [confirmarIncompleto, avisoIncompleto] = useConfirmarRolIncompleto();
   const [calculadoraAbierta, setCalculadoraAbierta] = useState(false);
   const [toast, setToast] = useState(null);
@@ -1152,6 +1154,7 @@ const MobileRolView = ({
     { icono: ClipboardList, texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
     !esUsuario && { icono: Umbrella, texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
     !esUsuario && { icono: CalendarCheck, texto: `Saldo de vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
+    (esAdmin || esJefe) && !esVisualizador && { icono: Stethoscope, texto: `Descansos médicos ${anioSeleccionado}`, onClick: () => setMostrarDescansos(true) },
     !esUsuario && { icono: Calculator, texto: 'Calculadora de turnos', onClick: () => setCalculadoraAbierta(true) },
     { icono: Printer, texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
     { icono: RefreshCw, texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
@@ -1225,6 +1228,10 @@ const MobileRolView = ({
           areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
       </Diferido>
       {avisoIncompleto}
+      <Diferido abierto={mostrarDescansos}>
+        <ModalReporteDescansos isOpen={mostrarDescansos} onClose={() => setMostrarDescansos(false)} anio={anioSeleccionado}
+          areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
+      </Diferido>
       <Diferido abierto={mostrarSaldo}>
         <ModalSaldoVacaciones isOpen={mostrarSaldo} onClose={() => setMostrarSaldo(false)} anio={anioSeleccionado}
           areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />

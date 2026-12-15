@@ -487,6 +487,11 @@ class ApiClient {
     return this.get('/vacaciones/saldo', { anio });
   }
 
+  /** Descansos medicos del anio por persona (solo jefes y administrador). */
+  async getReporteDescansos(anio) {
+    return this.get('/descansos/reporte-anual', { anio });
+  }
+
   async getMisVacaciones(params = {}) {
     return this.get('/vacaciones/mis', params);
   }
