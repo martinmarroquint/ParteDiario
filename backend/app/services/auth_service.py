@@ -30,9 +30,27 @@ class AuthService:
         self.sheets = sheets_service
         self.user_service = UserService(sheets_service)
     
+    async def _escribir_seguro(self, user_id: int, campo: str, valor: str) -> None:
+        """Escritura de contadores de login que no debe tumbar el login.
+
+        Si Apps Script falla al resetear/incrementar intentos, el usuario con
+        la clave correcta igual debe poder entrar (antes recibia un error 500).
+        """
+        try:
+            await self.user_service.update_user_field(user_id, campo, valor)
+        except Exception as e:
+            logger.warning(f"Login: no se pudo actualizar {campo} de user_id={user_id}: {e}")
+
     async def login(self, usuario: str, password: str) -> dict:
         """Authenticate user and return JWT token."""
-        user = await self.user_service.get_user_by_usuario(usuario)
+        try:
+            user = await self.user_service.get_user_by_usuario(usuario)
+        except RuntimeError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="El servidor esta ocupado en este momento. Intente de nuevo en unos segundos.",
+                headers={"Retry-After": "5"},
+            )
         
         if user is None:
             raise HTTPException(
@@ -61,12 +79,12 @@ class AuthService:
                     )
                 else:
                     # Lockout expired — reset counters
-                    await self.user_service.update_user_field(user.id, "intentos_fallidos", "0")
-                    await self.user_service.update_user_field(user.id, "bloqueado_hasta", "")
+                    await self._escribir_seguro(user.id, "intentos_fallidos", "0")
+                    await self._escribir_seguro(user.id, "bloqueado_hasta", "")
                     intentos_fallidos = 0
             except (ValueError, TypeError):
                 # Invalid date format — clear it
-                await self.user_service.update_user_field(user.id, "bloqueado_hasta", "")
+                await self._escribir_seguro(user.id, "bloqueado_hasta", "")
                 intentos_fallidos = 0
         
         # Get the salt from the sheet (needed for SHA-256 format)
@@ -75,11 +93,11 @@ class AuthService:
         if not verify_password(password, user.password, salt):
             # INCREMENT FAILED ATTEMPTS
             intentos_fallidos += 1
-            await self.user_service.update_user_field(user.id, "intentos_fallidos", str(intentos_fallidos))
+            await self._escribir_seguro(user.id, "intentos_fallidos", str(intentos_fallidos))
             
             if intentos_fallidos >= MAX_FAILED_ATTEMPTS:
                 lockout_until = datetime.utcnow() + timedelta(minutes=LOCKOUT_MINUTES)
-                await self.user_service.update_user_field(user.id, "bloqueado_hasta", lockout_until.isoformat())
+                await self._escribir_seguro(user.id, "bloqueado_hasta", lockout_until.isoformat())
                 logger.warning(f"Account locked for {user.usuario} after {MAX_FAILED_ATTEMPTS} failed attempts")
                 raise HTTPException(
                     status_code=status.HTTP_423_LOCKED,
@@ -93,8 +111,8 @@ class AuthService:
         
         # SUCCESS — reset failed attempts
         if intentos_fallidos > 0:
-            await self.user_service.update_user_field(user.id, "intentos_fallidos", "0")
-            await self.user_service.update_user_field(user.id, "bloqueado_hasta", "")
+            await self._escribir_seguro(user.id, "intentos_fallidos", "0")
+            await self._escribir_seguro(user.id, "bloqueado_hasta", "")
         
         # TRANSPARENT MIGRATION: If password is SHA-256, re-hash with bcrypt
         # This migrates existing users without requiring a password reset

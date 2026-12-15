@@ -95,11 +95,13 @@ async def validate_admin_key(request: Request, data: AdminKeyRequest):
 
 
 @router.post("/login", response_model=LoginResponse)
-@limiter.limit("60/minute")
+@limiter.limit("300/minute")
 async def login(request: Request, data: LoginRequest):
     """Authenticate user and return JWT token.
 
-    NOTE: 60/min por IP porque el hospital comparte una unica IP publica;
+    NOTE: 300/min por IP porque el hospital comparte una unica IP publica
+    (al inicio de turno entran muchos a la vez). La fuerza bruta la frena el
+    bloqueo por cuenta (5 intentos fallidos = 30 min);
     al arrancar en frio (Render free) los usuarios reintentan varias veces en
     poco tiempo y 10/min provocaba bloqueos 429 falsos.
     """

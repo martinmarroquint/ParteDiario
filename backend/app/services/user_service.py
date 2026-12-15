@@ -72,7 +72,13 @@ class UserService:
     
     async def get_user_by_usuario(self, usuario: str) -> Optional[User]:
         """Get user by login username (DNI)."""
-        row = await self.sheets.find_row(HOJA_USUARIOS, 3, usuario)
+        todas = await self.sheets.get_range(HOJA_USUARIOS)
+        if not todas:
+            # Google no respondio: NO es "credenciales invalidas" (antes el
+            # usuario creia que su clave estaba mal y probaba otras hasta
+            # bloquear la cuenta).
+            raise RuntimeError("No se pudo leer la hoja de usuarios (temporal)")
+        row = next((r for r in todas if len(r) > 3 and r[3] == usuario), None)
         if not row:
             return None
         return self._row_to_user(row)

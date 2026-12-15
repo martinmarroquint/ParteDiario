@@ -235,6 +235,14 @@ class ApiClient {
           if (intento < _retries) { await this._esperar(_retryDelays[intento] ?? 5000); continue; }
           throw new Error('El servidor no pudo validar la sesión en este momento. Intente de nuevo en unos segundos.');
         }
+        // Login / refresh: un 401 es "usuario o contrasena incorrectos". Antes
+        // se trataba como sesion vencida y la pagina se RECARGABA sin mostrar
+        // el mensaje (parecia que el login no hacia nada).
+        if (esPublico) {
+          const err = new Error(this._mensajeDetalle(detalle) || 'Usuario o contraseña incorrectos.');
+          err.status = 401;
+          throw err;
+        }
         // Antes de sacar al usuario se CONFIRMA que la sesion no sirve: un
         // 401 suelto (falla momentanea del servidor) cerraba la sesion de
         // gente que seguia trabajando.
