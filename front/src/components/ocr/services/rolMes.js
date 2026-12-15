@@ -14,13 +14,34 @@ export const RANGO_MES = 'A:AJ';
 const normNombre = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .toUpperCase().replace(/\s+/g, ' ').trim();
 
-// DNI de la cuenta: el campo dni o, si falta, el usuario de ingreso cuando
-// es un DNI (8 digitos). Cuentas antiguas tipo "jgarcia" no tienen DNI.
+// Un texto es DNI (o carnet de extranjeria) si tiene 6-12 letras/numeros e
+// INCLUYE numeros. En 13 cuentas el campo dni guarda el usuario de ingreso
+// ("vizcarrazorrilla"): tomarlo como DNI hacia que no encontraran su fila
+// en "Mi rol" (se comparaba con el DNI real y no habia respaldo por nombre).
+export const pareceDni = (texto) => {
+  const t = String(texto || '').trim();
+  return /^[0-9A-Za-z]{6,12}$/.test(t) && /\d/.test(t);
+};
+
+/**
+ * DNI comparable: sin ceros a la izquierda si es numerico. En el libro hay
+ * DNIs que perdieron el 0 ('02429638' en el rol, '2429638' en la cuenta):
+ * como texto exacto parecian personas distintas. Misma regla que el backend
+ * (app/utils/dni.py).
+ */
+export const normDni = (valor) => {
+  const t = String(valor || '').trim().toUpperCase();
+  return /^\d+$/.test(t) ? (t.replace(/^0+/, '') || '0') : t;
+};
+export const mismoDni = (a, b) => { const x = normDni(a); return !!x && x === normDni(b); };
+
+// DNI de la cuenta: el campo dni o el usuario de ingreso, solo si PARECEN
+// un DNI. Cuentas tipo "jgarcia" no tienen DNI: se identifican por nombre.
 const dniDeCuenta = (u) => {
   const dni = String(u?.dni || '').trim();
-  if (dni) return dni;
+  if (pareceDni(dni)) return dni;
   const usuario = String(u?.usuario || '').trim();
-  return /^\d{8}$/.test(usuario) ? usuario : '';
+  return pareceDni(usuario) ? usuario : '';
 };
 
 /**
@@ -33,7 +54,7 @@ export const esFilaPropia = (persona, usuario) => {
   if (!persona || !usuario) return false;
   const dniUsuario = dniDeCuenta(usuario);
   const dniFila = String(persona.dni || '').trim();
-  if (dniUsuario && dniFila) return dniUsuario === dniFila;
+  if (dniUsuario && dniFila) return mismoDni(dniUsuario, dniFila);
   const nombre = normNombre(usuario.nombre);
   return !!nombre && normNombre(persona.nombre) === nombre;
 };

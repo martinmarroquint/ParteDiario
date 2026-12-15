@@ -16,6 +16,7 @@ from app.services.user_service import UserService, HOJA_USUARIOS
 from app.services.role_service import RoleService
 from app.services.suplencia_service import SuplenciaService
 from app.utils.turnos import TURNO_NOMBRE, codigo_de_nombre, texto_vigente
+from app.utils.dni import mismo_dni, norm_dni
 from app.utils.constants import (
     ESTADO_PENDIENTE, ESTADO_APROBADO, ESTADO_DESAPROBADO, ESTADO_CANCELADO,
 )
@@ -433,7 +434,7 @@ class SolicitudService:
             return
         claves = {}
         for p in data.participantes:
-            quien = (p.dni or "").strip() or _norm(p.nombre)
+            quien = norm_dni(p.dni) or _norm(p.nombre)
             for c in p.cambios:
                 claves[(quien, int(c.dia))] = p.nombre
         for row in rows[1:]:
@@ -443,7 +444,7 @@ class SolicitudService:
                     or self._fuera_de_plazo(sol)):
                 continue
             for p in sol.participantes:
-                quien = (p.dni or "").strip() or _norm(p.nombre)
+                quien = norm_dni(p.dni) or _norm(p.nombre)
                 for c in p.cambios:
                     nombre = claves.get((quien, int(c.dia)))
                     if nombre:
@@ -863,7 +864,7 @@ class SolicitudService:
             row_dni = (row[0] if len(row) > 0 else "").strip()
             row_nombre = _norm(row[2] if len(row) > 2 else "")
             if dni and row_dni:
-                return row_dni == dni and (not nombre or not row_nombre or row_nombre == nombre)
+                return mismo_dni(row_dni, dni) and (not nombre or not row_nombre or row_nombre == nombre)
             return bool(nombre) and row_nombre == nombre
 
         f = participante.fila or 0

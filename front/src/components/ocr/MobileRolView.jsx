@@ -44,7 +44,7 @@ import { personasDeGuardia } from './guardia';
 import { ausentesDelDia } from './ausencias';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import apiClient from './services/apiClient';
-import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea } from './services/rolMes';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea, mismoDni } from './services/rolMes';
 import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
 import AvisoMesLejano from './AvisoMesLejano';
 import PantallaCarga from '../ui/PantallaCarga';
@@ -901,7 +901,7 @@ const MobileRolView = ({
 
   // Borrador del mes: sugerencias por persona, solo para celdas vacias.
   const areaBorrador = esAdmin ? (filtroArea && filtroArea !== 'TODAS' ? filtroArea : '') : areaAsignada;
-  const empDeBorrador = useCallback((p) => (p.dni && personalRef.current.find(e => e.dni === p.dni))
+  const empDeBorrador = useCallback((p) => (p.dni && personalRef.current.find(e => mismoDni(e.dni, p.dni)))
     || personalRef.current.find(e => e.fila === p.fila), []);
   const aplicarBorrador = useCallback((personas) => {
     const cambios = [];

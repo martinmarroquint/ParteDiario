@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { COLOR_PRIMARIO, TURNO_MAP, NOMBRE_A_CODIGO, MESES, hojaDelMesActual } from './constantes';
 import { solicitudesService } from './services/solicitudesService';
-import { esFilaPropia } from './services/rolMes';
+import { esFilaPropia, mismoDni } from './services/rolMes';
 import { ahoraLima } from '../../utils/fechaLima';
 
 /* ============================================================
@@ -734,7 +734,7 @@ const SolicitudesCambioTurno = ({
     const dni = String(storedUser.dni || storedUser.usuario || '').trim();
     const pool = [...turnos, ...candidatosComp];
     if (dni) {
-      const porDni = pool.find((t) => String(t.dni || '').trim() === dni);
+      const porDni = pool.find((t) => mismoDni(t.dni, dni));
       if (porDni) return { ...porDni, turnos: turnosMap[porDni.id] || porDni.turnos || {} };
     }
     // Sin coincidencia por DNI: por nombre, pero nunca una fila con OTRO DNI

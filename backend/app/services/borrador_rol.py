@@ -25,6 +25,7 @@ from datetime import date
 
 from app.services.saldo_vacaciones import COL_PRIMER_DIA
 from app.utils.turnos import codigo_de_nombre
+from app.utils.dni import norm_dni
 
 # No se aprenden ni se sugieren: ausencias (no son patron) y feriados.
 NO_PATRON = {"V", "DM", "PCV", "LG", "L12", "H", "C", "PR", "AVC", "LEGF", "RL",
@@ -133,12 +134,12 @@ def generar_borrador(destino: tuple[int, int, list], anterior: tuple[int, int, l
     n = calendar.monthrange(anio, mes)[1]
     a_p, m_p, filas_p = anterior
     n_p = calendar.monthrange(a_p, m_p)[1]
-    por_dni_p = {str(f[0]).strip(): f for f in filas_p[1:] if f and str(f[0]).strip()}
+    por_dni_p = {norm_dni(f[0]): f for f in filas_p[1:] if f and str(f[0]).strip()}
     por_dni_p2 = {}
     if anterior2:
         a2, m2, filas2 = anterior2
         n2 = calendar.monthrange(a2, m2)[1]
-        por_dni_p2 = {str(f[0]).strip(): f for f in filas2[1:] if f and str(f[0]).strip()}
+        por_dni_p2 = {norm_dni(f[0]): f for f in filas2[1:] if f and str(f[0]).strip()}
     objetivo = _norm(area)
     salida = []
     for i, fila in enumerate(filas[1:], start=2):
@@ -151,14 +152,14 @@ def generar_borrador(destino: tuple[int, int, list], anterior: tuple[int, int, l
         vacias = [d for d in range(1, n + 1) if not actual[d - 1]]
         base = {"dni": dni, "fila": i, "grado": str(fila[1]).strip() if len(fila) > 1 else "",
                 "nombre": str(fila[2]).strip(), "vacias": len(vacias)}
-        fp = por_dni_p.get(dni) if dni else None
+        fp = por_dni_p.get(norm_dni(dni)) if dni else None
         if not fp or not vacias:
             salida.append({**base, "sugerencias": {}, "modelo": None, "confianza": None,
                            "nivel": "sin_historial" if not fp else "completo"})
             continue
         prev = _codigos(fp, n_p)
         prev2_info = None
-        fp2 = por_dni_p2.get(dni)
+        fp2 = por_dni_p2.get(norm_dni(dni))
         if fp2:
             prev2_info = (a2, m2, _codigos(fp2, n2))
         # Elegir modelo SIN mirar el mes destino: el que mejor predijo el anterior.

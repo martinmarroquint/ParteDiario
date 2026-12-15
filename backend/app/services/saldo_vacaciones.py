@@ -12,9 +12,11 @@ aparece (el area puede cambiar durante el anio).
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 
 from app.utils.turnos import codigo_de_nombre
+from app.utils.dni import mismo_dni, norm_dni
 
 CUPO_ANUAL = 30
 CODIGOS_QUE_DESCUENTAN = ("V", "PCV")
@@ -28,9 +30,9 @@ def _clave_nombre(texto) -> str:
 
 
 def clave_persona(fila: list) -> str:
-    dni = str(fila[0]).strip() if len(fila) > 0 else ""
+    dni = norm_dni(fila[0] if len(fila) > 0 else "")
     if dni:
-        return f"DNI:{dni}"
+        return f"DNI:{dni}"  # sin ceros a la izquierda: misma persona en todos los meses
     return f"NOMBRE:{_clave_nombre(fila[2] if len(fila) > 2 else '')}"
 
 
@@ -77,11 +79,32 @@ def calcular_saldos(meses: dict[int, list[list]], cupo: int = CUPO_ANUAL) -> lis
     return salida
 
 
+_RE_DNI = re.compile(r"^[0-9A-Za-z]{6,12}$")
+
+
+def parece_dni(texto) -> bool:
+    """DNI o carnet de extranjeria: 6-12 letras/numeros que INCLUYEN numeros.
+
+    En varias cuentas el campo dni guarda el usuario de ingreso
+    ('vizcarrazorrilla'): no es un DNI y no debe compararse como tal.
+    """
+    t = str(texto or "").strip()
+    return bool(_RE_DNI.match(t)) and any(c.isdigit() for c in t)
+
+
+def dni_de_usuario(user) -> str:
+    """DNI de la cuenta (campo dni o usuario de ingreso) solo si parece DNI."""
+    for valor in (getattr(user, "dni", ""), getattr(user, "usuario", "")):
+        if parece_dni(valor):
+            return str(valor).strip()
+    return ""
+
+
 def es_propia(persona: dict, dni: str, nombre: str) -> bool:
     """La fila es del usuario: por DNI; por nombre solo si falta un DNI."""
     dni = (dni or "").strip()
     if dni and persona.get("dni"):
-        return persona["dni"] == dni
+        return mismo_dni(persona["dni"], dni)
     return bool(nombre) and _clave_nombre(persona.get("nombre")) == _clave_nombre(nombre)
 
 

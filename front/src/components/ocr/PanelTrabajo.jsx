@@ -21,7 +21,7 @@ import FranjaGuardiaWeb from './FranjaGuardiaWeb';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import apiClient from './services/apiClient';
-import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea } from './services/rolMes';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea, mismoDni } from './services/rolMes';
 import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
 import AvisoMesLejano from './AvisoMesLejano';
 import PantallaCarga from '../ui/PantallaCarga';
@@ -1253,7 +1253,7 @@ const PanelTrabajo = ({
   // Borrador del mes (sugerencias por persona; solo celdas vacias).
   const [mostrarBorrador, setMostrarBorrador] = useState(false);
   const puedeBorrador = puedeEditar && !!areaEfectiva && areaEfectiva !== 'TODAS';
-  const empDeBorrador = (p) => (p.dni && todoElPersonal.find(e => e.dni === p.dni)) || todoElPersonal.find(e => e.fila === p.fila);
+  const empDeBorrador = (p) => (p.dni && todoElPersonal.find(e => mismoDni(e.dni, p.dni))) || todoElPersonal.find(e => e.fila === p.fila);
   const aplicarBorrador = (personas) => {
     const cambios = [];
     personas.forEach((p) => {

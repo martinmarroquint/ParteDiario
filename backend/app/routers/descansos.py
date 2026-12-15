@@ -1,5 +1,4 @@
 import logging
-import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Optional
 
@@ -14,7 +13,7 @@ from app.middleware.auth import get_current_user, require_jefe_or_admin
 from app.models.user import User
 from app.services.meses_anio import leer_meses_del_anio
 from app.services.reporte_descansos import calcular_descansos
-from app.services.saldo_vacaciones import filtrar_por_permiso
+from app.services.saldo_vacaciones import dni_de_usuario, filtrar_por_permiso
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +60,7 @@ async def reporte_anual_descansos(
         meses, sin_hoja = await leer_meses_del_anio(sheets_service, anio)
     except RuntimeError:
         raise HTTPException(status_code=503, detail="No se pudieron leer los meses del rol. Intente de nuevo.")
-    dni = (current_user.dni or "").strip()
-    if not dni and re.fullmatch(r"\d{8}", (current_user.usuario or "").strip()):
-        dni = current_user.usuario.strip()
+    dni = dni_de_usuario(current_user)
     personas = filtrar_por_permiso(
         calcular_descansos(meses, anio), current_user.roles, current_user.areas, dni, current_user.nombre,
     )

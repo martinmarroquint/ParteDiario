@@ -1,4 +1,3 @@
-import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Optional
@@ -11,7 +10,7 @@ from app.services.vacacion_service import VacacionService
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_jefe_or_admin, require_escritura
 from app.models.user import User
-from app.services.saldo_vacaciones import CUPO_ANUAL, calcular_saldos, filtrar_por_permiso
+from app.services.saldo_vacaciones import dni_de_usuario, CUPO_ANUAL, calcular_saldos, filtrar_por_permiso
 from app.services.meses_anio import leer_meses_del_anio
 
 router = APIRouter(prefix="/vacaciones", tags=["Vacaciones"])
@@ -48,9 +47,7 @@ async def get_saldo_vacaciones(
     except RuntimeError:
         raise HTTPException(status_code=503, detail="No se pudieron leer los meses del rol. Intente de nuevo.")
 
-    dni = (current_user.dni or "").strip()
-    if not dni and re.fullmatch(r"\d{8}", (current_user.usuario or "").strip()):
-        dni = current_user.usuario.strip()
+    dni = dni_de_usuario(current_user)
     personas = filtrar_por_permiso(
         calcular_saldos(meses), current_user.roles, current_user.areas, dni, current_user.nombre,
     )

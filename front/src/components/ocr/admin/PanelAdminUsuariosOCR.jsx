@@ -10,6 +10,7 @@ import {
   UserCog, Eye, EyeOff, MapPin, Pencil, UserMinus, RotateCcw, CalendarPlus,
   Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown,
 } from 'lucide-react';
+import { normDni, mismoDni } from '../services/rolMes';
 import PanelEncargados from './PanelEncargados';
 import ModalBase, { claseInput, claseLabel, claseBotonPrimario, claseBotonSecundario, COLOR_MODAL } from '../../ui/ModalBase';
 import apiClient from '../services/apiClient';
@@ -185,16 +186,17 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
   // con la cuenta de otra persona.
   const buscarUsuario = useMemo(() => {
     const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
-    const porUsuario = new Map(usuarios.map(u => [String(u.usuario || '').trim(), u]));
-    const dnisPadron = new Set(personal.map(p => String(p.dni || '').trim()).filter(Boolean));
+    // DNI sin ceros a la izquierda (rolMes.normDni): '02429638' = '2429638'.
+    const porUsuario = new Map(usuarios.map(u => [normDni(u.usuario), u]));
+    const dnisPadron = new Set(personal.map(p => normDni(p.dni)).filter(Boolean));
     const contar = (lista, clave) => lista.reduce((m, x) => { const k = clave(x); if (k) m.set(k, (m.get(k) || 0) + 1); return m; }, new Map());
     const nombresPadron = contar(personal, p => norm(p.nombre));
     // Candidatos por nombre: cuentas que no pertenecen (por DNI) a otra persona.
-    const sinDniPadron = usuarios.filter(u => !dnisPadron.has(String(u.usuario || '').trim()));
+    const sinDniPadron = usuarios.filter(u => !dnisPadron.has(normDni(u.usuario)));
     const nombresUsuarios = contar(sinDniPadron, u => norm(u.nombre));
     const porNombre = new Map(sinDniPadron.map(u => [norm(u.nombre), u]));
     return (emp) => {
-      const dni = String(emp.dni || '').trim();
+      const dni = normDni(emp.dni);
       if (dni && porUsuario.has(dni)) return porUsuario.get(dni);
       const n = norm(emp.nombre);
       if (!n || nombresPadron.get(n) !== 1 || nombresUsuarios.get(n) !== 1) return null;
@@ -306,7 +308,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose }) => {
     });
     setTimeout(() => setMensaje(null), 5000);
     cargarDatos();
-    if (crearUsuario && !usuarios.some(u => u.usuario === persona.dni)) abrirCrearUsuario(persona);
+    if (crearUsuario && !usuarios.some(u => mismoDni(u.usuario, persona.dni))) abrirCrearUsuario(persona);
   };
 
   const darDeBaja = async (item) => {

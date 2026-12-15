@@ -1,5 +1,4 @@
 import logging
-import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -12,7 +11,7 @@ from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_jefe_or_admin
 from app.models.user import User
 from app.services.reporte_cambios import calcular_cambios, indice_padron
-from app.services.saldo_vacaciones import filtrar_por_permiso
+from app.services.saldo_vacaciones import dni_de_usuario, filtrar_por_permiso
 
 logger = logging.getLogger(__name__)
 
@@ -160,9 +159,7 @@ async def reporte_anual_cambios(
         raise HTTPException(status_code=503, detail="No se pudieron leer los registros. Intente de nuevo.")
     solicitudes = [x for x in (solicitud_service._row_seguro(r) for r in (filas_sol or [])[1:] if r) if x]
     personas = calcular_cambios(anio, solicitudes, filas_cambios, indice_padron(filas_padron))
-    dni = (current_user.dni or "").strip()
-    if not dni and re.fullmatch(r"\d{8}", (current_user.usuario or "").strip()):
-        dni = current_user.usuario.strip()
+    dni = dni_de_usuario(current_user)
     personas = filtrar_por_permiso(personas, current_user.roles, current_user.areas, dni, current_user.nombre)
     return {"anio": anio, "personas": personas}
 

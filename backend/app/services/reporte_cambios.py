@@ -21,6 +21,7 @@ import re
 import unicodedata
 
 from app.utils.hojas import parse_hoja
+from app.utils.dni import mismo_dni, norm_dni
 
 TIPOS_DIRECTOS = {"CAMBIO_POR_OFICIO": "oficio", "CAMBIO_MANUAL_MODAL": "directo"}
 _RE_ANIO = re.compile(r"(20\d{2})")
@@ -44,9 +45,9 @@ def indice_padron(filas_padron: list[list]) -> dict:
         dni, grado, nombre, area = _col(f, 0), _col(f, 1), _col(f, 2), _col(f, 3)
         if not dni or not nombre:
             continue
-        por_dni[dni] = {"dni": dni, "grado": grado, "nombre": nombre, "area": area}
+        por_dni[norm_dni(dni)] = {"dni": dni, "grado": grado, "nombre": nombre, "area": area}
         for clave in (_norm(nombre), _norm(f"{grado} {nombre}")):
-            if clave in por_nombre and por_nombre[clave] != dni:
+            if clave in por_nombre and not mismo_dni(por_nombre[clave], dni):
                 repetidos.add(clave)  # homonimos: no se puede decidir por nombre
             por_nombre[clave] = dni
     for c in repetidos:
@@ -58,8 +59,8 @@ def calcular_cambios(anio: int, solicitudes: list, filas_cambios: list[list], pa
     personas: dict[str, dict] = {}
 
     def persona(dni: str, nombre: str, grado: str = "", area: str = "") -> dict:
-        clave = dni or f"NOMBRE:{_norm(nombre)}"
-        datos = padron["dni"].get(dni, {}) if dni else {}
+        clave = norm_dni(dni) or f"NOMBRE:{_norm(nombre)}"
+        datos = padron["dni"].get(norm_dni(dni), {}) if dni else {}
         return personas.setdefault(clave, {
             "dni": dni, "grado": datos.get("grado", grado), "nombre": datos.get("nombre", nombre),
             "area": datos.get("area", area),
@@ -105,7 +106,7 @@ def calcular_cambios(anio: int, solicitudes: list, filas_cambios: list[list], pa
         dni = _col(f, 10) or padron["nombre"].get(_norm(trabajador), "")
         fecha = _col(f, 0).split(" ")[0]
         documento = _col(f, 11)
-        clave = (dni or _norm(trabajador), documento, fecha, tipo, hoja)
+        clave = (norm_dni(dni) or _norm(trabajador), documento, fecha, tipo, hoja)
         g = grupos.setdefault(clave, {
             "dni": dni, "trabajador": trabajador, "area": _col(f, 8), "tipo": tipo, "fecha": fecha,
             "hoja": hoja, "documento": documento, "motivo": _col(f, 12), "responsable": _col(f, 2),
