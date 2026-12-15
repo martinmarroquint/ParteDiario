@@ -780,6 +780,13 @@ const PanelTrabajo = ({
     setModalSolicitudAbierto(true);
   }, []);
 
+  // "Ver bandeja" del aviso de solicitudes nuevas.
+  useEffect(() => {
+    const abrir = () => handleAbrirSolicitudCambio('lista');
+    window.addEventListener('abrir-bandeja-solicitudes', abrir);
+    return () => window.removeEventListener('abrir-bandeja-solicitudes', abrir);
+  }, [handleAbrirSolicitudCambio]);
+
   const toggleSeleccion = (empId) => { if (!puedeEditar) return; setSeleccionados(prev => { const n = new Set(prev); n.has(empId) ? n.delete(empId) : n.add(empId); return n; }); };
   const seleccionarTodos = () => { if (!puedeEditar) return; setSeleccionados(new Set(personalFiltrado.map(e => e.id))); };
   const limpiarSeleccion = () => setSeleccionados(new Set());

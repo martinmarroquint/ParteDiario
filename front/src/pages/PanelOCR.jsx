@@ -4,7 +4,7 @@
 // SOPORTE COMPLETO PARA TODOS LOS ROLES (Admin, Jefe Área, Jefe Departamento, Jefe División, Usuario)
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Inbox, X } from 'lucide-react';
 import Login from '../components/ocr/auth/Login';
 import Diferido, { diferido, precargar } from '../components/ui/Diferido';
 // Carga diferida: cada dispositivo descarga solo SU vista (movil o PC) y cada
@@ -675,63 +675,98 @@ const PanelOCRContent = () => {
   // MEMOIZAR CALLBACKS PARA ABRIR MODALES
   // ============================================================
   // Contador de la bandeja de cambios de turno (badge en PC y en movil).
+  // Suma dos cosas, para TODOS los roles:
+  //  1) lo que me toca resolver ahora (jefe/admin en su paso de la cadena, o
+  //     el companero que debe dar su conformidad a un intercambio);
+  //  2) respuestas nuevas a MIS solicitudes (aprobada, pasa al siguiente
+  //     jefe, desaprobada o vencida) que aun no vi.
+  // Antes el jefe solo contaba (1): si el mismo pedia un cambio, nunca se
+  // enteraba de la respuesta. Y las acciones propias (cancelar) contaban
+  // como "nuevas".
+  const porResolverRef = useRef(0);
+  const contadorPrevioRef = useRef(null);
+  const [avisoSolicitudes, setAvisoSolicitudes] = useState(null);
+  const claveVistas = `ocr_solicitudes_vistas_${user?.id || user?.usuario || 'anon'}`;
+
   const refrescarContadorSolicitudes = useCallback(async () => {
-    const esGestor = isAdmin || isJefe;
+    if (!user) return;
     try {
-      if (esGestor) {
-        // Jefe/admin: solicitudes pendientes en su paso de la cadena.
-        const result = await solicitudesService.getBandeja();
-        const lista = result?.solicitudes || result?.data || [];
-        setPendingSolicitudesCount(lista.filter(s => s.estado === 'PENDIENTE').length);
-        return;
-      }
-      // Usuario: conformidades que le piden (intercambios) + respuestas
-      // nuevas a SUS solicitudes (no vistas aun).
       const bandeja = await solicitudesService.getBandeja().catch(() => null);
-      const porAceptar = (bandeja?.solicitudes || []).filter(s => s.estado === 'PENDIENTE').length;
-      const result = await solicitudesService.getMisSolicitudes();
-      const lista = result?.solicitudes || result?.data || [];
-      const key = `ocr_solicitudes_vistas_${user?.id || user?.usuario || 'anon'}`;
-      // Primera vez: arrancar desde ahora para no marcar como "nuevas" las
-      // respuestas historicas que el usuario ya conocia.
-      const vistoRaw = localStorage.getItem(key);
-      if (!vistoRaw) localStorage.setItem(key, new Date().toISOString());
-      const vistoMs = vistoRaw ? new Date(vistoRaw).getTime() : Date.now();
-      const nuevas = lista.filter(s => {
-        if (s.estado === 'PENDIENTE') return false;
-        const ultimoHistorial = Array.isArray(s.historial) && s.historial.length
-          ? s.historial[s.historial.length - 1]?.fecha
-          : '';
-        const fecha = s.actualizado_en || ultimoHistorial || s.creado_en || '';
-        const ms = fecha ? new Date(fecha).getTime() : 0;
-        return ms > vistoMs;
-      }).length;
-      setPendingSolicitudesCount(nuevas + porAceptar);
+      const listaBandeja = bandeja?.solicitudes || bandeja?.data || [];
+      const porResolver = listaBandeja.filter(s => s.estado === 'PENDIENTE').length;
+      porResolverRef.current = porResolver;
+
+      let respuestas = 0;
+      if (!isAdmin) {
+        const result = await solicitudesService.getMisSolicitudes().catch(() => null);
+        const lista = result?.solicitudes || result?.data || [];
+        // Primera vez: arrancar desde ahora para no marcar como "nuevas" las
+        // respuestas historicas que el usuario ya conocia.
+        const vistoRaw = localStorage.getItem(claveVistas);
+        if (!vistoRaw) localStorage.setItem(claveVistas, new Date().toISOString());
+        const vistoMs = vistoRaw ? new Date(vistoRaw).getTime() : Date.now();
+        const miId = Number(user?.id);
+        respuestas = lista.filter(s => (Array.isArray(s.historial) ? s.historial : []).some(h => {
+          const ms = h?.fecha ? new Date(h.fecha).getTime() : 0;
+          // Solo lo que hizo OTRO (jefe, companero o el sistema al vencer).
+          return ms > vistoMs && Number(h?.aprobador_id) !== miId;
+        })).length;
+      }
+
+      const total = porResolver + respuestas;
+      setPendingSolicitudesCount(total);
+
+      // Aviso emergente cuando llega algo nuevo (y al entrar, si hay pendientes).
+      const previo = contadorPrevioRef.current;
+      contadorPrevioRef.current = total;
+      if ((previo === null && total > 0) || (previo !== null && total > previo)) {
+        const partes = [];
+        if (porResolver > 0) partes.push(`${porResolver} solicitud${porResolver !== 1 ? 'es' : ''} de cambio por revisar`);
+        if (respuestas > 0) partes.push(`${respuestas} respuesta${respuestas !== 1 ? 's' : ''} a sus solicitudes`);
+        setAvisoSolicitudes(`Tiene ${partes.join(' y ')}.`);
+      }
     } catch { /* sin permiso o sin red: se conserva el valor previo */ }
-  }, [isAdmin, isJefe, user]);
+  }, [isAdmin, user, claveVistas]);
+
+  // El aviso se oculta solo a los 8 segundos.
+  useEffect(() => {
+    if (!avisoSolicitudes) return undefined;
+    const t = setTimeout(() => setAvisoSolicitudes(null), 8000);
+    return () => clearTimeout(t);
+  }, [avisoSolicitudes]);
+
+  // El numero tambien en la pestana del navegador: "(3) Roles de Servicio".
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\+?\)\s*/, '');
+    document.title = pendingSolicitudesCount > 0 ? `(${pendingSolicitudesCount > 99 ? '99+' : pendingSolicitudesCount}) ${base}` : base;
+  }, [pendingSolicitudesCount]);
 
   useEffect(() => { refrescarContadorSolicitudes(); }, [refrescarContadorSolicitudes]);
 
   // Polling: el badge se actualiza solo aunque otro usuario cree/responda.
+  // Cada 30 s con la pestana visible (antes 60 s) y al volver a ella.
   useEffect(() => {
     if (!isAuthenticated) return;
     const tick = () => { if (document.visibilityState === 'visible') refrescarContadorSolicitudes(); };
-    const it = setInterval(tick, 60000);
+    const it = setInterval(tick, 30000);
     const onVis = () => { if (document.visibilityState === 'visible') refrescarContadorSolicitudes(); };
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(it); document.removeEventListener('visibilitychange', onVis); };
   }, [isAuthenticated, refrescarContadorSolicitudes]);
 
-  // Al abrir la bandeja se marcan como vistas las respuestas.
+  // Al abrir la bandeja se marcan como vistas las RESPUESTAS; lo que aun
+  // tiene que resolver sigue contando (antes el numero se borraba y volvia
+  // a aparecer al minuto aunque no hubiera hecho nada).
   useEffect(() => {
     const marcarVistas = () => {
-      const key = `ocr_solicitudes_vistas_${user?.id || user?.usuario || 'anon'}`;
-      localStorage.setItem(key, new Date().toISOString());
-      setPendingSolicitudesCount(0);
+      localStorage.setItem(claveVistas, new Date().toISOString());
+      setPendingSolicitudesCount(porResolverRef.current);
+      contadorPrevioRef.current = porResolverRef.current;
+      setAvisoSolicitudes(null);
     };
     window.addEventListener('solicitudes-bandeja-abierta', marcarVistas);
     return () => window.removeEventListener('solicitudes-bandeja-abierta', marcarVistas);
-  }, [user]);
+  }, [claveVistas]);
 
   // Sincronizacion entre pestanas: al aprobar/rechazar en otra, refrescar.
   useEffect(() => {
@@ -878,6 +913,20 @@ const PanelOCRContent = () => {
       {/* ============================================================
           MODALES
           ============================================================ */}
+      {avisoSolicitudes && (
+        <div role="status" className="fixed top-4 right-4 z-[400] max-w-sm bg-white border border-emerald-200 shadow-xl rounded-xl px-4 py-3 flex items-start gap-3">
+          <span className="mt-0.5 w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 grid place-items-center flex-shrink-0"><Inbox className="w-4 h-4" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-gray-800">Cambios de turno</p>
+            <p className="text-[13px] text-gray-600 leading-snug">{avisoSolicitudes}</p>
+            <button type="button" className="mt-1.5 text-[13px] font-semibold text-emerald-700 hover:underline"
+              onClick={() => { setAvisoSolicitudes(null); window.dispatchEvent(new CustomEvent('abrir-bandeja-solicitudes')); }}>
+              Ver bandeja
+            </button>
+          </div>
+          <button type="button" aria-label="Cerrar aviso" onClick={() => setAvisoSolicitudes(null)} className="text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
+        </div>
+      )}
       {solicitudAplicada && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[400] bg-emerald-500 text-white px-5 py-3 rounded-xl shadow-lg flex items-center gap-2 text-sm font-semibold animate-bounce">
           <CheckCircle2 className="w-4 h-4" /> Cambios aplicados al rol. La grilla se actualizara al recargar.

@@ -252,6 +252,12 @@ const MobileRolView = ({
   const [modalCambioAbierto, setModalCambioAbierto] = useState(false);
   const [trabajadorSeleccionado, setTrabajadorSeleccionado] = useState(null);
   const [modalSolicitudAbierto, setModalSolicitudAbierto] = useState(false);
+  // "Ver bandeja" del aviso de solicitudes nuevas.
+  useEffect(() => {
+    const abrir = () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); };
+    window.addEventListener('abrir-bandeja-solicitudes', abrir);
+    return () => window.removeEventListener('abrir-bandeja-solicitudes', abrir);
+  }, []);
   // 'lista' = bandeja/mis solicitudes; 'registro' = formulario de nuevo cambio.
   const [vistaInicialSolicitud, setVistaInicialSolicitud] = useState('lista');
   const [modalDescansoAbierto, setModalDescansoAbierto] = useState(false);

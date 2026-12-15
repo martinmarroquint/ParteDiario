@@ -450,7 +450,7 @@ export const FranjaGuardia = ({ guardia = [], ausentes = null, onAbrir, onAusenc
   return (
     <div className="w-full bg-white border-b border-slate-200 flex items-stretch">
       {guardia.length > 0 && (
-        <button type="button" onClick={onAbrir} aria-label="De guardia hoy: ver parte diario"
+        <button type="button" onClick={onAbrir} aria-label="Permanencia hoy: ver parte diario"
           className="flex-1 min-w-0 px-3 py-2 flex items-center gap-2 text-left active:bg-slate-50">
           <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
           <span className="flex-1 min-w-0 flex gap-3 overflow-x-auto scrollbar-hide">

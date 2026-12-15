@@ -6,6 +6,11 @@ import { ChevronRight, ChevronLeft, X, CheckCircle2 } from 'lucide-react';
 import { getTourSteps, markTourCompleted } from './TourSteps';
 import { COLOR_PRIMARIO } from '../constantes';
 
+// La pantalla de carga (logo en fondo blanco) se dibuja ENCIMA del panel:
+// los botones ya existen debajo, asi que sin esta revision la visita aparecia
+// sobre el logo antes de que se viera el sistema.
+const hayPantallaCarga = () => typeof document !== 'undefined' && !!document.querySelector('.carga');
+
 const GuidedTour = ({ user, run = false, onComplete }) => {
   const [steps, setSteps] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -74,8 +79,14 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
     if (currentIdx >= steps.length) { cerrarSinMarcarRef.current(); return undefined; }
     setTargetRect(null);
     let intentos = 0;
+    let libreDesde = 0;
     let timer = null;
     const buscar = () => {
+      // Mientras haya pantalla de carga se espera sin gastar intentos, y se
+      // deja un momento despues para que el panel termine de acomodarse.
+      if (hayPantallaCarga()) { libreDesde = 0; timer = setTimeout(buscar, 300); return; }
+      if (!libreDesde) libreDesde = Date.now();
+      if (Date.now() - libreDesde < 600) { timer = setTimeout(buscar, 200); return; }
       if (locateTarget(currentIdx)) return;
       intentos += 1;
       if (intentos < 16) { timer = setTimeout(buscar, 250); return; }
@@ -87,6 +98,24 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
     timer = setTimeout(buscar, 250);
     return () => clearTimeout(timer);
   }, [currentIdx, isVisible, steps, locateTarget]);
+
+  // Si durante la visita vuelve a aparecer la pantalla de carga (cambio de
+  // mes, recarga), la visita se oculta y reaparece en su sitio al terminar.
+  const [cargaActiva, setCargaActiva] = useState(false);
+  useEffect(() => {
+    if (!isVisible) return undefined;
+    let anterior = hayPantallaCarga();
+    setCargaActiva(anterior);
+    const id = setInterval(() => {
+      const ahora = hayPantallaCarga();
+      if (ahora !== anterior) {
+        anterior = ahora;
+        setCargaActiva(ahora);
+        if (!ahora) setTimeout(() => locateTarget(currentIdx), 600);
+      }
+    }, 300);
+    return () => clearInterval(id);
+  }, [isVisible, currentIdx, locateTarget]);
 
   // Scroll al target si esta fuera de viewport
   useEffect(() => {
@@ -143,7 +172,7 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
   };
 
   // Nada en pantalla hasta ubicar el elemento del paso (sin parpadeos).
-  if (!isVisible || steps.length === 0 || !steps[currentIdx] || !targetRect) return null;
+  if (!isVisible || steps.length === 0 || !steps[currentIdx] || !targetRect || cargaActiva) return null;
 
   const step = steps[currentIdx];
   const isFirst = currentIdx === 0;

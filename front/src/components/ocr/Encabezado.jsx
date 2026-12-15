@@ -9,7 +9,7 @@ import {
   Loader2, Search, Shield, ChevronDown, Check,
   Zap, Trash2, Copy, Repeat, ChevronUp, Plus, Minus, SaveIcon, Play, ChevronLeft, ChevronRight,
   UserPlus, X, Users, Building2, GraduationCap, Inbox,
-  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2
+  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2, LayoutGrid
 } from 'lucide-react';
 import { COLOR_PRIMARIO, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, soloHojasMes, hojaVecina, hojaDelMesActual, distanciaMeses, etiquetaDistancia, nombreMesLegible } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
@@ -105,6 +105,83 @@ const TooltipPremium = ({ text, children, className = '', delay = 120 }) => {
         document.body
       )}
     </>
+  );
+};
+
+// ============================================================
+// MENU UTILIDADES: agrupa las acciones de uso ocasional
+// (solicitar cambio, descanso medico, parte diario, mesa de partes,
+// contrasena) para no ocupar la barra con botones grandes.
+// ============================================================
+const MenuUtilidades = ({ items, contador = 0 }) => {
+  const [abierto, setAbierto] = useState(false);
+  const ref = useRef(null);
+  const botonRef = useRef(null);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const fuera = (e) => { if (ref.current && !ref.current.contains(e.target)) setAbierto(false); };
+    const tecla = (e) => { if (e.key === 'Escape') { setAbierto(false); botonRef.current?.focus(); } };
+    document.addEventListener('mousedown', fuera);
+    document.addEventListener('keydown', tecla);
+    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', tecla); };
+  }, [abierto]);
+
+  const visibles = items.filter(Boolean);
+  if (!visibles.length) return null;
+
+  return (
+    <div ref={ref} className="relative flex-shrink-0">
+      <button
+        ref={botonRef}
+        type="button"
+        onClick={() => setAbierto(a => !a)}
+        aria-haspopup="menu"
+        aria-expanded={abierto}
+        data-tour="tour-utilidades"
+        className={`relative h-8 px-3 text-xs font-medium rounded-lg border transition-all flex items-center gap-1.5 whitespace-nowrap ${
+          abierto ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-gray-200 text-gray-700 hover:bg-gray-50'
+        }`}
+      >
+        <LayoutGrid className="w-3.5 h-3.5 flex-shrink-0" />
+        <span className="hidden md:inline">Utilidades</span>
+        <ChevronDown className={`w-3 h-3 transition-transform ${abierto ? 'rotate-180' : ''}`} />
+        {contador > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[8px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1">
+            {contador > 99 ? '99+' : contador}
+          </span>
+        )}
+      </button>
+      {abierto && (
+        <div role="menu" className="absolute right-0 top-full mt-1.5 w-64 bg-white rounded-xl shadow-xl border border-gray-100 py-1.5 z-50">
+          {visibles.map(item => {
+            const Icono = item.icono;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                onClick={() => { setAbierto(false); item.onClick(); }}
+                className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-gray-50 transition-colors"
+              >
+                <span className={`w-8 h-8 rounded-lg grid place-items-center flex-shrink-0 ${item.color}`}>
+                  <Icono className="w-4 h-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-semibold text-gray-800 leading-tight">{item.texto}</span>
+                  {item.detalle && <span className="block text-[11px] text-gray-500 leading-tight mt-0.5">{item.detalle}</span>}
+                </span>
+                {item.contador > 0 && (
+                  <span className="bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
+                    {item.contador > 99 ? '99+' : item.contador}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -551,14 +628,6 @@ const Encabezado = ({
                 </TooltipPremium>
               )}
 
-              {puedeSolicitarCambio && onAbrirCambiosTurno && (
-                <TooltipPremium text="Solicitar cambio de turno">
-                  <button onClick={() => onAbrirCambiosTurno('registro')}
-                    className="h-8 px-3 text-xs font-medium rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
-                    <Calendar className="w-3.5 h-3.5 flex-shrink-0" /> Solicitar Cambio
-                  </button>
-                </TooltipPremium>
-              )}
             </>
           )}
 
@@ -601,7 +670,7 @@ const Encabezado = ({
 
               {puedeBandeja && onAbrirCambiosTurno && (
                 <TooltipPremium text="Bandeja de solicitudes">
-                  <button onClick={() => onAbrirCambiosTurno('lista')} className={`${btnBase} relative flex-shrink-0`}>
+                  <button onClick={() => onAbrirCambiosTurno('lista')} className={`${btnBase} relative flex-shrink-0`} data-tour="tour-bandeja">
                     <Inbox className="w-4 h-4" />
                     {pendingSolicitudesCount > 0 && <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[8px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1">{pendingSolicitudesCount > 99 ? '99+' : pendingSolicitudesCount}</span>}
                   </button>
@@ -643,30 +712,10 @@ const Encabezado = ({
               ============================================================ */}
           {!esAdmin && (
             <>
-              {puedeSolicitarCambio && onAbrirCambiosTurno && (
-                <TooltipPremium text="Solicitar cambio de turno">
-                  <button onClick={() => onAbrirCambiosTurno('registro')} 
-                    className="h-8 px-3 text-xs font-medium rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all flex items-center gap-1.5 whitespace-nowrap flex-shrink-0"
-                    data-tour="tour-solicitar-cambio">
-                    <Calendar className="w-3.5 h-3.5 flex-shrink-0" /> Solicitar Cambio
-                  </button>
-                </TooltipPremium>
-              )}
-
-              {puedeDescansoMedico && onRegistrarDescanso && (
-                <TooltipPremium text="Registrar descanso médico">
-                  <button onClick={onRegistrarDescanso} 
-                    className="h-8 px-3 text-xs font-medium rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition-all flex items-center gap-1.5 whitespace-nowrap flex-shrink-0"
-                    data-tour="tour-descanso-medico">
-                    <Clock className="w-3.5 h-3.5 flex-shrink-0" /> Descanso Medico
-                  </button>
-                </TooltipPremium>
-              )}
-
               {/* Mis solicitudes: el usuario/visor sigue pudiendo ver el estado */}
               {!esJefe && puedeBandeja && onAbrirCambiosTurno && (
                 <TooltipPremium text="Mis solicitudes">
-                  <button onClick={() => onAbrirCambiosTurno('lista')} className={`${btnBase} relative flex-shrink-0`}>
+                  <button onClick={() => onAbrirCambiosTurno('lista')} className={`${btnBase} relative flex-shrink-0`} data-tour="tour-bandeja">
                     <Inbox className="w-4 h-4" />
                     {pendingSolicitudesCount > 0 && <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[8px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1">{pendingSolicitudesCount > 99 ? '99+' : pendingSolicitudesCount}</span>}
                   </button>
@@ -679,49 +728,33 @@ const Encabezado = ({
               BOTONES COMPARTIDOS (Todos los usuarios autenticados)
               ============================================================ */}
           
-          {/* Mesa de Partes - Visible para todos los usuarios autenticados */}
-          {onAbrirMesaPartes && (
-            <TooltipPremium text="Mesa de Partes">
-              <button 
-                onClick={onAbrirMesaPartes} 
-                className={`${btnBase} relative`}
-                data-tour="tour-mesa-partes"
-              >
-                <FileText className="w-4 h-4" />
-                {pendingMesaPartesCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[8px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1">
-                    {pendingMesaPartesCount > 99 ? '99+' : pendingMesaPartesCount}
-                  </span>
-                )}
-              </button>
-            </TooltipPremium>
-          )}
-
-          {/* Parte Diario (modal dentro del sistema) - Visible para todos los usuarios autenticados */}
-          <TooltipPremium text="Ver el Parte Diario">
-            <button 
-              onClick={() => setMostrarParteDiario(true)} 
-              className="h-8 px-3 text-xs font-medium rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all flex items-center gap-1.5 whitespace-nowrap flex-shrink-0"
-              data-tour="tour-parte-diario"
-            >
-              <CalendarDays className="w-3.5 h-3.5 flex-shrink-0" /> Parte Diario
-            </button>
-          </TooltipPremium>
-
-          {/* Cambiar Contrasena - SIEMPRE VISIBLE */}
-          <TooltipPremium text="Cambiar Contraseña">
-            <button 
-              onClick={() => {
-                if (onAbrirCambiarPassword) {
-                  onAbrirCambiarPassword();
-                }
-              }} 
-              className={`${btnBase} relative`}
-              data-tour="tour-cambiar-password"
-            >
-              <Key className="w-4 h-4" />
-            </button>
-          </TooltipPremium>
+          {/* Utilidades: acciones ocasionales agrupadas en un desplegable */}
+          <MenuUtilidades
+            contador={pendingMesaPartesCount}
+            items={[
+              puedeSolicitarCambio && onAbrirCambiosTurno && {
+                id: 'cambio', texto: 'Solicitar cambio de turno', detalle: 'Pedir un cambio a su jefe',
+                icono: Calendar, color: 'bg-emerald-50 text-emerald-700', onClick: () => onAbrirCambiosTurno('registro'),
+              },
+              puedeDescansoMedico && onRegistrarDescanso && {
+                id: 'descanso', texto: 'Descanso médico', detalle: 'Registrar con certificado',
+                icono: Clock, color: 'bg-blue-50 text-blue-700', onClick: onRegistrarDescanso,
+              },
+              {
+                id: 'parte', texto: 'Parte diario', detalle: 'Quién está de turno hoy',
+                icono: CalendarDays, color: 'bg-teal-50 text-teal-700', onClick: () => setMostrarParteDiario(true),
+              },
+              onAbrirMesaPartes && {
+                id: 'mesa', texto: 'Mesa de partes', detalle: 'Documentos y oficios',
+                icono: FileText, color: 'bg-amber-50 text-amber-700', onClick: onAbrirMesaPartes,
+                contador: pendingMesaPartesCount,
+              },
+              onAbrirCambiarPassword && {
+                id: 'password', texto: 'Cambiar contraseña', detalle: 'Actualizar su clave de acceso',
+                icono: Key, color: 'bg-gray-100 text-gray-600', onClick: onAbrirCambiarPassword,
+              },
+            ]}
+          />
 
           {/* Tour guiado - Boton de ayuda profesional */}
           {onRestartTour && (

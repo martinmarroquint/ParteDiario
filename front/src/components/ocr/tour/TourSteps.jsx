@@ -55,15 +55,9 @@ const TUTORIALES = {
       placement: 'bottom',
     },
     {
-      target: '[data-tour="tour-mesa-partes"]',
-      title: 'Mesa de Partes',
-      content: 'Gestión documentaria: registra, deriva y da seguimiento.',
-      placement: 'bottom',
-    },
-    {
-      target: '[data-tour="tour-cambiar-password"]',
-      title: 'Cambiar Contraseña',
-      content: 'Actualiza tu contraseña de acceso.',
+      target: '[data-tour="tour-utilidades"]',
+      title: 'Utilidades',
+      content: 'Mesa de partes, parte diario y cambio de contraseña están agrupados aquí.',
       placement: 'bottom',
     },
     {
@@ -113,27 +107,9 @@ const TUTORIALES = {
       placement: 'bottom',
     },
     {
-      target: '[data-tour="tour-solicitar-cambio"]',
-      title: 'Solicitar Cambio',
-      content: 'También puedes solicitar cambios de turno para ti.',
-      placement: 'bottom',
-    },
-    {
-      target: '[data-tour="tour-descanso-medico"]',
-      title: 'Descanso Médico',
-      content: 'Registra tu descanso médico con certificado.',
-      placement: 'bottom',
-    },
-    {
-      target: '[data-tour="tour-mesa-partes"]',
-      title: 'Mesa de Partes',
-      content: 'Gestión documentaria del hospital.',
-      placement: 'bottom',
-    },
-    {
-      target: '[data-tour="tour-cambiar-password"]',
-      title: 'Cambiar Contraseña',
-      content: 'Actualiza tu contraseña de acceso.',
+      target: '[data-tour="tour-utilidades"]',
+      title: 'Utilidades',
+      content: 'Aquí están Solicitar cambio de turno, Descanso médico, Parte diario, Mesa de partes y Cambiar contraseña.',
       placement: 'bottom',
     },
     {
@@ -165,27 +141,9 @@ const TUTORIALES = {
       placement: 'right',
     },
     {
-      target: '[data-tour="tour-solicitar-cambio"]',
-      title: 'Solicitar Cambio',
-      content: 'Necesitas cambiar un turno? Envia una solicitud a tu jefe.',
-      placement: 'bottom',
-    },
-    {
-      target: '[data-tour="tour-descanso-medico"]',
-      title: 'Descanso Medico',
-      content: 'Registra tu descanso medico con certificado.',
-      placement: 'bottom',
-    },
-    {
-      target: '[data-tour="tour-mesa-partes"]',
-      title: 'Mesa de Partes',
-      content: 'Sigue el estado de tus documentos.',
-      placement: 'bottom',
-    },
-    {
-      target: '[data-tour="tour-cambiar-password"]',
-      title: 'Cambiar Contrasena',
-      content: 'Actualiza tu contrasena periodicamente.',
+      target: '[data-tour="tour-utilidades"]',
+      title: 'Utilidades',
+      content: 'Aquí están Solicitar cambio de turno, Descanso médico, Parte diario, Mesa de partes y Cambiar contraseña.',
       placement: 'bottom',
     },
     {
@@ -205,9 +163,9 @@ const TUTORIALES = {
       disableBeacon: true,
     },
     {
-      target: '[data-tour="tour-mesa-partes"]',
-      title: 'Mesa de Partes',
-      content: 'Registra, deriva y da seguimiento a documentos.',
+      target: '[data-tour="tour-utilidades"]',
+      title: 'Utilidades',
+      content: 'Desde aquí abre la Mesa de partes, el Parte diario y el cambio de contraseña.',
       placement: 'bottom',
     },
     {
@@ -220,12 +178,6 @@ const TUTORIALES = {
       target: '[data-tour="tour-mesa-buscar"]',
       title: 'Buscar Documentos',
       content: 'Busca por número o asunto.',
-      placement: 'bottom',
-    },
-    {
-      target: '[data-tour="tour-cambiar-password"]',
-      title: 'Cambiar Contraseña',
-      content: 'Actualiza tu contraseña.',
       placement: 'bottom',
     },
     {
