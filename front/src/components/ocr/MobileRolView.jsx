@@ -47,6 +47,7 @@ import apiClient from './services/apiClient';
 import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea } from './services/rolMes';
 import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
 import AvisoMesLejano from './AvisoMesLejano';
+import PantallaCarga from '../ui/PantallaCarga';
 import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import Diferido, { diferido } from '../ui/Diferido';
@@ -1132,17 +1133,7 @@ const MobileRolView = ({
   // RENDER
   // ============================================
   if (cargando && !yaCargo) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-white" style={{ background: `linear-gradient(160deg, ${COLOR_PRIMARIO} 0%, #0f5f3f 100%)` }}>
-        <div className="w-16 h-16 rounded-3xl bg-white/15 grid place-items-center">
-          <Loader2 className="w-8 h-8 animate-spin" />
-        </div>
-        <div className="text-center">
-          <p className="font-bold">Cargando rol de servicio</p>
-          <p className="text-xs text-white/70 mt-1">{MESES[mesSeleccionado - 1]} {anioSeleccionado}{areaAsignada ? ` · ${areaAsignada}` : ''}</p>
-        </div>
-      </div>
-    );
+    return <PantallaCarga mensaje={`Cargando el rol de ${MESES[mesSeleccionado - 1].toLowerCase()} ${anioSeleccionado}…`} />;
   }
 
   if (errorCarga && !cargando) {

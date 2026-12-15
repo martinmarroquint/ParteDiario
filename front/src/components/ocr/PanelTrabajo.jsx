@@ -24,6 +24,7 @@ import apiClient from './services/apiClient';
 import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea } from './services/rolMes';
 import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
 import AvisoMesLejano from './AvisoMesLejano';
+import PantallaCarga from '../ui/PantallaCarga';
 import { descansosService } from './services/descansosService';
 import { colaGuardado } from './services/colaGuardado';
 import { escucharCambios } from './services/tiempoReal';
@@ -1313,7 +1314,7 @@ const PanelTrabajo = ({
           </div>
         </div>
       )}
-      {cargando && <div className="fixed inset-0 bg-white/90 flex items-center justify-center z-50"><div className="text-center"><Loader2 className="w-16 h-16 animate-spin mx-auto mb-4" style={{color:COLOR_PRIMARIO}} /><p className="text-lg font-semibold text-gray-700">Cargando datos del rol...</p><p className="text-sm text-gray-500 mt-2">{areaEfectiva} - {MESES[mesSeleccionado-1]} {anioSeleccionado}</p></div></div>}
+      {cargando && <PantallaCarga mensaje={`Cargando el rol de ${MESES[mesSeleccionado - 1].toLowerCase()} ${anioSeleccionado}${areaEfectiva && areaEfectiva !== 'TODAS' ? ` · ${areaEfectiva}` : ''}…`} />}
       {errorCarga && !cargando && <div className="fixed inset-0 bg-white flex items-center justify-center z-50"><div className="text-center max-w-md p-8"><XCircle className="w-20 h-20 text-red-400 mx-auto mb-4" /><h3 className="text-xl font-bold text-gray-800 mb-2">Error al cargar datos</h3><p className="text-gray-600 mb-6">{errorCarga}</p><button onClick={recargarDatos} className="px-6 py-3 text-white rounded-xl font-bold" style={{backgroundColor:COLOR_PRIMARIO}}><RefreshCw className="w-5 h-5 inline mr-2"/>Reintentar</button></div></div>}
 
       <Encabezado

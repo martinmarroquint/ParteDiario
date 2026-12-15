@@ -8,15 +8,11 @@
 
 import React, { Suspense } from 'react';
 import { diferido } from './components/ui/Diferido';
+import PantallaCarga from './components/ui/PantallaCarga';
 
 const PanelOCR = diferido(() => import('./pages/PanelOCR'));
 const RolServicioPublico = diferido(() => import('./pages/RolServicioPublico'));
 
-const Cargando = () => (
-  <div className="min-h-[100dvh] grid place-items-center bg-gray-50" role="status" aria-label="Cargando">
-    <span className="w-10 h-10 rounded-full border-4 border-emerald-500/25 border-t-emerald-600 animate-spin" />
-  </div>
-);
 
 function App() {
   // Ruta PUBLICA: /?documento=rol — espejo del ROL DE SERVICIO sin login
@@ -25,7 +21,7 @@ function App() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <Suspense fallback={<Cargando />}>
+      <Suspense fallback={<PantallaCarga />}>
         {esRolPublico ? <RolServicioPublico /> : <PanelOCR />}
       </Suspense>
     </div>

@@ -30,6 +30,7 @@ import { DEFAULT_GOOGLE_CONFIG, hojaDelMesActual, nombreHoja, mesActual as mesAc
 import { apiClient } from '../components/ocr/services/apiClient';
 import { authService } from '../components/ocr/services/authService';
 import { shouldShowTour, resetTour } from '../components/ocr/tour/TourSteps';
+import PantallaCarga from '../components/ui/PantallaCarga';
 import { descansosService } from '../components/ocr/services/descansosService';
 import { vacacionesService } from '../components/ocr/services/vacacionesService';
 import { solicitudesService } from '../components/ocr/services/solicitudesService';
@@ -214,8 +215,10 @@ const PanelOCRContent = () => {
       const show = shouldShowTour(user);
       console.log('[Tour] user:', user?.rol, 'shouldShow:', show, 'userId:', user?.id || user?.usuario);
       // Pequena delay para que el DOM se renderice completamente
+      // En el celular NO: la visita guiada recorre la pantalla de PC y en la
+      // vista movil sus elementos no existen (pasaba a toda velocidad).
       const timer = setTimeout(() => {
-        if (shouldShowTour(user)) {
+        if (!esDispositivoMovil() && shouldShowTour(user)) {
           console.log('[Tour] Iniciando tour automatico');
           setRunTour(true);
         }
@@ -845,14 +848,7 @@ const PanelOCRContent = () => {
 
   // Si está cargando
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <span className="inline-block w-12 h-12 border-4 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
-          <p className="mt-4 text-sm text-gray-500 font-medium">Cargando sistema...</p>
-        </div>
-      </div>
-    );
+    return <PantallaCarga mensaje="Verificando sesión…" />;
   }
 
   // Si NO está autenticado, mostrar Login
@@ -868,11 +864,7 @@ const PanelOCRContent = () => {
       {/* ============================================================
           PANEL PRINCIPAL - OPTIMIZADO CON useMemo
           ============================================================ */}
-      <Diferido fallback={(
-        <div className="min-h-[100dvh] grid place-items-center bg-gray-50" role="status" aria-label="Cargando">
-          <span className="w-10 h-10 rounded-full border-4 border-emerald-500/25 border-t-emerald-600 animate-spin" />
-        </div>
-      )}>
+      <Diferido fallback={<PantallaCarga mensaje="Abriendo el sistema…" />}>
         {mostrarMesaPartes ? (
           <MesaDePartes
             onSalir={cerrarMesaPartes}

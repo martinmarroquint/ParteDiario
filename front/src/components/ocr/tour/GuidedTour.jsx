@@ -19,6 +19,7 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
   useEffect(() => {
     if (run && user) {
       const tourSteps = getTourSteps(user);
+      fallidosRef.current = 0;
       setSteps(tourSteps);
       setCurrentIdx(0);
       setIsVisible(true);
@@ -63,26 +64,27 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
     return true;
   }, [steps]);
 
-  // Cuando cambia el paso, ubicar el target
+  // Cuando cambia el paso, ubicar el target CON PACIENCIA: la pantalla puede
+  // estar cargando datos. Se reintenta cada 250 ms hasta 4 s y, mientras
+  // tanto, no se muestra nada (antes se saltaba de paso cada 100 ms y la
+  // visita pasaba "a toda velocidad" sobre la pantalla de carga).
+  const fallidosRef = useRef(0);
   useEffect(() => {
-    if (!isVisible || steps.length === 0) return;
-
-    // Si el target no existe, saltar al siguiente
-    let attempts = 0;
-    const tryLocate = () => {
+    if (!isVisible || steps.length === 0) return undefined;
+    if (currentIdx >= steps.length) { cerrarSinMarcarRef.current(); return undefined; }
+    setTargetRect(null);
+    let intentos = 0;
+    let timer = null;
+    const buscar = () => {
       if (locateTarget(currentIdx)) return;
-      attempts++;
-      if (attempts > steps.length) {
-        // Todos fallaron, terminar tour
-        finalizarRef.current();
-        return;
-      }
-      // Saltar al siguiente paso
+      intentos += 1;
+      if (intentos < 16) { timer = setTimeout(buscar, 250); return; }
+      // Este paso no esta en pantalla: se salta.
+      fallidosRef.current += 1;
+      if (fallidosRef.current >= steps.length) { cerrarSinMarcarRef.current(); return; }
       setCurrentIdx(prev => prev + 1);
     };
-
-    // Delay para asegurar que el DOM esta listo
-    const timer = setTimeout(tryLocate, 100);
+    timer = setTimeout(buscar, 250);
     return () => clearTimeout(timer);
   }, [currentIdx, isVisible, steps, locateTarget]);
 
@@ -118,10 +120,18 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
     setTargetRect(null);
     if (onComplete) onComplete();
   };
-  // Version siempre actual para el efecto de ubicacion (sin reiniciarlo en
-  // cada render, que es lo que pasaria con handleFinish en las dependencias).
-  const finalizarRef = useRef(handleFinish);
-  finalizarRef.current = handleFinish;
+  // Ningun paso estuvo en pantalla (p. ej. otra vista): se cierra SIN marcar
+  // la visita como vista, para ofrecerla cuando corresponda.
+  const cerrarSinMarcar = () => {
+    fallidosRef.current = 0;
+    setIsVisible(false);
+    setSteps([]);
+    setCurrentIdx(0);
+    setTargetRect(null);
+    if (onComplete) onComplete();
+  };
+  const cerrarSinMarcarRef = useRef(cerrarSinMarcar);
+  cerrarSinMarcarRef.current = cerrarSinMarcar;
 
   const handleSkip = () => {
     markTourCompleted(user);
@@ -132,7 +142,8 @@ const GuidedTour = ({ user, run = false, onComplete }) => {
     if (onComplete) onComplete();
   };
 
-  if (!isVisible || steps.length === 0 || !steps[currentIdx]) return null;
+  // Nada en pantalla hasta ubicar el elemento del paso (sin parpadeos).
+  if (!isVisible || steps.length === 0 || !steps[currentIdx] || !targetRect) return null;
 
   const step = steps[currentIdx];
   const isFirst = currentIdx === 0;

@@ -14,9 +14,36 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Roles" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- Logo de la pantalla de carga: se pide de inmediato (24 KB) -->
+    <link rel="preload" as="image" href="/images/escudo-carga.webp" type="image/webp" />
+    <!--
+      Pantalla de carga UNICA (logo del hospital en fondo blanco). Estos estilos
+      van aqui para que se vea ANTES de descargar la app; el componente React
+      PantallaCarga usa las mismas clases, asi el paso de una a otra no se nota.
+    -->
+    <style>
+      .carga { position: fixed; inset: 0; z-index: 9000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; background: #ffffff; font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      .carga-logo { width: 97px; height: 120px; object-fit: contain; animation: carga-respira 2.4s ease-in-out infinite; }
+      .carga-titulo { margin-top: 20px; font-size: 17px; font-weight: 700; color: #1e293b; letter-spacing: -0.01em; }
+      .carga-sub { margin-top: 2px; font-size: 12px; color: #94a3b8; }
+      .carga-barra { margin-top: 22px; width: 132px; height: 3px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+      .carga-barra > span { display: block; width: 40%; height: 100%; border-radius: 999px; background: #188C5D; animation: carga-avanza 1.2s ease-in-out infinite; }
+      .carga-mensaje { margin-top: 12px; min-height: 16px; font-size: 12px; color: #64748b; }
+      @keyframes carga-respira { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.03); opacity: 0.92; } }
+      @keyframes carga-avanza { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) { .carga-logo, .carga-barra > span { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="carga" role="status" aria-label="Cargando">
+        <img class="carga-logo" src="/images/escudo-carga.webp" alt="" width="97" height="120" />
+        <p class="carga-titulo">Roles de Servicio</p>
+        <p class="carga-sub">Sanidad PNP</p>
+        <div class="carga-barra"><span></span></div>
+        <p class="carga-mensaje"></p>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
