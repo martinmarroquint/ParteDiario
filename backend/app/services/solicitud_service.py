@@ -377,12 +377,16 @@ class SolicitudService:
 
         hoja = _norm(_hoja_mes(mes, anio))
         objetivo = _norm(area)
+        # Misma regla que el front: si la area esta repetida para el mes,
+        # manda la ULTIMA fila (antes se tomaba la primera y el backend podia
+        # contradecir lo que el panel mostraba).
+        finalizado = False
         for row in rows[1:] if rows else []:
             if len(row) < 3:
                 continue
             if _norm(row[0]) == hoja and _norm(row[1]) == objetivo:
-                return str(row[2]).strip().upper() == "FINALIZADO"
-        return False
+                finalizado = str(row[2]).strip().upper() == "FINALIZADO"
+        return finalizado
 
     async def _usuario_de_participante(self, participante: Participante):
         """Usuario ACTIVO del participante: por DNI (usuario de ingreso) y, si

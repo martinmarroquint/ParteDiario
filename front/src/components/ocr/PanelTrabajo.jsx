@@ -4,11 +4,12 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  X, AlertTriangle, Loader2, RefreshCw, CheckCircle2, XCircle, User, Eye,
+  X, AlertTriangle, Loader2, RefreshCw, CheckCircle2, XCircle, User, Eye, ArrowRightLeft, Undo2,
 } from 'lucide-react';
 import {
   TURNO_MAP, NOMBRE_A_CODIGO, HOJA_CAMBIOS, COLOR_PRIMARIO, MESES,
   DEFAULT_GOOGLE_CONFIG, postToAppsScript, readSheet, getSheetMetadata,
+  leerEstadosDelMes, areaBloqueadaEn,
   ordenarPersonalPorGrado, esPersonalCivil, soloHojasMes, guardarHojaPreferida,
   hojaDelMesActual, nombreHoja, mesDeHoja, anioDeHoja, codigoATexto,
 } from './constantes';
@@ -39,6 +40,7 @@ const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
 const ModalHistorial = diferido(() => import('./ModalHistorial'));
 const ModalBorradorRol = diferido(() => import('./BorradorRol'));
 const CalculadoraTurnos = diferido(() => import('./CalculadoraTurnos'));
+const ModalTrasladoArea = diferido(() => import('./ModalTrasladoArea'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
 const STORAGE_RESPALDO_LOCAL = 'ocr_respaldo_local';
@@ -417,33 +419,49 @@ const PanelTrabajo = ({
     } catch { /* almacenamiento no disponible */ }
   }, [turnos, cambiosArea, areaEfectiva, hojaSeleccionada]);
 
+  // true/false segun ESTADOS; null si no se pudo leer (el llamador conserva
+  // el ultimo estado conocido en vez de desbloquear por un fallo de red).
   const verificarAreaFinalizadaEnSheets = useCallback(async () => {
     if (esAdmin) return false;
     try {
-      const filas = await readSheet('ESTADOS', 'A:C');
-      for (const fila of filas) {
-        if (fila[0] === hojaSeleccionada && fila[1] === areaEfectiva && fila[2] === 'FINALIZADO') return true;
-      }
-      return false;
+      return areaBloqueadaEn(await leerEstadosDelMes(hojaSeleccionada), areaEfectiva);
     } catch {
-      return false;
+      return null;
     }
   }, [areaEfectiva, esAdmin, hojaSeleccionada]);
 
-  const marcarAreaComoFinalizada = useCallback(async () => {
-    if (!config.appsScriptUrl) return;
+  const estadoAreaGuardado = useCallback(() => {
     try {
-      await postToAppsScript(config.appsScriptUrl, { accion: 'marcarFinalizado', mes: hojaSeleccionada, area: areaEfectiva });
-      setRolGuardado(true);
-    } catch (e) { console.error('Error al marcar area:', e); }
+      const g = localStorage.getItem(`${STORAGE_ESTADOS}_${hojaSeleccionada}`);
+      return g ? JSON.parse(g)[areaEfectiva] === true : false;
+    } catch { return false; }
+  }, [areaEfectiva, hojaSeleccionada]);
+
+  // Tiempo real: cuando el admin bloquea/desbloquea, el aviso de cambios llega
+  // a todos los paneles abiertos y aqui se relee ESTADOS (antes solo se veia
+  // al recargar la pagina).
+  const refrescarBloqueoRef = useRef(null);
+  useEffect(() => {
+    refrescarBloqueoRef.current = async () => {
+      if (esAdmin) return;
+      const leido = await verificarAreaFinalizadaEnSheets();
+      if (leido === null) return;
+      setRolHabilitado(!leido); setRolGuardado(leido); actualizarEstadoArea(areaEfectiva, leido);
+    };
+  }, [esAdmin, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, areaEfectiva]);
+
+  // Lanzan si el servidor no confirma: nunca se muestra "bloqueado" o
+  // "habilitado" si la hoja ESTADOS no quedo asi.
+  const marcarAreaComoFinalizada = useCallback(async () => {
+    if (!config.appsScriptUrl) throw new Error('Sin conexion de escritura configurada');
+    await postToAppsScript(config.appsScriptUrl, { accion: 'marcarFinalizado', mes: hojaSeleccionada, area: areaEfectiva });
+    setRolGuardado(true);
   }, [config.appsScriptUrl, areaEfectiva, hojaSeleccionada]);
 
   const desmarcarArea = useCallback(async () => {
-    if (!config.appsScriptUrl) return;
-    try {
-      await postToAppsScript(config.appsScriptUrl, { accion: 'desmarcarFinalizado', mes: hojaSeleccionada, area: areaEfectiva });
-      setRolGuardado(false);
-    } catch (e) { console.error('Error al desmarcar area:', e); }
+    if (!config.appsScriptUrl) throw new Error('Sin conexion de escritura configurada');
+    await postToAppsScript(config.appsScriptUrl, { accion: 'desmarcarFinalizado', mes: hojaSeleccionada, area: areaEfectiva });
+    setRolGuardado(false);
   }, [config.appsScriptUrl, areaEfectiva, hojaSeleccionada]);
 
   const cargarHojas = useCallback(async () => {
@@ -477,7 +495,8 @@ const PanelTrabajo = ({
       // Logica compartida con la vista movil (services/rolMes).
       const { todos, turnos: tObj, textos: txObj, areas: cObj } = parsearHojaMes(rows, totalDiasMes, hojaSeleccionada);
 
-      const bloqueadoPorBoton = await verificarAreaFinalizadaEnSheets();
+      const leido = await verificarAreaFinalizadaEnSheets();
+      const bloqueadoPorBoton = leido === null ? estadoAreaGuardado() : leido;
       if (esAdmin) { setRolHabilitado(true); }
       else { setRolHabilitado(!bloqueadoPorBoton); actualizarEstadoArea(areaEfectiva, bloqueadoPorBoton); }
 
@@ -511,7 +530,7 @@ const PanelTrabajo = ({
       cargadoRef.current = true;
     } catch (e) { console.error('Error al cargar datos:', e); setErrorCarga(e.message); }
     finally { cargandoRef.current = false; setCargando(false); }
-  }, [hojaSeleccionada, totalDiasMes, areaEfectiva, areaAsignada, areaSeleccionadaJefe, esAdmin, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, esJefe, esUsuario, user]);
+  }, [hojaSeleccionada, totalDiasMes, areaEfectiva, areaAsignada, areaSeleccionadaJefe, esAdmin, verificarAreaFinalizadaEnSheets, estadoAreaGuardado, actualizarEstadoArea, esJefe, esUsuario, user]);
 
   // Guardar referencia a cargarDatosIniciales para uso en otros handlers
   useEffect(() => {
@@ -577,6 +596,9 @@ const PanelTrabajo = ({
       // Marcas de celdas modificadas (punto verde) de esta pestana.
       const mapa = await leerCeldasModificadas(hojaSeleccionada);
       if (mapa) setCeldasModificadas(mapa);
+
+      // Bloqueo del area (el admin pudo bloquear/desbloquear desde otro equipo).
+      if (refrescarBloqueoRef.current) await refrescarBloqueoRef.current();
     } catch {
       // Silencioso: el siguiente aviso de cambio reintenta.
     }
@@ -757,10 +779,11 @@ const PanelTrabajo = ({
   }, [mostrarMensajeTemporal, config.appsScriptUrl, hojaSeleccionada]);
 
   useEffect(() => {
-    const handleDesbloqueo = (e) => { if (e.detail.area === areaAsignada) { setRolHabilitado(true); actualizarEstadoArea(areaAsignada, false); } };
+    // areaEfectiva: un jefe con varias jefaturas ve otra area distinta a la asignada.
+    const handleDesbloqueo = (e) => { if (e.detail.area === areaEfectiva) { setRolHabilitado(true); setRolGuardado(false); actualizarEstadoArea(areaEfectiva, false); } };
     window.addEventListener('area-desbloqueada', handleDesbloqueo);
     return () => window.removeEventListener('area-desbloqueada', handleDesbloqueo);
-  }, [areaAsignada, actualizarEstadoArea]);
+  }, [areaEfectiva, actualizarEstadoArea]);
 
   useEffect(() => {
     let timer = null;
@@ -866,6 +889,58 @@ const PanelTrabajo = ({
       console.warn('No se pudo guardar en Sheets: falta Apps Script URL');
     }
   }, [puedeEditar, config.appsScriptUrl, areaAsignada, mostrarMensajeTemporal, recargarDatos]);
+
+  // ============================================================
+  // TRASLADO DE AREA (menu ⋯ de la fila o "Trasladar" de la seleccion)
+  // Accion deliberada: modal con destino + confirmar, y "Deshacer" unos segundos.
+  // ============================================================
+  const [trasladoPersonas, setTrasladoPersonas] = useState(null);   // personas a trasladar (modal abierto)
+  const [trasladosSesion, setTrasladosSesion] = useState({});       // empId -> area de la que salio
+  const [ultimoTraslado, setUltimoTraslado] = useState(null);       // { items: [{ emp, desde }], destino }
+
+  useEffect(() => {
+    if (!ultimoTraslado) return;
+    const t = setTimeout(() => setUltimoTraslado(null), 10000);
+    return () => clearTimeout(t);
+  }, [ultimoTraslado]);
+
+  const abrirTraslado = useCallback((personas) => {
+    if (!puedeEditar || !personas?.length) return;
+    setTrasladoPersonas(personas);
+  }, [puedeEditar]);
+
+  const ejecutarTraslado = useCallback(async (personas, destino) => {
+    const items = personas.filter(p => p.area !== destino).map(p => ({ emp: p, desde: p.area }));
+    if (!items.length) return;
+    for (const it of items) await cambiarArea(it.emp, destino, false);
+    await recargarDatos();
+    setTrasladosSesion(prev => {
+      const n = { ...prev };
+      items.forEach(({ emp, desde }) => {
+        const origen = n[emp.id] ?? desde;
+        if (origen === destino) delete n[emp.id]; else n[emp.id] = origen;
+      });
+      return n;
+    });
+    setSeleccionados(new Set());
+    setUltimoTraslado({ items, destino });
+    mostrarMensajeTemporal('success',
+      items.length === 1 ? `${items[0].emp.nombre} trasladado a ${destino}` : `${items.length} personas trasladadas a ${destino}`, 3000);
+  }, [cambiarArea, recargarDatos, mostrarMensajeTemporal]);
+
+  const deshacerTraslado = useCallback(async () => {
+    const u = ultimoTraslado;
+    if (!u) return;
+    setUltimoTraslado(null);
+    for (const { emp, desde } of u.items) await cambiarArea({ ...emp, area: u.destino }, desde, false);
+    await recargarDatos();
+    setTrasladosSesion(prev => {
+      const n = { ...prev };
+      u.items.forEach(({ emp, desde }) => { if (n[emp.id] === desde) delete n[emp.id]; });
+      return n;
+    });
+    mostrarMensajeTemporal('success', 'Traslado deshecho', 2500);
+  }, [ultimoTraslado, cambiarArea, recargarDatos, mostrarMensajeTemporal]);
 
   const agregarPersonalDirecto = useCallback(async (emp) => {
     if (agregandoRef.current) {
@@ -1263,7 +1338,15 @@ const PanelTrabajo = ({
       if (celdasArea.length) {
         await postToAppsScript(config.appsScriptUrl, { accion: 'guardarLoteCeldas', hoja: hojaSeleccionada, celdas: celdasArea });
       }
-      setTurnosBackup(JSON.parse(JSON.stringify(turnos))); guardarRespaldoLocal(); await marcarAreaComoFinalizada();
+      setTurnosBackup(JSON.parse(JSON.stringify(turnos))); guardarRespaldoLocal();
+      if (!esAdmin) {
+        try { await marcarAreaComoFinalizada(); }
+        catch (e) {
+          console.error('Error al marcar area:', e);
+          mostrarMensajeTemporal('error', 'Los turnos se guardaron, pero no se pudo cerrar el rol. Pulse Finalizar de nuevo.', 8000);
+          return;
+        }
+      }
       setCeldasModificadas(new Map());
       limpiarCeldasModificadasPersistidas();
       if (!esAdmin) { setRolHabilitado(false); actualizarEstadoArea(areaEfectiva, true); }
@@ -1300,7 +1383,18 @@ const PanelTrabajo = ({
   };
   const handleConfirmarVistaPrevia = async () => { setMostrarVistaPrevia(false); await handleGuardar(); };
   const handleFinalizar = async () => { if (esAdmin) { await handleGuardar(); return; } if (!window.confirm('Finalizar y guardar el rol? Una vez guardado no podra editarlo.')) return; await handleGuardar(); };
-  const handleHabilitar = () => { if (!esAdmin) { mostrarMensajeTemporal('error', 'Solo el administrador puede habilitar.'); return; } if (!window.confirm('Habilitar edicion?')) return; setRolHabilitado(true); actualizarEstadoArea(areaEfectiva, false); desmarcarArea(); setRolGuardado(false); mostrarMensajeTemporal('success', 'Rol habilitado para edicion'); };
+  const handleHabilitar = async () => {
+    if (!esAdmin) { mostrarMensajeTemporal('error', 'Solo el administrador puede habilitar.'); return; }
+    if (!window.confirm('Habilitar edicion?')) return;
+    try {
+      await desmarcarArea();
+      setRolHabilitado(true); actualizarEstadoArea(areaEfectiva, false); setRolGuardado(false);
+      mostrarMensajeTemporal('success', 'Rol habilitado para edicion');
+    } catch (e) {
+      console.error('Error al desmarcar area:', e);
+      mostrarMensajeTemporal('error', 'No se pudo habilitar el rol. Intente de nuevo.');
+    }
+  };
   const handleAbrirImpresion = () => setMostrarImpresion(true);
   const handleActualizarEstados = useCallback((ne) => {
     localStorage.setItem(`${STORAGE_ESTADOS}_${hojaSeleccionada}`, JSON.stringify(ne));
@@ -1415,6 +1509,7 @@ const PanelTrabajo = ({
         onAplicarPatron={puedeEditar ? aplicarPatronAsignacion : null}
         onCopiarFila={puedeEditar ? () => copiarFila([...seleccionados][0]) : null}
         onLimpiarSeleccionados={puedeEditar ? limpiarTurnosSeleccionados : null}
+        onTrasladarSeleccionados={puedeEditar ? () => abrirTraslado(personalFiltrado.filter(p => seleccionados.has(p.id))) : null}
         onAplicarPatronRotativo={puedeEditar ? aplicarPatronRotativo : null}
         onRegistrarDescanso={() => setModalDescansoAbierto(true)}
         onRegistrarVacaciones={puedeVacaciones ? () => setModalVacacionesAbierto(true) : null}
@@ -1521,16 +1616,14 @@ const PanelTrabajo = ({
             onToggleSeleccion={toggleSeleccion}
             onSeleccionarTodos={puedeEditar ? seleccionarTodos : null}
             onLimpiarSeleccion={puedeEditar ? limpiarSeleccion : null}
-            onCambiarArea={(empId, nuevaArea) => {
-              const emp = personal.find(p => p.id === empId);
-              if (emp && puedeEditar) cambiarArea(emp, nuevaArea, true);
-            }}
+            onTrasladar={puedeEditar ? (emp) => abrirTraslado([emp]) : null}
+            trasladados={trasladosSesion}
+            mostrarAreaEnFila={new Set(personalFiltrado.map(p => cambiosArea[p.id] || p.area)).size > 1}
             onCeldaClick={puedeEditar ? handleCeldaClick : null}
             onCeldaKeyDown={puedeEditar ? handleKeyDownCelda : null}
             onLimpiarColumna={puedeEditar ? limpiarColumna : null}
             calcularComputo={calcularComputo}
             onCambioTurno={(emp)=>{if(puedeEditar){setTrabajadorSeleccionado(emp);setModalCambioAbierto(true);}}}
-            todasLasAreas={todasLasAreas}
             mesSeleccionado={mesSeleccionado}
             anioSeleccionado={anioSeleccionado}
             areaAsignada={areaEfectiva}
@@ -1579,6 +1672,35 @@ const PanelTrabajo = ({
           ) : (
             <><CheckCircle2 className="w-3.5 h-3.5" /> Todo guardado</>
           )}
+        </div>
+      )}
+
+      <Diferido abierto={!!trasladoPersonas}>
+        {trasladoPersonas && (
+          <ModalTrasladoArea
+            personas={trasladoPersonas}
+            areas={todasLasAreas.filter(a => a !== 'TODAS')}
+            onConfirmar={(destino) => ejecutarTraslado(trasladoPersonas, destino)}
+            onClose={() => setTrasladoPersonas(null)}
+          />
+        )}
+      </Diferido>
+
+      {/* Deshacer el ultimo traslado (10 s) */}
+      {ultimoTraslado && (
+        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-[160] print:hidden flex items-center gap-3 pl-4 pr-2 py-2 rounded-xl bg-gray-900 text-white shadow-2xl text-xs" role="status">
+          <ArrowRightLeft className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+          <span className="max-w-[60vw] truncate">
+            {ultimoTraslado.items.length === 1
+              ? <><strong>{ultimoTraslado.items[0].emp.nombre}</strong> → {ultimoTraslado.destino}</>
+              : <><strong>{ultimoTraslado.items.length} personas</strong> → {ultimoTraslado.destino}</>}
+          </span>
+          <button onClick={deshacerTraslado} className="flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-emerald-300 hover:bg-white/10 transition-colors">
+            <Undo2 className="w-3.5 h-3.5" /> Deshacer
+          </button>
+          <button onClick={() => setUltimoTraslado(null)} aria-label="Cerrar" className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-white/10">
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

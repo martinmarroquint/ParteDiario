@@ -33,6 +33,7 @@ const TURNOS_BASE = ['M', 'T', 'N', 'MT', 'F', '24', 'V', 'DM'];
 import {
   TURNO_MAP, NOMBRE_A_CODIGO, HOJA_CAMBIOS, MESES, ANIOS, COLOR_PRIMARIO,
   DEFAULT_GOOGLE_CONFIG, postToAppsScript, readSheet, getSheetMetadata,
+  leerEstadosDelMes, areaBloqueadaEn,
   ordenarPersonalPorGrado, esPersonalCivil, soloHojasMes, hojaInicialParaArea,
   hojaDelMesActual, nombreHoja, parseHoja, aniosDeHojas, mesesDeAnio,
   hojaVecina, codigoATexto,
@@ -67,6 +68,7 @@ const PanelControlAdmin = diferido(() => import('./PanelControlAdmin'));
 const ModalDescansoMedico = diferido(() => import('./ModalDescansoMedico'));
 const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
 const ModalHistorial = diferido(() => import('./ModalHistorial'));
+const ModalTrasladoArea = diferido(() => import('./ModalTrasladoArea'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
 // Secciones del menu, en este orden.
@@ -420,18 +422,34 @@ const MobileRolView = ({
   // ============================================
   // VERIFICAR AREA FINALIZADA
   // ============================================
+  // true/false segun ESTADOS; null si no se pudo leer (se conserva el ultimo
+  // estado conocido en vez de desbloquear por un fallo de red).
   const verificarAreaFinalizadaEnSheets = useCallback(async () => {
     if (esAdmin) return false;
     try {
-      const rows = await readSheet('ESTADOS', 'A:C');
-      for (const fila of rows) {
-        if (fila[0] === hojaSeleccionada && fila[1] === areaAsignada && fila[2] === 'FINALIZADO') return true;
-      }
-      return false;
+      return areaBloqueadaEn(await leerEstadosDelMes(hojaSeleccionada), areaAsignada);
     } catch {
-      return false;
+      return null;
     }
   }, [areaAsignada, esAdmin, hojaSeleccionada]);
+
+  const estadoAreaGuardado = useCallback(() => {
+    try {
+      const g = localStorage.getItem(`${STORAGE_ESTADOS}_${hojaSeleccionada}`);
+      return g ? JSON.parse(g)[areaAsignada] === true : false;
+    } catch { return false; }
+  }, [areaAsignada, hojaSeleccionada]);
+
+  // Tiempo real: relee ESTADOS cuando llega un aviso de cambios.
+  const refrescarBloqueoRef = useRef(null);
+  useEffect(() => {
+    refrescarBloqueoRef.current = async () => {
+      if (esAdmin || esVisualizador) return;
+      const leido = await verificarAreaFinalizadaEnSheets();
+      if (leido === null) return;
+      setRolHabilitado(!leido); actualizarEstadoArea(areaAsignada, leido);
+    };
+  }, [esAdmin, esVisualizador, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, areaAsignada]);
 
   // ============================================
   // CARGA DE DATOS - CORREGIDA
@@ -478,7 +496,8 @@ const MobileRolView = ({
       });
 
       // Verificar si el área está bloqueada
-      const bloqueadoPorBoton = await verificarAreaFinalizadaEnSheets();
+      const leido = await verificarAreaFinalizadaEnSheets();
+      const bloqueadoPorBoton = leido === null ? estadoAreaGuardado() : leido;
       if (esAdmin) { setRolHabilitado(true); }
       else if (esVisualizador) { setRolHabilitado(false); }
       else { setRolHabilitado(!bloqueadoPorBoton); actualizarEstadoArea(areaAsignada, bloqueadoPorBoton); }
@@ -503,7 +522,7 @@ const MobileRolView = ({
       cargandoRef.current = false;
       setCargando(false);
     }
-  }, [config.sheetId, hojaSeleccionada, totalDiasMes, areaAsignada, esAdmin, esVisualizador, verificarAreaFinalizadaEnSheets, actualizarEstadoArea, esJefe, esUsuario, user]);
+  }, [config.sheetId, hojaSeleccionada, totalDiasMes, areaAsignada, esAdmin, esVisualizador, verificarAreaFinalizadaEnSheets, estadoAreaGuardado, actualizarEstadoArea, esJefe, esUsuario, user]);
 
   // Guardar referencia a cargarDatos
   useEffect(() => {
@@ -628,6 +647,9 @@ const MobileRolView = ({
     // Marcas de celdas modificadas (punto verde).
     const mapa = await leerCeldasModificadas(hoja);
     if (mapa && hoja === hojaActualRef.current) setCeldasModificadas(mapa);
+
+    // Bloqueo del area (el admin pudo bloquear/desbloquear desde otro equipo).
+    if (refrescarBloqueoRef.current) await refrescarBloqueoRef.current();
   }, []);
 
   useEffect(() => {
@@ -904,6 +926,34 @@ const MobileRolView = ({
   }, [rolHabilitado, seleccionados, totalDiasMes, aplicarCeldas, mostrarToast, limpiarSeleccion]);
 
   const handleAbrirModalCambio = useCallback((emp) => { setTrabajadorSeleccionado(emp); setModalCambioAbierto(true); }, []);
+
+  // ============================================
+  // TRASLADO DE AREA (admin): misma accion que en PC (columna D de la hoja del mes)
+  // ============================================
+  const [trasladoPersonas, setTrasladoPersonas] = useState(null);
+  const abrirTraslado = useCallback((emp) => { if (esAdmin && rolHabilitado) setTrasladoPersonas([emp]); }, [esAdmin, rolHabilitado]);
+  const ejecutarTraslado = useCallback(async (personas, destino) => {
+    if (!esAdmin || !config.appsScriptUrl || !hojaSeleccionada) { mostrarToast('Configuracion incompleta', 'error'); return; }
+    const aMover = personas.filter(p => p.area !== destino);
+    const movidos = new Set();
+    for (const emp of aMover) {
+      try {
+        await postToAppsScript(config.appsScriptUrl, { accion: 'guardarIndividual', hoja: hojaSeleccionada, fila: emp.fila, colInicio: 'D', valores: [destino] });
+        movidos.add(emp.id);
+      } catch (e) {
+        console.error('Error trasladando', emp.nombre, e);
+      }
+    }
+    if (movidos.size) {
+      const conArea = (lista) => lista.map(p => (movidos.has(p.id) ? { ...p, area: destino } : p));
+      setPersonal(prev => conArea(prev));
+      setTodoElPersonal(prev => conArea(prev));
+    }
+    const fallidos = aMover.length - movidos.size;
+    if (fallidos > 0) mostrarToast(`No se pudo trasladar a ${fallidos} persona(s). Revise la conexion.`, 'error');
+    else if (movidos.size) mostrarToast(movidos.size === 1 ? `${aMover[0].nombre} trasladado a ${destino}` : `${movidos.size} personas trasladadas a ${destino}`, 'success');
+    setSeleccionados(new Set());
+  }, [esAdmin, config.appsScriptUrl, hojaSeleccionada, mostrarToast]);
 
   // Borrador del mes: sugerencias por persona, solo para celdas vacias.
   const areaBorrador = esAdmin ? (filtroArea && filtroArea !== 'TODAS' ? filtroArea : '') : areaAsignada;
@@ -1184,7 +1234,7 @@ const MobileRolView = ({
     } },
     (esAdmin || esJefe) && !esVisualizador && { icono: GitCompare, grupo: 'Reportes del año', texto: `Cambios de turno ${anioSeleccionado}`, onClick: () => setMostrarCambios(true) },
     (esAdmin || esJefe) && !esVisualizador && { icono: Stethoscope, grupo: 'Reportes del año', texto: `Descansos médicos ${anioSeleccionado}`, onClick: () => setMostrarDescansos(true) },
-    !esUsuario && { icono: Calculator, grupo: 'Rol del mes', texto: 'Calculadora de turnos', onClick: () => setCalculadoraAbierta(true) },
+    !esUsuario && { icono: Calculator, grupo: 'Rol del mes', texto: 'Calculadora de turnos (con vacaciones)', onClick: () => setCalculadoraAbierta(true) },
     { icono: Printer, grupo: 'Rol del mes', texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
     { icono: RefreshCw, grupo: 'Cuenta', texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
     { icono: Key, grupo: 'Cuenta', texto: 'Cambiar contraseña', onClick: () => setMostrarCambiarPassword(true) },
@@ -1527,6 +1577,7 @@ const MobileRolView = ({
                   onDia={handleDiaClick}
                   onKey={handleKeyDownCelda}
                   onCambio={handleAbrirModalCambio}
+                  onTrasladar={esAdmin ? abrirTraslado : null}
                 />
               );
             })}
@@ -1549,6 +1600,12 @@ const MobileRolView = ({
                 <span className="text-[13px] font-extrabold text-emerald-700">{seleccionados.size} seleccionado{seleccionados.size !== 1 ? 's' : ''}</span>
                 {seleccionados.size < listaVisible.length && (
                   <button onClick={seleccionarTodos} className="h-7 px-2.5 rounded-full bg-emerald-50 text-emerald-700 text-[12px] font-bold">Todos ({listaVisible.length})</button>
+                )}
+                {esAdmin && (
+                  <button onClick={() => setTrasladoPersonas(listaVisible.filter(p => seleccionados.has(p.id)))}
+                    className="h-7 px-2.5 rounded-full bg-slate-100 text-slate-700 text-[12px] font-bold flex items-center gap-1 active:bg-slate-200">
+                    <ArrowRightLeft className="w-3.5 h-3.5" /> Trasladar
+                  </button>
                 )}
                 <button onClick={limpiarSeleccion} className="ml-auto h-7 px-2.5 rounded-full text-slate-500 text-[12px] font-bold active:bg-slate-100">Cancelar</button>
               </div>
@@ -1676,6 +1733,18 @@ const MobileRolView = ({
         </div>
       </HojaInferior>
 
+      {esAdmin && (
+        <Diferido abierto={!!trasladoPersonas}>
+          {trasladoPersonas && (
+            <ModalTrasladoArea
+              personas={trasladoPersonas}
+              areas={(todasLasAreas || []).filter(a => a !== 'TODAS')}
+              onConfirmar={(destino) => ejecutarTraslado(trasladoPersonas, destino)}
+              onClose={() => setTrasladoPersonas(null)}
+            />
+          )}
+        </Diferido>
+      )}
       {esAdmin && (
         <Diferido abierto={modalCambioAbierto}>
           <ModalCambioTurno

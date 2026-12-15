@@ -336,6 +336,10 @@ class GoogleSheetsService:
         if action in ("marcarFinalizado", "desmarcarFinalizado",
                       "marcarLoteFinalizado", "desmarcarLoteFinalizado"):
             self.invalidate_sheet("ESTADOS")
+            # Avisar al instante a los paneles que tienen abierto ese mes para
+            # que reflejen el bloqueo/desbloqueo sin recargar.
+            if data.get("mes") and not hoja:
+                self.marcar_cambio(str(data["mes"]))
         self.marcar_cambio(hoja or "")
 
     async def _enviar_apps_script(self, action: str, signed_body: str, es_escritura: bool) -> dict:

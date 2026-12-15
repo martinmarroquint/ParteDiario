@@ -411,6 +411,39 @@ export async function readSheet(sheetName, range) {
   return data?.values || [];
 }
 
+// ============================================
+// ESTADOS (bloqueo de areas por mes)
+// ============================================
+// Regla UNICA para interpretar la hoja ESTADOS (MES | AREA | ESTADO) en todo
+// el front: comparacion sin espacios extra ni mayusculas/minusculas, y si una
+// area aparece repetida para el mismo mes manda la ULTIMA fila. Antes el panel
+// admin, el panel de trabajo y la vista movil usaban reglas distintas y, con
+// filas duplicadas, uno mostraba "Disponible" y otro "Bloqueada".
+export const normEstadoClave = (s) => String(s ?? '')
+  .normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .trim().toUpperCase().replace(/\s+/g, ' ');
+
+/** { AREA_NORMALIZADA: true (bloqueada) | false } para la pestana `mes`. */
+export function estadosDelMes(filas, mes) {
+  const objetivo = normEstadoClave(mes);
+  const res = {};
+  (filas || []).forEach(f => {
+    if (!f || normEstadoClave(f[0]) !== objetivo) return;
+    const area = normEstadoClave(f[1]);
+    if (!area) return;
+    res[area] = normEstadoClave(f[2]) === 'FINALIZADO';
+  });
+  return res;
+}
+
+/** Lee ESTADOS y devuelve el mapa del mes. Lanza si no se pudo leer. */
+export async function leerEstadosDelMes(mes) {
+  return estadosDelMes(await readSheet('ESTADOS', 'A:C'), mes);
+}
+
+/** True si el area esta bloqueada (FINALIZADO) en el mapa de estadosDelMes. */
+export const areaBloqueadaEn = (mapa, area) => mapa?.[normEstadoClave(area)] === true;
+
 /**
  * Get spreadsheet metadata (list of sheet names) through backend proxy.
  * Delega en apiClient y extrae `.sheets` para mantener el contrato

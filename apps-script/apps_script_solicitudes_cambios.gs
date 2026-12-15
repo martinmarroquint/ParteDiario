@@ -1163,66 +1163,97 @@ function __obtenerHojaEstados_() {
   return sheet;
 }
 
-function __setEstadoArea_(mes, area, estado) {
-  var sheet = __obtenerHojaEstados_();
-  var datos = sheet.getDataRange().getValues();
-  var encontrado = false;
-  for (var i = 1; i < datos.length; i++) {
-    if (String(datos[i][0] || '').trim() === mes && String(datos[i][1] || '').trim() === area) {
-      sheet.getRange(i + 1, 3).setValue(estado);
-      encontrado = true;
-      break;
+// Misma normalizacion que el front y el backend: sin tildes, mayusculas y
+// espacios simples. Asi 'ÁREA X ' y 'AREA X' son la misma area.
+function __normEstado_(s) {
+  return String(s == null ? '' : s)
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .trim().toUpperCase().replace(/\s+/g, ' ');
+}
+
+// Escribe el estado de VARIAS areas de un mes en una sola pasada y bajo
+// candado. Corrige las inconsistencias de bloqueo:
+//  - sin candado, dos escrituras simultaneas (admin + jefe que finaliza, o
+//    un lote) podian agregar la misma area dos veces;
+//  - con filas repetidas solo se actualizaba la PRIMERA y cada pantalla leia
+//    una fila distinta (una decia "Bloqueada" y otra "Disponible").
+// Ahora se actualizan TODAS las filas repetidas.
+function __setEstadosAreas_(mes, areas, estado) {
+  return __conLock_(function() {
+    var sheet = __obtenerHojaEstados_();
+    var datos = sheet.getDataRange().getValues();
+    var mesN = __normEstado_(mes);
+    var pendientes = {};
+    areas.forEach(function(a) {
+      var nombre = String(a || '').trim();
+      if (nombre) pendientes[__normEstado_(nombre)] = nombre;
+    });
+    var claves = Object.keys(pendientes);
+    if (!claves.length) return { success: true, actualizadas: 0 };
+
+    var vistas = {};
+    var columna = [];
+    var cambio = false;
+    for (var i = 1; i < datos.length; i++) {
+      var actual = datos[i][2];
+      if (__normEstado_(datos[i][0]) === mesN) {
+        var clave = __normEstado_(datos[i][1]);
+        if (pendientes.hasOwnProperty(clave)) {
+          vistas[clave] = true;
+          if (actual !== estado) { actual = estado; cambio = true; }
+        }
+      }
+      columna.push([actual]);
     }
-  }
-  if (!encontrado) sheet.appendRow([mes, area, estado]);
-  return true;
+    if (cambio && columna.length) sheet.getRange(2, 3, columna.length, 1).setValues(columna);
+
+    var nuevas = claves.filter(function(c) { return !vistas[c]; })
+      .map(function(c) { return [mes, pendientes[c], estado]; });
+    if (nuevas.length) sheet.getRange(sheet.getLastRow() + 1, 1, nuevas.length, 3).setValues(nuevas);
+    SpreadsheetApp.flush();
+    return { success: true, actualizadas: claves.length };
+  });
+}
+
+function __respuestaEstado_(res, extra) {
+  if (!res || res.success === false) return res || { success: false, error: 'No se pudo guardar el estado' };
+  for (var k in extra) res[k] = extra[k];
+  return res;
 }
 
 function marcarFinalizado(data) {
   try {
-    var mes = String(data.mes || data.hoja || 'AGOSTO');
-    var area = String(data.area || '');
-    __setEstadoArea_(mes, area, 'FINALIZADO');
-    return { success: true, mes: mes, area: area, estado: 'FINALIZADO' };
+    var mes = String(data.mes || data.hoja || '').trim();
+    var area = String(data.area || '').trim();
+    if (!mes || !area) return { success: false, error: 'Falta mes o area' };
+    return __respuestaEstado_(__setEstadosAreas_(mes, [area], 'FINALIZADO'), { mes: mes, area: area, estado: 'FINALIZADO' });
   } catch (error) { return { success: false, error: error.toString() }; }
 }
 
 function desmarcarFinalizado(data) {
   try {
-    var mes = String(data.mes || data.hoja || 'AGOSTO');
-    var area = String(data.area || '');
-    __setEstadoArea_(mes, area, 'DISPONIBLE');
-    return { success: true, mes: mes, area: area, estado: 'DISPONIBLE' };
+    var mes = String(data.mes || data.hoja || '').trim();
+    var area = String(data.area || '').trim();
+    if (!mes || !area) return { success: false, error: 'Falta mes o area' };
+    return __respuestaEstado_(__setEstadosAreas_(mes, [area], 'DISPONIBLE'), { mes: mes, area: area, estado: 'DISPONIBLE' });
   } catch (error) { return { success: false, error: error.toString() }; }
 }
 
 function marcarLoteFinalizado(data) {
   try {
-    var mes = String(data.mes || data.hoja || 'AGOSTO');
+    var mes = String(data.mes || data.hoja || '').trim();
+    if (!mes) return { success: false, error: 'Falta mes' };
     var areas = Array.isArray(data.areas) ? data.areas : [];
-    var actualizadas = 0;
-    areas.forEach(function(a) {
-      var nombre = String(a || '').trim();
-      if (!nombre) return;
-      __setEstadoArea_(mes, nombre, 'FINALIZADO');
-      actualizadas++;
-    });
-    return { success: true, mes: mes, actualizadas: actualizadas, estado: 'FINALIZADO' };
+    return __respuestaEstado_(__setEstadosAreas_(mes, areas, 'FINALIZADO'), { mes: mes, estado: 'FINALIZADO' });
   } catch (error) { return { success: false, error: error.toString() }; }
 }
 
 function desmarcarLoteFinalizado(data) {
   try {
-    var mes = String(data.mes || data.hoja || 'AGOSTO');
+    var mes = String(data.mes || data.hoja || '').trim();
+    if (!mes) return { success: false, error: 'Falta mes' };
     var areas = Array.isArray(data.areas) ? data.areas : [];
-    var actualizadas = 0;
-    areas.forEach(function(a) {
-      var nombre = String(a || '').trim();
-      if (!nombre) return;
-      __setEstadoArea_(mes, nombre, 'DISPONIBLE');
-      actualizadas++;
-    });
-    return { success: true, mes: mes, actualizadas: actualizadas, estado: 'DISPONIBLE' };
+    return __respuestaEstado_(__setEstadosAreas_(mes, areas, 'DISPONIBLE'), { mes: mes, estado: 'DISPONIBLE' });
   } catch (error) { return { success: false, error: error.toString() }; }
 }
 

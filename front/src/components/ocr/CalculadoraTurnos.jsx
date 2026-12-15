@@ -85,12 +85,19 @@ const CalculadoraTurnos = ({
         type="button"
         onClick={() => setAbierta(a => !a)}
         aria-expanded={abierta}
-        aria-label="Calculadora de turnos"
-        title="Calculadora de turnos"
-        className={`fixed z-[240] ${claseBoton} grid h-12 w-12 place-items-center rounded-full text-white shadow-lg transition hover:brightness-110 active:scale-95 print:hidden`}
+        aria-label="Calculadora de turnos: cuántos turnos le tocan a alguien con vacaciones"
+        className={`group fixed z-[240] ${claseBoton} grid h-12 w-12 place-items-center rounded-full text-white shadow-lg transition hover:brightness-110 active:scale-95 print:hidden`}
         style={{ backgroundColor: COLOR_PRIMARIO }}
       >
         {abierta ? <X className="h-5 w-5" /> : <Calculator className="h-5 w-5" />}
+        {/* Tooltip al pasar el mouse (o enfocar con teclado) */}
+        {!abierta && (
+          <span role="tooltip"
+            className="pointer-events-none absolute bottom-1/2 right-full mr-3 w-60 translate-y-1/2 rounded-xl bg-slate-900 px-3 py-2 text-left text-[12px] font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+            <span className="block font-bold">Calculadora de turnos</span>
+            Calcula cuántos turnos debe cumplir una persona en el mes si tiene días de vacaciones.
+          </span>
+        )}
       </button>}
 
       {abierta && (
@@ -119,10 +126,16 @@ const CalculadoraTurnos = ({
             </div>
           </div>
 
+          <p className="mb-3 rounded-xl bg-sky-50 px-3 py-2 text-[12px] leading-snug text-sky-900">
+            <strong>¿Para qué sirve?</strong> Si alguien sale de vacaciones parte del mes, no le corresponden
+            todos los turnos. Escriba los datos y verá cuántos turnos <strong>debe cumplir</strong> en proporción
+            a los días que trabaja.
+          </p>
+
           <div className="grid grid-cols-3 gap-2">
-            <Campo id="calc-dias" label="Días del mes" value={diasMes} onChange={setDiasMes} max={31} />
-            <Campo id="calc-turnos" label="Turnos del mes" value={turnos} onChange={setTurnos} />
-            <Campo id="calc-vac" label="Vacaciones" value={vacaciones} onChange={setVacaciones} max={diasMes} />
+            <Campo id="calc-dias" label="Días del mes" ayuda="Ej.: 30 o 31" value={diasMes} onChange={setDiasMes} max={31} />
+            <Campo id="calc-turnos" label="Turnos del mes" ayuda="Lo normal sin vacaciones" value={turnos} onChange={setTurnos} />
+            <Campo id="calc-vac" label="Vacaciones" ayuda="Días de vacaciones" value={vacaciones} onChange={setVacaciones} max={diasMes} />
           </div>
 
           <div className="mt-3 rounded-xl bg-slate-50 px-3 py-3 text-center" aria-live="polite">
@@ -142,6 +155,11 @@ const CalculadoraTurnos = ({
           {!invalido && (
             <p className="mt-2 text-center text-[11px] tabular-nums text-slate-400">
               ({diasMes} − {vacaciones}) × {turnos} ÷ {diasMes} = {r.exacto.toLocaleString('es-PE', { maximumFractionDigits: 2 })} → {r.redondeado} (redondeado hacia arriba)
+            </p>
+          )}
+          {!invalido && Number(vacaciones) > 0 && (
+            <p className="mt-1 text-center text-[12px] text-slate-500">
+              Trabaja {Number(diasMes) - Number(vacaciones)} de {diasMes} días, así que le tocan {r.redondeado} de {turnos} turnos.
             </p>
           )}
         </div>
