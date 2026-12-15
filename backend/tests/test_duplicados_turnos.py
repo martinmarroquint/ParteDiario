@@ -58,11 +58,12 @@ USUARIOS = [
 class FakeSheets:
     """SOLICITUDES en memoria; append lento para simular el timeout."""
 
-    def __init__(self, demora=0.0, bd=None):
+    def __init__(self, demora=0.0, bd=None, finalizado=False):
         self.solicitudes = [list(mod.SOLICITUDES_HEADER)]
         self.appends = 0
         self.demora = demora
         self.bd = bd  # filas de la pestana BD (None = sin datos)
+        self.finalizado = finalizado  # rol de DICIEMBRE / AREA X entregado
 
     async def get_range(self, hoja, rango=""):
         if hoja == mod.HOJA_USUARIOS:
@@ -70,7 +71,7 @@ class FakeSheets:
         if hoja == mod.HOJA_SOLICITUDES:
             return [list(r) for r in self.solicitudes]
         if hoja == "ESTADOS":
-            return [["MES", "AREA", "ESTADO"]]
+            return [["MES", "AREA", "ESTADO"]] + ([["DICIEMBRE", "AREA X", "FINALIZADO"]] if self.finalizado else [])
         if hoja == "BD" and self.bd is not None:
             return [["HORARIOS", "HORAS"]] + [list(r) for r in self.bd]
         return []
@@ -277,6 +278,26 @@ async def pruebas_turnos():
     check("antigua sin turno -> ahora MAÑANA: conflicto", (len(err), fs.escritas), (1, []))
 
 
+async def pruebas_rol_finalizado():
+    print()
+    print("=== ROL FINALIZADO: la solicitud SI se puede pedir ===")
+    mod._LOCKS_CREACION.clear()
+    fs = FakeSheets(finalizado=True)
+    svc = servicio(fs)
+    check("el area tiene el rol finalizado", await svc._mes_finalizado("AREA X", 12, 2026), True)
+    s = await svc.crear_solicitud(1, nueva("fin00001-aaaa", dia=20))
+    check("rol finalizado: la solicitud se crea", (fs.appends, bool(s.id)), (1, True))
+    # La unica restriccion es la fecha: hoy y dias pasados no (hoy = 24/11/2026)
+    for dia_txt, (mes_p, dia_p) in {"hoy": (11, 24), "ayer": (11, 23)}.items():
+        try:
+            datos = nueva(f"fin0000{dia_p}-bbbb", dia=dia_p)
+            datos.mes, datos.hoja = mes_p, "NOVIEMBRE"
+            await svc.crear_solicitud(1, datos)
+            check(f"{dia_txt}: rechazada", False, True)
+        except ValueError as e:
+            check(f"{dia_txt}: rechazada por la fecha", "1 dia antes" in str(e), True)
+
+
 async def pruebas_turnos_bd():
     print()
     print("=== TURNO VALIDADO CONTRA LA HOJA BD ===")
@@ -304,6 +325,7 @@ async def pruebas_turnos_bd():
 
 asyncio.run(pruebas_duplicados())
 asyncio.run(pruebas_turnos_bd())
+asyncio.run(pruebas_rol_finalizado())
 asyncio.run(pruebas_turnos())
 
 print(f"\nRESULTADO: {TOTAL - len(FALLAS)}/{TOTAL} pruebas OK")

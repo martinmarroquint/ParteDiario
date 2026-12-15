@@ -5,7 +5,7 @@ Cubre, sin tocar la red ni la hoja real (usa un stub de GoogleSheetsService):
   - armado de la cadena de aprobacion y exclusion del solicitante
   - permiso de aprobacion: solo el paso ACTUAL de la cadena
   - regla de plazo: hay que validar antes del dia del turno (hora de Peru)
-  - bloqueo de mes FINALIZADO
+  - deteccion de mes FINALIZADO (no bloquea solicitudes: ver test_duplicados_turnos)
 
 Como correrlo:
     cd backend

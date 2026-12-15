@@ -518,11 +518,10 @@ class SolicitudService:
                         f"el dia {cambio.dia}/{data.mes}/{data.anio} ya no es valido"
                     )
 
+        # El rol FINALIZADO (entregado) NO bloquea: la solicitud existe
+        # justamente para cambiar un rol ya entregado. La unica restriccion
+        # es la fecha (hoy y dias pasados no; validada arriba).
         hoja_real = _hoja_mes(data.mes, data.anio)
-        areas_involucradas = {area} | {p.area for p in data.participantes if p.area}
-        for a in areas_involucradas:
-            if await self._mes_finalizado(a, data.mes, data.anio):
-                raise ValueError(f"El rol de {hoja_real} para {a} esta FINALIZADO")
 
         if 4 in (user.roles or []):
             raise ValueError(
@@ -898,10 +897,7 @@ class SolicitudService:
         if not hoja:
             return ["La solicitud no tiene mes/anio para ubicar la hoja del rol"]
 
-        areas = {solicitud.area_solicitante} | {p.area for p in solicitud.participantes if p.area}
-        for area in areas:
-            if await self._mes_finalizado(area, solicitud.mes, solicitud.anio):
-                return [f"El rol de {hoja} para {area} esta FINALIZADO"]
+        # Rol FINALIZADO: se aplica igual (es el caso normal de una solicitud).
 
         # Lectura fresca (sin cache): vamos a escribir sobre esta hoja.
         invalidar = getattr(self.sheets, "invalidate_sheet", None)
