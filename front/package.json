@@ -8,7 +8,9 @@
     "build": "vite build",
     "build:prod": "vite build --mode production",
     "preview": "vite preview",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "deploy:preview": "vite build --mode production && firebase hosting:channel:deploy prueba --expires 7d",
+    "deploy": "npm run lint && vite build --mode production && firebase deploy --only hosting"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.5.1",

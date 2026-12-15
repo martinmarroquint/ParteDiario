@@ -10,8 +10,13 @@ def setup_cors(app):
     """
     origins = [origin.strip() for origin in settings.ALLOWED_ORIGINS.split(",") if origin.strip()]
 
-    # Always allow localhost for local development
-    allow_regex = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+    # Always allow localhost for local development, y los canales de vista
+    # previa de Firebase de ESTE proyecto (rolesdeservicio--<canal>.web.app):
+    # solo quien administra el proyecto puede crearlos (npm run deploy:preview).
+    allow_regex = (
+        r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?"
+        r"|https://rolesdeservicio--[a-z0-9-]+\.web\.app)$"
+    )
 
     app.add_middleware(
         CORSMiddleware,
