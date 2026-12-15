@@ -44,7 +44,8 @@ import { personasDeGuardia } from './guardia';
 import { ausentesDelDia } from './ausencias';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import apiClient from './services/apiClient';
-import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia } from './services/rolMes';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea } from './services/rolMes';
+import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
 import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import Diferido, { diferido } from '../ui/Diferido';
@@ -195,6 +196,7 @@ const MobileRolView = ({
   const [mostrarParteDiario, setMostrarParteDiario] = useState(false);
   const [mostrarAusencias, setMostrarAusencias] = useState(false);
   const [mostrarSaldo, setMostrarSaldo] = useState(false);
+  const [confirmarIncompleto, avisoIncompleto] = useConfirmarRolIncompleto();
   const [calculadoraAbierta, setCalculadoraAbierta] = useState(false);
   const [toast, setToast] = useState(null);
   // Estado de la cola de guardado: {pendientes, enviando, error, ultimoOk}
@@ -1063,7 +1065,12 @@ const MobileRolView = ({
     if (!config.appsScriptUrl) return;
     // Jefe: "Finalizar" cierra el rol del area. Admin: confirma que todo
     // quedo guardado (el cierre de areas se hace desde Control de areas).
-    if (!esAdmin && !window.confirm('Finalizar el rol del area? Luego no podra editarlo.')) return;
+    if (!esAdmin) {
+      // Celdas en blanco: aviso detallado (reemplaza la confirmacion generica).
+      const vacias = celdasVaciasDelArea(personal, turnos, areaAsignada, totalDiasMes);
+      if (vacias.length) { if (!(await confirmarIncompleto(vacias))) return; }
+      else if (!window.confirm('Finalizar el rol del area? Luego no podra editarlo.')) return;
+    }
     setGuardando(true);
     try {
       // Cada toque ya se envio por la cola; aqui se espera su confirmacion.
@@ -1209,6 +1216,7 @@ const MobileRolView = ({
           personal={personal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
           areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
       </Diferido>
+      {avisoIncompleto}
       <Diferido abierto={mostrarSaldo}>
         <ModalSaldoVacaciones isOpen={mostrarSaldo} onClose={() => setMostrarSaldo(false)} anio={anioSeleccionado}
           areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />

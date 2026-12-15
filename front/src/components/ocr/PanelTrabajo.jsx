@@ -21,7 +21,8 @@ import FranjaGuardiaWeb from './FranjaGuardiaWeb';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import apiClient from './services/apiClient';
-import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia } from './services/rolMes';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea } from './services/rolMes';
+import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
 import { descansosService } from './services/descansosService';
 import { colaGuardado } from './services/colaGuardado';
 import { escucharCambios } from './services/tiempoReal';
@@ -1205,6 +1206,11 @@ const PanelTrabajo = ({
 
   const handleGuardar = async () => {
     if (!config.appsScriptUrl) { mostrarMensajeTemporal('error', 'Configure Apps Script primero'); return; }
+    // Al ENTREGAR (jefe): avisar si quedan celdas en blanco; no bloquea.
+    if (!esAdmin) {
+      const vacias = celdasVaciasDelArea(personal, turnos, areaEfectiva, totalDiasMes, (e) => cambiosArea[e.id] || e.area);
+      if (!(await confirmarIncompleto(vacias))) return;
+    }
     setGuardando(true);
     try {
       // Los turnos ya viajaron uno a uno por la cola de guardado: aqui se
@@ -1235,6 +1241,7 @@ const PanelTrabajo = ({
     finally { setGuardando(false); }
   };
 
+  const [confirmarIncompleto, avisoIncompleto] = useConfirmarRolIncompleto();
   const handleConfirmarVistaPrevia = async () => { setMostrarVistaPrevia(false); await handleGuardar(); };
   const handleFinalizar = async () => { if (esAdmin) { await handleGuardar(); return; } if (!window.confirm('Finalizar y guardar el rol? Una vez guardado no podra editarlo.')) return; await handleGuardar(); };
   const handleHabilitar = () => { if (!esAdmin) { mostrarMensajeTemporal('error', 'Solo el administrador puede habilitar.'); return; } if (!window.confirm('Habilitar edicion?')) return; setRolHabilitado(true); actualizarEstadoArea(areaEfectiva, false); desmarcarArea(); setRolGuardado(false); mostrarMensajeTemporal('success', 'Rol habilitado para edicion'); };
@@ -1469,6 +1476,8 @@ const PanelTrabajo = ({
           </div>
         )}
       </div>
+
+      {avisoIncompleto}
 
       {/* Calculadora de turnos del mes con vacaciones (encima del indicador de guardado) */}
       <Diferido fallback={null}>

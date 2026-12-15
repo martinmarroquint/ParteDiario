@@ -38,6 +38,26 @@ export const esFilaPropia = (persona, usuario) => {
   return !!nombre && normNombre(persona.nombre) === nombre;
 };
 
+/**
+ * Celdas SIN turno del personal de un area, para validar antes de entregar
+ * el rol (una celda vacia deja incompleto el parte diario de ese dia).
+ * `areaDe(emp)` permite usar el area ya trasladada en el panel.
+ * Devuelve [{ emp, dias: [3, 15, ...] }] solo de quienes tienen vacios.
+ */
+export const celdasVaciasDelArea = (personal, turnos, area, totalDias, areaDe = (e) => e.area) => {
+  const objetivo = normNombre(area);
+  const salida = [];
+  for (const emp of personal || []) {
+    const a = normNombre(areaDe(emp));
+    if (!a || a === 'SIN_SERVICIO' || (objetivo && a !== objetivo)) continue;
+    const fila = turnos?.[emp.id] || {};
+    const dias = [];
+    for (let d = 1; d <= totalDias; d++) if (!String(fila[d] || '').trim()) dias.push(d);
+    if (dias.length) salida.push({ emp, dias });
+  }
+  return salida;
+};
+
 export const HOJA_CELDA_MODIFICADA = 'CELDA_MODIFICADA';
 
 /**
