@@ -68,6 +68,8 @@ const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
 const ModalHistorial = diferido(() => import('./ModalHistorial'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
+// Secciones del menu, en este orden.
+const GRUPOS_MENU = ['Día a día', 'Rol del mes', 'Reportes del año', 'Administración', 'Cuenta'];
 const STORAGE_FILTRO_AREA = 'ocr_movil_filtro_area';
 const STORAGE_SESION = 'ocr_sesion_activa';
 
@@ -1171,25 +1173,25 @@ const MobileRolView = ({
   const IconoGuardado = indicadorGuardado.icono;
 
   const accionesMenu = [
-    esAdmin && { icono: Shield, texto: 'Control de areas (abrir / cerrar rol)', onClick: () => setMostrarPanelAdmin(true) },
-    esAdmin && { icono: History, texto: 'Historial de cambios', onClick: handleAbrirHistorial },
-    esAdmin && { icono: UserCog, texto: 'Administrar usuarios', onClick: () => setMostrarAdminUsuarios(true) },
-    (esAdmin || esTramite) && onAbrirMesaPartes && { icono: FileText, texto: 'Mesa de Partes', badge: pendingMesaPartesCount, onClick: onAbrirMesaPartes },
-    { icono: Inbox, texto: esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes', badge: pendingSolicitudesCount, onClick: () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); } },
-    { icono: ClipboardList, texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
-    !esUsuario && { icono: Umbrella, texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
-    !esUsuario && { icono: CalendarCheck, texto: `Vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
-    (esAdmin || esJefe) && !esVisualizador && rolHabilitado && { icono: Wand2, texto: 'Borrador del mes (sugerido)', onClick: () => {
+    esAdmin && { icono: Shield, grupo: 'Administración', texto: 'Control de areas (abrir / cerrar rol)', onClick: () => setMostrarPanelAdmin(true) },
+    esAdmin && { icono: History, grupo: 'Administración', texto: 'Historial de cambios', onClick: handleAbrirHistorial },
+    esAdmin && { icono: UserCog, grupo: 'Administración', texto: 'Administrar usuarios', onClick: () => setMostrarAdminUsuarios(true) },
+    (esAdmin || esTramite) && onAbrirMesaPartes && { icono: FileText, grupo: 'Administración', texto: 'Mesa de Partes', badge: pendingMesaPartesCount, onClick: onAbrirMesaPartes },
+    { icono: Inbox, grupo: 'Día a día', texto: esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes', badge: pendingSolicitudesCount, onClick: () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); } },
+    { icono: ClipboardList, grupo: 'Día a día', texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
+    !esUsuario && { icono: Umbrella, grupo: 'Día a día', texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
+    !esUsuario && { icono: CalendarCheck, grupo: 'Reportes del año', texto: `Vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
+    (esAdmin || esJefe) && !esVisualizador && rolHabilitado && { icono: Wand2, grupo: 'Rol del mes', texto: 'Borrador del mes (sugerido)', onClick: () => {
       if (!areaBorrador) { mostrarToast('Elija un área en el filtro para preparar su borrador', 'info'); return; }
       setMostrarBorrador(true);
     } },
-    (esAdmin || esJefe) && !esVisualizador && { icono: GitCompare, texto: `Cambios de turno ${anioSeleccionado}`, onClick: () => setMostrarCambios(true) },
-    (esAdmin || esJefe) && !esVisualizador && { icono: Stethoscope, texto: `Descansos médicos ${anioSeleccionado}`, onClick: () => setMostrarDescansos(true) },
-    !esUsuario && { icono: Calculator, texto: 'Calculadora de turnos', onClick: () => setCalculadoraAbierta(true) },
-    { icono: Printer, texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
-    { icono: RefreshCw, texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
-    { icono: Key, texto: 'Cambiar contraseña', onClick: () => setMostrarCambiarPassword(true) },
-    { icono: LogOut, texto: 'Cerrar sesión', peligro: true, onClick: async () => {
+    (esAdmin || esJefe) && !esVisualizador && { icono: GitCompare, grupo: 'Reportes del año', texto: `Cambios de turno ${anioSeleccionado}`, onClick: () => setMostrarCambios(true) },
+    (esAdmin || esJefe) && !esVisualizador && { icono: Stethoscope, grupo: 'Reportes del año', texto: `Descansos médicos ${anioSeleccionado}`, onClick: () => setMostrarDescansos(true) },
+    !esUsuario && { icono: Calculator, grupo: 'Rol del mes', texto: 'Calculadora de turnos', onClick: () => setCalculadoraAbierta(true) },
+    { icono: Printer, grupo: 'Rol del mes', texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
+    { icono: RefreshCw, grupo: 'Cuenta', texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
+    { icono: Key, grupo: 'Cuenta', texto: 'Cambiar contraseña', onClick: () => setMostrarCambiarPassword(true) },
+    { icono: LogOut, grupo: 'Cuenta', texto: 'Cerrar sesión', peligro: true, onClick: async () => {
       if (colaGuardado.estado.pendientes > 0) {
         mostrarToast('Guardando cambios antes de salir...', 'info');
         const ok = await colaGuardado.vaciar(20000);
@@ -1295,15 +1297,25 @@ const MobileRolView = ({
       />
       <HojaInferior abierto={menuAbierto} onClose={() => setMenuAbierto(false)} titulo={responsable || 'Opciones'} subtitulo={esAdmin ? 'Administrador' : esJefe ? `Jefe · ${areaAsignada}` : esVisualizador ? 'Solo lectura' : areaAsignada}>
         <div className="pb-4">
-          {accionesMenu.map((a, i) => {
-            const Icono = a.icono;
+          {/* Agrupado por secciones: lo de todos los dias primero, la cuenta al final */}
+          {GRUPOS_MENU.map((g) => {
+            const items = accionesMenu.filter(a => a.grupo === g);
+            if (!items.length) return null;
             return (
-              <button key={i} onClick={() => { setMenuAbierto(false); a.onClick(); }}
-                className={`w-full px-5 h-14 flex items-center gap-3.5 text-left text-[15px] font-semibold active:bg-slate-50 ${a.peligro ? 'text-rose-600' : 'text-slate-800'}`}>
-                <span className={`w-9 h-9 rounded-xl grid place-items-center ${a.peligro ? 'bg-rose-50' : 'bg-slate-100'}`}><Icono className={`w-[18px] h-[18px] ${a.peligro ? 'text-rose-500' : 'text-slate-500'}`} /></span>
-                <span className="flex-1">{a.texto}</span>
-                {a.badge > 0 && <span className="bg-rose-500 text-white text-[11px] font-bold rounded-full min-w-[22px] h-[22px] grid place-items-center px-1.5">{a.badge > 99 ? '99+' : a.badge}</span>}
-              </button>
+              <div key={g} className="pt-2">
+                <p className="px-5 pb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">{g}</p>
+                {items.map((a) => {
+                  const Icono = a.icono;
+                  return (
+                    <button key={a.texto} onClick={() => { setMenuAbierto(false); a.onClick(); }}
+                      className={`w-full px-5 h-12 flex items-center gap-3.5 text-left text-[15px] font-semibold active:bg-slate-50 ${a.peligro ? 'text-rose-600' : 'text-slate-800'}`}>
+                      <span className={`w-9 h-9 rounded-xl grid place-items-center ${a.peligro ? 'bg-rose-50' : 'bg-slate-100'}`}><Icono className={`w-[18px] h-[18px] ${a.peligro ? 'text-rose-500' : 'text-slate-500'}`} /></span>
+                      <span className="flex-1">{a.texto}</span>
+                      {a.badge > 0 && <span className="bg-rose-500 text-white text-[11px] font-bold rounded-full min-w-[22px] h-[22px] grid place-items-center px-1.5">{a.badge > 99 ? '99+' : a.badge}</span>}
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </div>
@@ -1339,10 +1351,11 @@ const MobileRolView = ({
             if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - ini.ts > 600) return;
             navigateMonth(dx < 0 ? 1 : -1);
           }}>
-            <VistaMiRol emp={emp} turnosEmp={turnos[emp.id] || {}} anio={anioSeleccionado} mes={mesSeleccionado} celdasModificadas={celdasModificadas} />
-            <Diferido fallback={null}>
-              <TarjetaMiSaldo anio={anioSeleccionado} usuario={user} className="mx-4 mb-28 mt-1" />
-            </Diferido>
+            <VistaMiRol emp={emp} turnosEmp={turnos[emp.id] || {}} anio={anioSeleccionado} mes={mesSeleccionado} celdasModificadas={celdasModificadas}>
+              <Diferido fallback={null}>
+                <TarjetaMiSaldo anio={anioSeleccionado} usuario={user} className="!rounded-3xl !border-slate-200/80 shadow-sm" />
+              </Diferido>
+            </VistaMiRol>
           </div>
         )}
 

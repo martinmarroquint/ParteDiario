@@ -67,3 +67,9 @@ body {
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+/* Zona segura inferior (barra de gestos del iPhone / Android) para las barras
+   fijas de abajo. Requiere viewport-fit=cover en index.html. */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

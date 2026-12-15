@@ -287,7 +287,7 @@ export const PaletaTurnos = ({ abierto, onClose, turnoActivo, onElegir }) => {
 // ============================================
 // VISTA "MI ROL" (una sola persona)
 // ============================================
-export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, compacto = false }) => {
+export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, compacto = false, children = null }) => {
   const celdas = useMemo(() => celdasMes(anio, mes), [anio, mes]);
   const hoy = ahoraLima();
   const esMesActual = hoy.getMonth() + 1 === mes && hoy.getFullYear() === anio;
@@ -394,6 +394,8 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
           </div>
         </div>
       )}
+      {/* Contenido extra (p. ej. vacaciones del anio) DENTRO del area con scroll */}
+      {children}
       <p className="text-center text-[11px] text-slate-400">{MESES_CORTOS[mes - 1]} {anio} · semana de lunes a domingo</p>
     </div>
   );
