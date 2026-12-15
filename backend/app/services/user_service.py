@@ -35,6 +35,18 @@ class UserService:
     def _cache_set(self, user_id: int, user: User) -> None:
         self._cache[user_id] = (time.time(), user)
     
+    def ultimo_conocido(self, user_id: int, max_edad: float = 8 * 3600) -> Optional[User]:
+        """Ultimo dato bueno del usuario aunque el TTL haya vencido.
+
+        Se usa SOLO si Google Sheets no responde: mejor validar con el dato de
+        hace unos minutos que cerrarle la sesion a alguien por un corte de la
+        API. Nunca mas antiguo que la duracion de una sesion (8 h).
+        """
+        item = self._cache.get(user_id)
+        if item and (time.time() - item[0]) < max_edad:
+            return item[1]
+        return None
+
     def _cache_del(self, user_id: int) -> None:
         self._cache.pop(user_id, None)
     

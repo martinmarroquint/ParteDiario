@@ -183,8 +183,15 @@ class ApiClient {
       }
       if (timer) clearTimeout(timer);
 
-      // Handle 401 - Token expired or invalid
+      // 401: solo se cierra la sesion si el token de verdad no sirve.
+      // "Error al validar usuario" (backend anterior) significa que Google
+      // Sheets no respondio: es temporal y NO debe sacar al usuario.
       if (response.status === 401) {
+        const detalle = String((await response.clone().json().catch(() => ({}))).detail || '');
+        if (/error al validar usuario/i.test(detalle)) {
+          if (intento < _retries) { await this._esperar(_retryDelays[intento] ?? 5000); continue; }
+          throw new Error('El servidor no pudo validar la sesión en este momento. Intente de nuevo en unos segundos.');
+        }
         if (!options._skipAuthRedirect) {
           this.removeToken();
           window.location.href = '/';

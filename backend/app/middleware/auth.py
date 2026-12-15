@@ -46,11 +46,18 @@ async def get_current_user(
     try:
         user = await _user_service.get_user_by_id(int(user_id))
     except Exception as e:
-        logger.error(f"Auth: Failed to look up user_id={user_id}: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Error al validar usuario",
-        )
+        # Google Sheets no respondio (cuota, lentitud, red). El token es
+        # valido: NO es una sesion vencida. Antes se respondia 401 y el
+        # navegador cerraba la sesion del usuario por un corte de la API.
+        user = _user_service.ultimo_conocido(int(user_id))
+        if user is None:
+            logger.error(f"Auth: no se pudo leer user_id={user_id} (temporal): {e}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="El servidor no pudo validar la sesion en este momento. Intente de nuevo en unos segundos.",
+                headers={"Retry-After": "5"},
+            )
+        logger.warning(f"Auth: Sheets no respondio; se usa el ultimo dato de user_id={user_id}: {e}")
     
     if user is None:
         logger.warning(f"Auth: user_id={user_id} not found in USUARIOS_OCR")
