@@ -159,8 +159,41 @@ async def probar_sin_confirmacion_es_error():
         httpx.AsyncClient = original
 
 
+async def probar_edicion_manual_en_sheets():
+    print()
+    print("=== EDICION MANUAL EN GOOGLE SHEETS (fuera de la app) ===")
+    estado = {"hb": "2026-12-14T10:00:00Z"}
+
+    async def heartbeat(*_a, **_k):
+        return [[estado["hb"]]]
+
+    original = sheets_proxy.sheets_service.get_range
+    sheets_proxy.sheets_service.get_range = heartbeat
+    sheets_proxy._HEARTBEAT_VISTO.clear()
+    try:
+        r = await sheets_proxy.estado_cambios(hoja=HOJA, desde="", esperar=0, current_user=None)
+        token = r["token"]
+        # El backend tiene la hoja del mes en memoria (dato viejo)
+        GoogleSheetsService._cache_set((HOJA, "A:AJ"), [["viejo"]])
+        # Alguien edita a mano: el onEdit del Apps Script cambia CONFIG!F2
+        estado["hb"] = "2026-12-14T10:05:00Z"
+        t0 = time.monotonic()
+        r = await sheets_proxy.estado_cambios(hoja=HOJA, desde=token, esperar=3, current_user=None)
+        check("edicion manual: el token cambia", r["token"] != token, True)
+        check("edicion manual: aviso inmediato", time.monotonic() - t0 < 1.5, True)
+        check("edicion manual: se descarta la copia vieja de la hoja",
+              GoogleSheetsService._cache_get((HOJA, "A:AJ")), None)
+        # Sin nuevas ediciones no se vuelve a invalidar
+        GoogleSheetsService._cache_set((HOJA, "A:AJ"), [["nuevo"]])
+        await sheets_proxy.estado_cambios(hoja=HOJA, desde="", esperar=0, current_user=None)
+        check("sin cambios: la copia se conserva", GoogleSheetsService._cache_get((HOJA, "A:AJ")), [["nuevo"]])
+    finally:
+        sheets_proxy.sheets_service.get_range = original
+
+
 async def main():
     await probar_long_poll()
+    await probar_edicion_manual_en_sheets()
     await probar_aviso_despues_de_escribir()
     await probar_sin_confirmacion_es_error()
 

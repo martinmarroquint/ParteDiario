@@ -103,13 +103,28 @@ class AppsScriptWriteRequest(BaseModel):
 
 
 # IMPORTANTE: esta ruta va ANTES de "/{sheet_name}" (si no, la capturaria).
+# Ultimo heartbeat visto por pestana. Si cambia, la hoja se edito FUERA del
+# backend (a mano en Google Sheets, o otro proceso): se descarta la copia en
+# memoria de esa pestana para que el panel relea el dato nuevo y no el
+# cacheado (hasta 30 s).
+_HEARTBEAT_VISTO: dict[str, str] = {}
+# Una sola lectura de CONFIG!F2 cada pocos segundos para TODOS los usuarios.
+HEARTBEAT_TTL = 5
+
+
 async def _token_cambios(hoja: str) -> tuple[str, str]:
     heartbeat = ""
     try:
-        filas = await sheets_service.get_range("CONFIG", "F2", ttl=15)
+        filas = await sheets_service.get_range("CONFIG", "F2", ttl=HEARTBEAT_TTL)
         heartbeat = str(filas[0][0]) if filas and filas[0] else ""
     except Exception:
         pass
+    if hoja and heartbeat:
+        anterior = _HEARTBEAT_VISTO.get(hoja)
+        _HEARTBEAT_VISTO[hoja] = heartbeat
+        if anterior is not None and anterior != heartbeat:
+            GoogleSheetsService.invalidate_sheet(hoja)
+            GoogleSheetsService.invalidate_sheet("CELDA_MODIFICADA")
     local = GoogleSheetsService.version(hoja) if hoja else GoogleSheetsService.version()
     return f"{local}|{heartbeat}", heartbeat
 

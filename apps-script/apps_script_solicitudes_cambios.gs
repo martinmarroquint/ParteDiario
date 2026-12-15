@@ -283,7 +283,7 @@ function doPost(e) {
 
       // ========== PING / HEALTH CHECK ==========
       case 'ping':
-        resultado = { success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.2', firma: CONFIG.HMAC_SECRET ? 'activa' : 'inactiva' };
+        resultado = { success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.3', firma: CONFIG.HMAC_SECRET ? 'activa' : 'inactiva' };
         break;
 
       default:
@@ -342,13 +342,13 @@ function doGet(e) {
       case 'obtenerHeartbeat':
         return crearRespuesta(obtenerHeartbeat(data));
       case 'ping':
-        return crearRespuesta({ success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.2' });
+        return crearRespuesta({ success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.3' });
       default:
         return crearRespuesta({
           success: true,
           status: 'activo',
           timestamp: new Date().toISOString(),
-          version: '14.2'
+          version: '14.3'
         });
     }
   } catch (error) {
@@ -955,7 +955,7 @@ function guardarLoteCeldas(data, nombreHoja) {
       sheet.getRange(columna + fila).setValue(String(celdaData.valor || ''));
       actualizadas++;
     });
-    return { success: true, actualizadas: actualizadas, noUbicadas: noUbicadas, version: '14.2' };
+    return { success: true, actualizadas: actualizadas, noUbicadas: noUbicadas, version: '14.3' };
   } catch (error) {
     return { success: false, error: error.toString() };
   }
@@ -1078,6 +1078,23 @@ function actualizarHeartbeat() {
     sheet.getRange('F2').setValue(new Date().toISOString());
   } catch (e) {
     // Silencioso - no fallar por heartbeat
+  }
+}
+
+/**
+ * Disparador simple: se ejecuta cuando una PERSONA edita la hoja a mano en
+ * Google Sheets (las escrituras de la app no lo activan; esas ya llaman a
+ * actualizarHeartbeat). Asi los paneles abiertos ven tambien los cambios
+ * hechos directamente en la hoja, en pocos segundos.
+ * No requiere instalacion: basta con publicar esta version del script.
+ */
+function onEdit(e) {
+  try {
+    var hoja = e && e.range ? e.range.getSheet().getName() : '';
+    if (hoja === 'CONFIG') return; // editar el propio heartbeat no cuenta
+    actualizarHeartbeat();
+  } catch (err) {
+    // Silencioso: nunca bloquear la edicion del usuario
   }
 }
 
