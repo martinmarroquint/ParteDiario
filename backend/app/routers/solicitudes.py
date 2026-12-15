@@ -1,5 +1,6 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException
+import re
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.models.solicitud import (
@@ -8,8 +9,10 @@ from app.models.solicitud import (
 )
 from app.services.solicitud_service import SolicitudService
 from app.services.sheets_service import GoogleSheetsService
-from app.middleware.auth import get_current_user
+from app.middleware.auth import get_current_user, require_jefe_or_admin
 from app.models.user import User
+from app.services.reporte_cambios import calcular_cambios, indice_padron
+from app.services.saldo_vacaciones import filtrar_por_permiso
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +141,30 @@ async def finalizar_suplencia(suplencia_id: str, current_user: User = Depends(ge
         raise HTTPException(status_code=404, detail=str(e))
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+
+@router.get("/reporte-cambios")
+async def reporte_anual_cambios(
+    anio: int = Query(..., ge=2020, le=2100),
+    current_user: User = Depends(require_jefe_or_admin),
+):
+    """Cambios de turno del anio por persona: solicitudes aprobadas por el
+    sistema + cambios directos del administrador (con oficio o sin el).
+    Jefes: su area; administrador: todos."""
+    from app.services.solicitud_service import HOJA_SOLICITUDES
+    try:
+        filas_sol = await sheets_service.get_range(HOJA_SOLICITUDES)
+        filas_cambios = await sheets_service.get_range("CAMBIOS", "A:M")
+        filas_padron = await sheets_service.get_range("PERSONAL", "A:D", ttl=300)
+    except Exception:
+        raise HTTPException(status_code=503, detail="No se pudieron leer los registros. Intente de nuevo.")
+    solicitudes = [x for x in (solicitud_service._row_seguro(r) for r in (filas_sol or [])[1:] if r) if x]
+    personas = calcular_cambios(anio, solicitudes, filas_cambios, indice_padron(filas_padron))
+    dni = (current_user.dni or "").strip()
+    if not dni and re.fullmatch(r"\d{8}", (current_user.usuario or "").strip()):
+        dni = current_user.usuario.strip()
+    personas = filtrar_por_permiso(personas, current_user.roles, current_user.areas, dni, current_user.nombre)
+    return {"anio": anio, "personas": personas}
 
 
 @router.get("/{solicitud_id}", response_model=SolicitudResponse)

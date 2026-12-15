@@ -119,7 +119,7 @@ export const ModalSaldoVacaciones = ({ isOpen, onClose, anio, areaInicial = '' }
   const faltan = datos?.meses_sin_hoja?.length ? datos.meses_sin_hoja : [];
 
   return (
-    <ModalBase onClose={onClose} titulo={`Saldo de vacaciones ${anioSel}`}
+    <ModalBase onClose={onClose} titulo={`Vacaciones ${anioSel}`}
       subtitulo={`${datos?.cupo ?? 30} días por año · descuentan Vacaciones y PCV`} icono={CalendarCheck}
       ancho="sm:max-w-3xl" pantallaCompleta z="z-[330]" cuerpoClassName="p-0" fondoCuerpo="bg-slate-50"
       accionesCabecera={(

@@ -969,7 +969,7 @@ const PanelTrabajo = ({
     }).catch(() => {});
   }, [config.appsScriptUrl, hojaSeleccionada]);
 
-  const guardarCeldaConRegistro = useCallback(async (fila, dia, valor) => {
+  const guardarCeldaConRegistro = useCallback(async (fila, dia, valor, sustento = null) => {
     if (!config.appsScriptUrl || !hojaSeleccionada) throw new Error('Configuracion incompleta');
 
     const columna = columnaLetra(4 + dia);
@@ -986,7 +986,11 @@ const PanelTrabajo = ({
       valor: valorTexto,
       responsable: responsable || 'ADMIN',
       area: areaAsignada,
-      origen: 'modalCambioTurno',
+      // Con N° de oficio queda como CAMBIO_POR_OFICIO en el registro anual.
+      origen: sustento?.documento ? 'cambioPorOficio' : 'modalCambioTurno',
+      documento: sustento?.documento || '',
+      motivo: sustento?.motivo || '',
+      dni: sustento?.dni || '',
       registrarHistorial: true
     });
 

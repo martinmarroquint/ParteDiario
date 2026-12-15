@@ -492,6 +492,11 @@ class ApiClient {
     return this.get('/roles/borrador', { hoja, area });
   }
 
+  /** Cambios de turno del anio por persona: solicitudes + oficios (jefes y admin). */
+  async getReporteCambios(anio) {
+    return this.get('/solicitudes/reporte-cambios', { anio });
+  }
+
   /** Descansos medicos del anio por persona (solo jefes y administrador). */
   async getReporteDescansos(anio) {
     return this.get('/descansos/reporte-anual', { anio });

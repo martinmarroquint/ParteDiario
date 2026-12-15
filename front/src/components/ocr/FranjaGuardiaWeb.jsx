@@ -4,7 +4,7 @@
 // Abre el parte diario o el reporte de vacaciones/descansos del mes.
 
 import React, { useMemo, useState } from 'react';
-import { ShieldCheck, ChevronRight, Umbrella, CalendarCheck, Stethoscope } from 'lucide-react';
+import { ShieldCheck, ChevronRight, Umbrella, CalendarCheck, Stethoscope, GitCompare } from 'lucide-react';
 import { personasDeGuardia, ETIQUETA_GUARDIA } from './guardia';
 import { ausentesDelDia, TIPOS_AUSENCIA } from './ausencias';
 import Diferido, { diferido } from '../ui/Diferido';
@@ -14,12 +14,14 @@ const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'
 const ModalAusencias = diferido(() => import('./ModalAusencias'));
 const ModalSaldoVacaciones = diferido(() => import('./SaldoVacaciones'));
 const ModalReporteDescansos = diferido(() => import('./ReporteDescansos'));
+const ModalReporteCambios = diferido(() => import('./ReporteCambios'));
 
 const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial = '', puedeReportes = false }) => {
   const [parteAbierto, setParteAbierto] = useState(false);
   const [ausenciasAbierto, setAusenciasAbierto] = useState(false);
   const [saldoAbierto, setSaldoAbierto] = useState(false);
   const [descansosAbierto, setDescansosAbierto] = useState(false);
+  const [cambiosAbierto, setCambiosAbierto] = useState(false);
   const { guardia, ausentes } = useMemo(() => {
     const hoy = ahoraLima();
     if (hoy.getMonth() + 1 !== Number(mes) || hoy.getFullYear() !== Number(anio)) return { guardia: [], ausentes: null };
@@ -68,7 +70,7 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
         <button type="button" onClick={() => setSaldoAbierto(true)} title={`Saldo anual de vacaciones ${anio} (30 días por persona)`}
           className="flex-shrink-0 flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700">
           <CalendarCheck className="w-3.5 h-3.5 text-slate-500" />
-          <span className="font-semibold">Saldo de vacaciones {anio}</span>
+          <span className="font-semibold">Vacaciones {anio}</span>
           <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
         </button>
         {puedeReportes && (
@@ -79,7 +81,18 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
             <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
           </button>
         )}
+        {puedeReportes && (
+          <button type="button" onClick={() => setCambiosAbierto(true)} title={`Cambios de turno del año ${anio} por persona`}
+            className="flex-shrink-0 flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700">
+            <GitCompare className="w-3.5 h-3.5 text-slate-500" />
+            <span className="font-semibold">Cambios de turno {anio}</span>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+          </button>
+        )}
       </div>
+      <Diferido abierto={cambiosAbierto}>
+        <ModalReporteCambios isOpen={cambiosAbierto} onClose={() => setCambiosAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />
+      </Diferido>
       <Diferido abierto={descansosAbierto}>
         <ModalReporteDescansos isOpen={descansosAbierto} onClose={() => setDescansosAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />
       </Diferido>

@@ -283,7 +283,7 @@ function doPost(e) {
 
       // ========== PING / HEALTH CHECK ==========
       case 'ping':
-        resultado = { success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.3', firma: CONFIG.HMAC_SECRET ? 'activa' : 'inactiva' };
+        resultado = { success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.4', firma: CONFIG.HMAC_SECRET ? 'activa' : 'inactiva' };
         break;
 
       default:
@@ -342,13 +342,13 @@ function doGet(e) {
       case 'obtenerHeartbeat':
         return crearRespuesta(obtenerHeartbeat(data));
       case 'ping':
-        return crearRespuesta({ success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.3' });
+        return crearRespuesta({ success: true, status: 'ok', timestamp: new Date().toISOString(), version: '14.4' });
       default:
         return crearRespuesta({
           success: true,
           status: 'activo',
           timestamp: new Date().toISOString(),
-          version: '14.3'
+          version: '14.4'
         });
     }
   } catch (error) {
@@ -800,6 +800,12 @@ function registrarEnCambios(datos) {
     if (String(logSheet.getRange('J1').getValue() || '') !== 'HOJA') {
       logSheet.getRange('J1').setValue('HOJA').setFontWeight('bold').setBackground('#1E3A5F').setFontColor('#FFFFFF');
     }
+    // v14.4: DNI, documento (N° de oficio) y motivo para el reporte anual de
+    // cambios por persona.
+    if (String(logSheet.getRange('K1').getValue() || '') !== 'DNI') {
+      logSheet.getRange('K1:M1').setValues([['DNI', 'DOCUMENTO', 'MOTIVO']])
+        .setFontWeight('bold').setBackground('#1E3A5F').setFontColor('#FFFFFF');
+    }
 
     logSheet.appendRow([
       datos.fecha || new Date(),
@@ -811,7 +817,10 @@ function registrarEnCambios(datos) {
       datos.turnoNuevo || '',
       datos.tipo || 'CAMBIO_OFICIAL',
       datos.area || '',
-      datos.hoja || ''
+      datos.hoja || '',
+      datos.dni || '',
+      datos.documento || '',
+      datos.motivo || ''
     ]);
   } catch (error) {
     console.error('Error al registrar en CAMBIOS:', error.toString());
@@ -838,7 +847,7 @@ function guardarCelda(data, nombreHoja) {
     if (valorActual !== valorNuevo) {
       sheet.getRange(celda).setValue(valorNuevo);
 
-      if (data.origen === 'modalCambioTurno' || data.origen === 'solicitudAprobada') {
+      if (data.origen === 'modalCambioTurno' || data.origen === 'solicitudAprobada' || data.origen === 'cambioPorOficio') {
         var ahora = new Date();
         var numDia = columnaAIndice(columna) - 4;
         registrarEnCambios({
@@ -849,9 +858,13 @@ function guardarCelda(data, nombreHoja) {
           dia: numDia,
           turnoAnterior: valorActual || 'SIN ASIGNAR',
           turnoNuevo: valorNuevo || 'SIN ASIGNAR',
-          tipo: data.origen === 'solicitudAprobada' ? 'SOLICITUD_APROBADA' : 'CAMBIO_MANUAL_MODAL',
+          tipo: data.origen === 'solicitudAprobada' ? 'SOLICITUD_APROBADA'
+            : data.origen === 'cambioPorOficio' ? 'CAMBIO_POR_OFICIO' : 'CAMBIO_MANUAL_MODAL',
           area: area,
-          hoja: nombreHoja
+          hoja: nombreHoja,
+          dni: String(data.dni || sheet.getRange('A' + fila).getValue() || '').trim(),
+          documento: String(data.documento || '').trim(),
+          motivo: String(data.motivo || '').trim()
         });
       }
     }
@@ -955,7 +968,7 @@ function guardarLoteCeldas(data, nombreHoja) {
       sheet.getRange(columna + fila).setValue(String(celdaData.valor || ''));
       actualizadas++;
     });
-    return { success: true, actualizadas: actualizadas, noUbicadas: noUbicadas, version: '14.3' };
+    return { success: true, actualizadas: actualizadas, noUbicadas: noUbicadas, version: '14.4' };
   } catch (error) {
     return { success: false, error: error.toString() };
   }

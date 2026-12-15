@@ -2,6 +2,8 @@
 // Cambio de turno con historial (admin). Flujo tactil:
 // 1) tocar el dia en el calendario, 2) tocar el turno nuevo, 3) "Agregar".
 // Al aplicar: registra en CELDA_MODIFICADA y luego guarda cada celda.
+// Es el cambio que el administrador hace con OFICIO: el N° de oficio es
+// obligatorio y queda en el registro CAMBIOS (reporte anual por persona).
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { GitCompare, Loader2, CheckCircle2, X, Plus, ArrowRight, Search } from 'lucide-react';
@@ -24,6 +26,7 @@ const ModalCambioTurno = ({
   const [diaSeleccionado, setDiaSeleccionado] = useState(null);
   const [turnoNuevo, setTurnoNuevo] = useState('');
   const [motivo, setMotivo] = useState('');
+  const [documento, setDocumento] = useState('');
   const [cambiosPendientes, setCambiosPendientes] = useState([]);
   const [guardando, setGuardando] = useState(false);
   const [guardadoExitoso, setGuardadoExitoso] = useState(false);
@@ -33,7 +36,7 @@ const ModalCambioTurno = ({
   // Cada vez que se abre para otra persona se empieza limpio.
   useEffect(() => {
     if (isOpen) {
-      setDiaSeleccionado(null); setTurnoNuevo(''); setMotivo('');
+      setDiaSeleccionado(null); setTurnoNuevo(''); setMotivo(''); setDocumento('');
       setCambiosPendientes([]); setGuardadoExitoso(false); setError(''); setQTurno('');
     }
   }, [isOpen, trabajador?.id]);
@@ -68,13 +71,14 @@ const ModalCambioTurno = ({
 
   const aplicarCambios = async () => {
     if (!cambiosPendientes.length) return;
+    if (documento.trim().length < 2) { setError('Ingrese el N° de oficio o documento que sustenta el cambio.'); return; }
     setGuardando(true); setGuardadoExitoso(false); setError('');
     try {
       await onRegistrarCambio(trabajador.id, cambiosPendientes);
       const fallidos = [];
       if (onGuardarCelda && trabajador.fila) {
         for (const c of cambiosPendientes) {
-          try { await onGuardarCelda(trabajador.fila, c.dia, c.turnoNuevoCodigo); }
+          try { await onGuardarCelda(trabajador.fila, c.dia, c.turnoNuevoCodigo, { documento: documento.trim(), motivo: c.motivo, dni: trabajador.dni || '' }); }
           catch (e) { console.error(`Error guardando dia ${c.dia}:`, e); fallidos.push(c.dia); }
         }
       }
@@ -118,6 +122,14 @@ const ModalCambioTurno = ({
       )}
     >
       <div className="space-y-5">
+        {/* Sustento: N° de oficio (obligatorio, queda en el registro anual) */}
+        <section>
+          <label htmlFor="ct-documento" className={claseLabel}>N° de oficio o documento *</label>
+          <input id="ct-documento" value={documento} onChange={e => { setDocumento(e.target.value); setError(''); }}
+            maxLength={80} placeholder="Ej: Oficio N° 123-2027-HRA" className={claseInput} />
+          <p className="mt-1 text-[12px] text-slate-500">Queda registrado en el historial de cambios de esta persona.</p>
+        </section>
+
         {/* 1. Dia */}
         <section>
           <p className={claseLabel}>1 · Toque el día — {MESES[mes - 1]} {anio}</p>
