@@ -1,38 +1,29 @@
 // src/components/ocr/SolicitudesCambioTurno.jsx
-// SOLICITUD DE CAMBIO DE TURNO — v5.2 (Notion contenido)
-// Base: v5.1 que te gustó. Aplicados SOLO los retoques de bajo riesgo:
-//  - Overlay sin backdrop-blur, modal con border-slate-200 + shadow-md (sin shadow-xl)
-//  - Header sin cuadrado tintado (icono slate-400 inline)
-//  - Stepper → breadcrumb de texto con pasos completados clickeables
-//  - Calendario: día seleccionado neutro (slate-200), chip de turno más pequeño en la celda
-//  - Chip de turno con border-l-2 (color como acento lateral, no bloque relleno)
-//  - Delete en CambioRow solo en hover (opacity-0 group-hover:opacity-100)
-//  - Sin active:scale en botones
-//  - Tooltip dark compacto (slate-800, sin borde)
-//  - Selector de turno: grid 2 columnas se conserva (es más rápido de escanear con muchos turnos),
-//    pero cada fila baja a dot + código + nombre, sin borde ni ring, activo bg-slate-100.
-//  - Toda la lógica, accesibilidad y payload INTACTOS.
+// SOLICITUD DE CAMBIO DE TURNO — v6
+// Mismo lenguaje visual que el resto del sistema: ventana estandar (cabecera
+// verde), turnos con sus colores reales, pasos numerados y botones de tamano
+// tactil. La logica (validaciones, seleccion pendiente al continuar, clave
+// anti-duplicados, payload) es la misma de la v5.
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  X, User, Users, ArrowRight, Loader2, CheckCircle2, Send, GitCompare,
-  AlertCircle, ChevronLeft, ChevronRight, Plus, Trash2, UserCheck, UserPlus,
-  Search, Info, Check, Scale,
+  User, Users, ArrowRight, Loader2, Send, GitCompare, ChevronLeft, ChevronRight,
+  Plus, Trash2, UserCheck, UserPlus, Search, X, Check, Scale, CalendarDays, Info,
 } from 'lucide-react';
-import { COLOR_PRIMARIO, TURNO_MAP, NOMBRE_A_CODIGO, MESES, hojaDelMesActual } from './constantes';
+import { COLOR_PRIMARIO, TURNOS, TURNO_MAP, NOMBRE_A_CODIGO, MESES, hojaDelMesActual } from './constantes';
 import { solicitudesService } from './services/solicitudesService';
 import { esFilaPropia, mismoDni } from './services/rolMes';
 import { ahoraLima } from '../../utils/fechaLima';
+import ModalBase, { Aviso, claseInput, claseLabel, claseBotonPrimario, claseBotonSecundario } from '../ui/ModalBase';
 
 /* ============================================================
    CONSTANTES Y UTILIDADES
    ============================================================ */
 const SIN_TURNO_VAL = 'S/T';
 const FRANCO = 'F';
-const TURNOS_RAPIDOS = Object.keys(TURNO_MAP);
 const MAX_MOTIVO = 300;
 const MIN_MOTIVO = 10; // el backend exige al menos 10 caracteres
 const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const SEMANA_INICIALES = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 
 const getDiaSemana = (anio, mes, dia) => {
   try {
@@ -45,8 +36,8 @@ const getDiaSemana = (anio, mes, dia) => {
 const etiquetaTurno = (codigo) => (!codigo || codigo === SIN_TURNO_VAL ? FRANCO : codigo);
 const horasDe = (codigo) => TURNO_MAP[etiquetaTurno(codigo)]?.horas || 0;
 const sumaHoras = (lista, campo) => lista.reduce((acc, c) => acc + horasDe(c[campo]), 0);
-const plural = (n, s, p) => (n === 1 ? s : p);
 const normalizar = (s) => (s || '').toLowerCase().trim();
+const tamCodigo = (c = '') => (c.length >= 4 ? 'text-[10px]' : c.length === 3 ? 'text-[11px]' : 'text-[13px]');
 
 /** Codigo de turno que corresponde al texto de una celda ('' si no se reconoce). */
 const codigoDeTexto = (texto) => {
@@ -81,202 +72,73 @@ const nuevaClaveEnvio = () => {
   return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 14)}`;
 };
 
-const FOCO =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-slate-300';
-
-/* ============================================================
-   TOOLTIP — dark, compacto, sin borde
-   ============================================================ */
-const Tooltip = ({ text, children, delay = 150, className = 'inline-flex' }) => {
-  const [show, setShow] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, placement: 'top' });
-  const ref = useRef(null);
-  const timer = useRef(null);
-
-  const updatePos = useCallback(() => {
-    if (!ref.current) return;
-    const r = ref.current.getBoundingClientRect();
-    const placement = r.top < 56 && window.innerHeight - r.bottom > r.top ? 'bottom' : 'top';
-    setPos({
-      top: placement === 'top' ? r.top - 8 : r.bottom + 8,
-      left: r.left + r.width / 2,
-      placement,
-    });
-  }, []);
-
-  const open = () => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => { updatePos(); setShow(true); }, delay);
-  };
-  const close = () => { clearTimeout(timer.current); setShow(false); };
-
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  useEffect(() => {
-    if (!show) return undefined;
-    window.addEventListener('scroll', updatePos, { passive: true, capture: true });
-    window.addEventListener('resize', updatePos);
-    return () => {
-      window.removeEventListener('scroll', updatePos, { capture: true });
-      window.removeEventListener('resize', updatePos);
-    };
-  }, [show, updatePos]);
-
-  return (
-    <>
-      <span ref={ref} className={className} onMouseEnter={open} onMouseLeave={close} onFocus={open} onBlur={close}>
-        {children}
-      </span>
-      {show && text && createPortal(
-        <div
-          role="tooltip"
-          className="fixed z-[99999] pointer-events-none"
-          style={{
-            top: pos.top,
-            left: pos.left,
-            transform: pos.placement === 'top' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-          }}
-        >
-          <div className="rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-white whitespace-nowrap">
-            {text}
-          </div>
-        </div>,
-        document.body
-      )}
-    </>
-  );
-};
-
-/* ============================================================
-   DROPDOWN EN PORTAL
-   ============================================================ */
-const DropdownPortal = ({ anchorRef, abierto, onCerrar, children, anchoMin = 280, offset = 6 }) => {
-  const [pos, setPos] = useState(null);
-
-  useEffect(() => {
-    if (!abierto || !anchorRef.current) return undefined;
-    const calc = () => {
-      if (!anchorRef.current) return;
-      const r = anchorRef.current.getBoundingClientRect();
-      const abrirArriba = window.innerHeight - r.bottom < 300 && r.top > 300;
-      setPos({
-        left: Math.max(8, Math.min(r.left, window.innerWidth - anchoMin - 8)),
-        width: Math.max(anchoMin, r.width),
-        top: abrirArriba ? undefined : r.bottom + offset,
-        bottom: abrirArriba ? window.innerHeight - r.top + offset : undefined,
-      });
-    };
-    calc();
-    window.addEventListener('resize', calc);
-    window.addEventListener('scroll', calc, true);
-    return () => {
-      window.removeEventListener('resize', calc);
-      window.removeEventListener('scroll', calc, true);
-    };
-  }, [abierto, anchorRef, anchoMin, offset]);
-
-  useEffect(() => {
-    if (!abierto) return undefined;
-    const onDown = (e) => {
-      if (anchorRef.current?.contains(e.target)) return;
-      if (e.target.closest('[data-dd-panel]')) return;
-      onCerrar();
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [abierto, onCerrar, anchorRef]);
-
-  if (!abierto || !pos) return null;
-
-  return createPortal(
-    <div
-      data-dd-panel
-      className="fixed overflow-hidden rounded-md border border-slate-200 bg-white shadow-md"
-      style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, zIndex: 400 }}
-    >
-      {children}
-    </div>,
-    document.body
-  );
-};
-
 /* ============================================================
    ELEMENTOS BASE
    ============================================================ */
-// Chip neutro con color a la izquierda (border-l-2)
-const TurnoChip = ({ codigo, size = 'md', tachado = false }) => {
+/** Chip del turno con su color real (igual que en el rol y la bandeja). */
+const TurnoChip = ({ codigo, tam = 'md', tachado = false }) => {
   const etiqueta = etiquetaTurno(codigo);
   const t = TURNO_MAP[etiqueta];
-  const sz = size === 'sm' ? 'min-w-[24px] pl-1.5 pr-1 py-0.5 text-[10px]' : 'min-w-[28px] pl-2 pr-1.5 py-1 text-[11px]';
+  const sz = tam === 'sm' ? 'min-w-[30px] h-6 px-1.5 text-[11px]' : 'min-w-[36px] h-8 px-2 text-[13px]';
   return (
     <span
-      className={`${sz} inline-flex items-center justify-center rounded-sm border-l-2 bg-slate-100 font-semibold leading-none text-slate-700 ${tachado ? 'line-through opacity-60' : ''}`}
-      style={{ borderLeftColor: t?.color || '#CBD5E1' }}
+      title={t?.nombre || etiqueta}
+      className={`${sz} inline-flex items-center justify-center rounded-lg font-extrabold leading-none ${tachado ? 'opacity-55 line-through' : ''}`}
+      style={t ? { backgroundColor: t.color, color: t.texto } : { backgroundColor: '#f1f5f9', color: '#64748b' }}
     >
       {etiqueta}
     </span>
   );
 };
 
-const Avatar = ({ tono = 'primario', icon: Icon = User }) => {
-  const tonos = {
-    primario: 'bg-emerald-50 text-emerald-600',
-    ambar: 'bg-amber-50 text-amber-600',
-  };
-  return (
-    <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md ${tonos[tono]}`}>
-      <Icon className="h-4 w-4" aria-hidden="true" />
-    </span>
-  );
-};
+/** Pasos numerados: completados en verde y tocables para volver. */
+const Pasos = ({ pasos, indiceActivo, onIr }) => (
+  <ol className="flex items-center gap-2 px-4 sm:px-5 py-3 bg-white border-b border-slate-200" aria-label="Pasos">
+    {pasos.map((p, i) => {
+      const activo = i === indiceActivo;
+      const hecho = i < indiceActivo;
+      return (
+        <li key={p.n} className="flex items-center gap-2 min-w-0 flex-1 last:flex-none">
+          <button
+            type="button"
+            disabled={!hecho}
+            onClick={() => hecho && onIr?.(p.n)}
+            aria-current={activo ? 'step' : undefined}
+            className="flex items-center gap-2 min-w-0 disabled:cursor-default"
+          >
+            <span
+              className={`w-7 h-7 rounded-full grid place-items-center text-[12px] font-extrabold flex-shrink-0 transition ${activo || hecho ? 'text-white' : 'bg-slate-100 text-slate-400'}`}
+              style={activo || hecho ? { backgroundColor: COLOR_PRIMARIO } : undefined}
+            >
+              {hecho ? <Check className="w-4 h-4" strokeWidth={3} /> : i + 1}
+            </span>
+            <span className={`truncate text-[13px] font-bold ${activo ? 'text-slate-900' : hecho ? 'text-emerald-700' : 'text-slate-400'}`}>{p.l}</span>
+          </button>
+          {i < pasos.length - 1 && <span className={`h-0.5 flex-1 min-w-[12px] rounded-full ${hecho ? 'bg-emerald-400' : 'bg-slate-200'}`} aria-hidden="true" />}
+        </li>
+      );
+    })}
+  </ol>
+);
 
-const Aviso = ({ tipo = 'info', children, icon: Icon }) => {
-  const estilos = {
-    info: 'border-slate-200 bg-slate-50 text-slate-600',
-    ok: 'border-emerald-100 bg-emerald-50/60 text-emerald-900',
-    error: 'border-red-100 bg-red-50/60 text-red-800',
-  };
-  const IconoDef = tipo === 'error' ? AlertCircle : tipo === 'ok' ? CheckCircle2 : Info;
-  const Ico = Icon || IconoDef;
-  return (
-    <div
-      role={tipo === 'error' ? 'alert' : undefined}
-      className={`flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-xs leading-relaxed ${estilos[tipo]}`}
-    >
-      <Ico className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 opacity-70" aria-hidden="true" />
-      <div className="min-w-0">{children}</div>
-    </div>
-  );
-};
-
-const Seccion = ({ titulo, icon: Icon, derecha, children }) => (
+const Seccion = ({ numero, titulo, detalle, children }) => (
   <section>
     <div className="mb-2 flex items-center justify-between gap-2">
-      <h4 className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-        {Icon && <Icon className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />}
+      <h4 className="flex items-center gap-2 text-[13px] font-bold text-slate-800">
+        {numero && (
+          <span className="w-6 h-6 rounded-full grid place-items-center text-[11px] font-extrabold text-white flex-shrink-0" style={{ backgroundColor: COLOR_PRIMARIO }}>{numero}</span>
+        )}
         {titulo}
       </h4>
-      {derecha && <span className="text-[11px] text-slate-400">{derecha}</span>}
+      {detalle && <span className="truncate text-[12px] font-semibold text-slate-500">{detalle}</span>}
     </div>
     {children}
   </section>
 );
 
-const EtiquetaPaso = ({ n, texto, detalle }) => (
-  <div className="mb-2 flex items-center justify-between gap-2">
-    <span className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-[10px] font-bold text-slate-600">{n}</span>
-      {texto}
-    </span>
-    {detalle && <span className="truncate text-[11px] text-slate-400">{detalle}</span>}
-  </div>
-);
-
 /* ============================================================
-   CALENDARIO — día seleccionado neutro, chip pequeño
+   CALENDARIO — celdas con el color del turno (como "Mi rol")
    ============================================================ */
-const SEMANA_INICIALES = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
-
 const CalendarioSeleccion = ({ anio, mes, turnosMap, cambios, estadoDia, seleccionado, onSelect }) => {
   const total = new Date(anio, mes, 0).getDate();
   const offset = (new Date(anio, mes - 1, 1).getDay() + 6) % 7;
@@ -285,8 +147,8 @@ const CalendarioSeleccion = ({ anio, mes, turnosMap, cambios, estadoDia, selecci
   return (
     <div>
       <div className="mb-1 grid grid-cols-7 gap-1">
-        {SEMANA_INICIALES.map((s) => (
-          <span key={s} className="text-center text-[10px] font-medium text-slate-400">{s}</span>
+        {SEMANA_INICIALES.map((s, i) => (
+          <span key={s} className={`text-center text-[10px] font-bold uppercase ${i >= 5 ? 'text-rose-400' : 'text-slate-400'}`}>{s}</span>
         ))}
       </div>
       <div className="grid grid-cols-7 gap-1" role="group" aria-label="Días del mes">
@@ -299,125 +161,119 @@ const CalendarioSeleccion = ({ anio, mes, turnosMap, cambios, estadoDia, selecci
           const t = TURNO_MAP[codigo];
           const sel = seleccionado === d;
           const bloqueado = estado !== 'futuro' || !!cambio;
-
-          let estilo = 'border-slate-100 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50';
-          if (sel) estilo = 'border-slate-300 bg-slate-100 text-slate-900';
-          else if (cambio) estilo = 'border-amber-200 bg-amber-50/60 text-amber-800';
-          else if (estado !== 'futuro') estilo = 'border-transparent bg-slate-50/60 text-slate-300';
-
           return (
             <button
               key={d}
               type="button"
               disabled={bloqueado}
               aria-pressed={sel}
-              aria-label={`${getDiaSemana(anio, mes, d)} ${d}, turno ${codigo}${cambio ? ' (cambio agregado)' : ''}`}
-              title={cambio ? `Día ${d}: ${etiquetaTurno(original)} → ${codigo}` : estado === 'hoy' ? 'Hoy' : undefined}
+              aria-label={`${getDiaSemana(anio, mes, d)} ${d}, turno ${t?.nombre || codigo}${cambio ? ' (cambio agregado)' : ''}${estado !== 'futuro' ? ' (no disponible)' : ''}`}
               onClick={() => onSelect(d)}
-              className={`flex h-10 flex-col items-center justify-center rounded border text-xs transition-colors disabled:cursor-not-allowed ${FOCO} ${estilo} ${
-                estado === 'hoy' && !sel ? 'ring-1 ring-inset ring-slate-300' : ''
-              }`}
+              className={`relative h-12 rounded-xl flex flex-col items-center justify-center transition active:scale-95 disabled:active:scale-100 disabled:cursor-not-allowed
+                ${sel ? 'ring-2 ring-offset-1 ring-emerald-600 z-[1]' : ''}
+                ${estado !== 'futuro' && !cambio ? 'opacity-35' : ''}`}
+              style={{ backgroundColor: t ? t.color : '#f8fafc' }}
             >
-              <span className="text-[11px] font-semibold leading-none tabular-nums">{d}</span>
-              <span
-                className="mt-0.5 rounded px-1 text-[8px] font-bold leading-[12px]"
-                style={
-                  cambio ? { color: '#B45309' }
-                    : t ? { backgroundColor: t.color, color: t.texto }
-                    : { color: '#94A3B8' }
-                }
-              >
-                {codigo}
-              </span>
+              <span className="text-[10px] font-bold leading-none" style={{ color: t ? t.texto : '#64748b', opacity: 0.75 }}>{d}</span>
+              <span className={`mt-0.5 font-extrabold leading-tight ${tamCodigo(codigo)}`} style={{ color: t ? t.texto : '#94a3b8' }}>{codigo}</span>
+              {cambio && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white" aria-hidden="true" />}
+              {estado === 'hoy' && <span className="absolute bottom-1 w-1 h-1 rounded-full bg-emerald-600" aria-hidden="true" />}
             </button>
           );
         })}
+      </div>
+      <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" /> cambio agregado</span>
+        <span>Solo días posteriores a hoy</span>
+      </p>
+    </div>
+  );
+};
+
+/* ============================================================
+   SELECTOR DE TURNO — chips con color, con busqueda
+   ============================================================ */
+const SelectorTurno = ({ value, onChange }) => {
+  const [q, setQ] = useState('');
+  const lista = useMemo(() => {
+    const t = q.trim().toUpperCase();
+    const todos = TURNOS.map(x => TURNO_MAP[x.codigo] || x);
+    return t ? todos.filter(x => x.codigo.toUpperCase().includes(t) || x.nombre.toUpperCase().includes(t)) : todos;
+  }, [q]);
+  return (
+    <div>
+      <div className="relative mb-2">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        <input
+          type="search" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder="Buscar turno (ej. noche, franco, 12)"
+          aria-label="Buscar turno"
+          className={`${claseInput} !h-11 pl-9`}
+        />
+      </div>
+      <div role="radiogroup" aria-label="Nuevo turno" className="grid max-h-[300px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+        {lista.map((t) => {
+          const activo = value === t.codigo;
+          return (
+            <button
+              key={t.codigo}
+              type="button"
+              role="radio"
+              aria-checked={activo}
+              onClick={() => onChange(t.codigo)}
+              className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-2 py-1.5 text-left transition active:scale-[0.98] ${activo ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600' : 'border-slate-200 bg-white hover:bg-slate-50'}`}
+            >
+              <span className={`min-w-[36px] h-7 px-1.5 grid place-items-center rounded-lg font-extrabold flex-shrink-0 ${tamCodigo(t.codigo)}`} style={{ backgroundColor: t.color, color: t.texto }}>
+                {t.codigo}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12px] font-semibold leading-tight text-slate-800">{t.nombre}</span>
+                {t.horas > 0 && <span className="block text-[11px] text-slate-500 leading-tight">{t.horas} h</span>}
+              </span>
+              {activo && <Check className="h-4 w-4 flex-shrink-0 text-emerald-700" aria-hidden="true" />}
+            </button>
+          );
+        })}
+        {!lista.length && <p className="col-span-2 py-6 text-center text-[13px] text-slate-500">No hay turnos con ese nombre.</p>}
       </div>
     </div>
   );
 };
 
 /* ============================================================
-   SELECTOR DE TURNO — grid 2 cols, dot de color, activo neutro
+   FILA DE CAMBIO
    ============================================================ */
-const SelectorTurno = ({ value, onChange }) => (
-  <div
-    role="radiogroup"
-    aria-label="Nuevo turno"
-    className="grid max-h-[272px] grid-cols-2 gap-1 overflow-y-auto rounded-md border border-slate-100 bg-white p-1"
-  >
-    {TURNOS_RAPIDOS.map((codigo) => {
-      const t = TURNO_MAP[codigo];
-      if (!t) return null;
-      const activo = value === codigo;
-      return (
-        <button
-          key={codigo}
-          type="button"
-          role="radio"
-          aria-checked={activo}
-          title={`${t.nombre}${t.horas > 0 ? ` · ${t.horas} h` : ''}`}
-          onClick={() => onChange(codigo)}
-          className={`flex h-8 items-center gap-1.5 rounded px-1.5 text-left transition-colors ${FOCO} ${
-            activo ? 'bg-slate-100' : 'hover:bg-slate-50'
-          }`}
-        >
-          <span
-            className="h-2 w-2 flex-shrink-0 rounded-full"
-            style={{ backgroundColor: t.color }}
-            aria-hidden="true"
-          />
-          <span className="flex-shrink-0 text-[11px] font-semibold tabular-nums text-slate-700">{codigo}</span>
-          <span className="min-w-0 flex-1 truncate text-[11px] text-slate-600">{t.nombre}</span>
-          {activo && <Check className="h-3 w-3 flex-shrink-0 text-slate-400" aria-hidden="true" />}
-        </button>
-      );
-    })}
-  </div>
+const CambioRow = ({ cambio, anio, mes, onDelete }) => (
+  <li className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2">
+    <div className="w-12 flex-shrink-0 text-center leading-tight">
+      <p className="text-[18px] font-extrabold tabular-nums text-slate-900">{cambio.dia}</p>
+      <p className="text-[11px] font-semibold uppercase text-slate-400">{getDiaSemana(anio, mes, cambio.dia)}</p>
+    </div>
+    <div className="flex items-center gap-1.5">
+      <TurnoChip codigo={cambio.turnoActual} tam="sm" tachado />
+      <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+      <TurnoChip codigo={cambio.turnoNuevo} tam="sm" />
+    </div>
+    <span className="min-w-0 flex-1 truncate text-[12px] text-slate-600">{TURNO_MAP[cambio.turnoNuevo]?.nombre}</span>
+    {onDelete && (
+      <button
+        type="button"
+        onClick={onDelete}
+        aria-label={`Quitar cambio del día ${cambio.dia}`}
+        title="Quitar este cambio"
+        className="w-9 h-9 grid place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 active:bg-red-100 flex-shrink-0"
+      >
+        <Trash2 className="h-4 w-4" aria-hidden="true" />
+      </button>
+    )}
+  </li>
 );
 
 /* ============================================================
-   FILA DE CAMBIO
-   ============================================================ */
-const CambioRow = ({ cambio, anio, mes, onDelete, acento = 'emerald' }) => {
-  const dot = acento === 'amber' ? 'bg-amber-400' : 'bg-emerald-400';
-  return (
-    <li className="group flex items-center gap-3 rounded-md border border-slate-100 bg-white px-3 py-2 hover:border-slate-200">
-      <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${dot}`} aria-hidden="true" />
-      <div className="w-[64px] flex-shrink-0 leading-tight">
-        <p className="text-[11px] font-semibold text-slate-700">Día {cambio.dia}</p>
-        <p className="text-[10px] text-slate-400">{getDiaSemana(anio, mes, cambio.dia)}</p>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <TurnoChip codigo={cambio.turnoActual} size="sm" tachado />
-        <ArrowRight className="h-3 w-3 text-slate-300" aria-hidden="true" />
-        <TurnoChip codigo={cambio.turnoNuevo} size="sm" />
-      </div>
-      <span className="ml-1 hidden truncate text-[11px] text-slate-500 sm:block">
-        {TURNO_MAP[cambio.turnoNuevo]?.nombre}
-      </span>
-      {onDelete && (
-        <Tooltip text="Quitar este cambio" className="ml-auto inline-flex">
-          <button
-            type="button"
-            onClick={onDelete}
-            aria-label={`Quitar cambio del día ${cambio.dia}`}
-            className={`rounded p-1.5 text-slate-400 transition sm:text-slate-300 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-red-50 hover:text-red-500 focus-visible:opacity-100 ${FOCO}`}
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </Tooltip>
-      )}
-    </li>
-  );
-};
-
-/* ============================================================
-   EDITOR DE CAMBIOS
+   EDITOR DE CAMBIOS (dia -> turno -> agregar)
    ============================================================ */
 const EditorCambios = ({
-  titulo, tituloLista, turnosMap, cambios, estadoDia,
-  anio, mes, onAgregar, onEliminar, acento = 'emerald', pendienteRef = null,
+  turnosMap, cambios, estadoDia, anio, mes, onAgregar, onEliminar, pendienteRef = null, tituloLista,
 }) => {
   const [diaSel, setDiaSel] = useState(null);
   const [turnoSel, setTurnoSel] = useState('');
@@ -438,67 +294,57 @@ const EditorCambios = ({
     setDiaSel(null); setTurnoSel(''); setErrorLocal('');
   };
 
-  const infoTurno = turnoSel ? TURNO_MAP[turnoSel] : null;
+  const actual = diaSel ? turnosMap?.[diaSel] : null;
 
   return (
     <div className="space-y-4">
-      <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
-          <h4 className="text-sm font-semibold text-slate-700">{titulo}</h4>
-          <span className="text-[11px] text-slate-400">
-            {MESES[(mes || 1) - 1]} {anio}
-            {cambios.length > 0 && ` · ${cambios.length} ${plural(cambios.length, 'cambio', 'cambios')}`}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 p-4 md:grid-cols-[1fr_1fr]">
-          <div>
-            <EtiquetaPaso
-              n="1"
-              texto="Elige el día"
-              detalle={diaSel ? `${getDiaSemana(anio, mes, diaSel)} ${diaSel}` : null}
-            />
+      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <Seccion numero="1" titulo="Toque el día" detalle={`${MESES[(mes || 1) - 1]} ${anio}`}>
             <CalendarioSeleccion
               anio={anio} mes={mes} turnosMap={turnosMap} cambios={cambios}
               estadoDia={estadoDia} seleccionado={diaSel}
-              onSelect={(d) => { setDiaSel(d); setErrorLocal(''); }}
+              onSelect={(d) => { setDiaSel(d === diaSel ? null : d); setErrorLocal(''); }}
             />
-          </div>
-          <div>
-            <EtiquetaPaso
-              n="2"
-              texto="Elige el nuevo turno"
-              detalle={infoTurno ? `${infoTurno.nombre}${infoTurno.horas > 0 ? ` · ${infoTurno.horas} h` : ''}` : null}
-            />
+          </Seccion>
+          <Seccion numero="2" titulo="Elija el nuevo turno">
             <SelectorTurno value={turnoSel} onChange={(t) => { setTurnoSel(t); setErrorLocal(''); }} />
-          </div>
+          </Seccion>
         </div>
 
-        {errorLocal && <div className="px-4 pb-3"><Aviso tipo="error">{errorLocal}</Aviso></div>}
+        {errorLocal && <div className="mt-3"><Aviso tipo="error">{errorLocal}</Aviso></div>}
 
-        <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5">
-          <p className="min-w-0 truncate text-[11px] text-slate-500">
-            {diaSel && turnoSel
-              ? <>Día {diaSel}: <strong className="text-slate-700">{etiquetaTurno(turnosMap?.[diaSel])}</strong> → <strong className="text-slate-700">{turnoSel}</strong></>
-              : 'Selecciona un día y un turno para agregar el cambio.'}
-          </p>
+        {/* 3. Vista previa + agregar */}
+        <div className="mt-4 flex flex-col gap-3 rounded-xl bg-slate-50 p-3 sm:flex-row sm:items-center">
+          <div className="flex min-h-[32px] flex-1 items-center gap-2 text-[13px] text-slate-600">
+            {diaSel ? (
+              <>
+                <span className="font-bold text-slate-800">{getDiaSemana(anio, mes, diaSel)} {diaSel}:</span>
+                <TurnoChip codigo={actual} tam="sm" tachado={!!turnoSel} />
+                {turnoSel && (<><ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" /><TurnoChip codigo={turnoSel} tam="sm" /></>)}
+                {!turnoSel && <span className="text-slate-500">elija el nuevo turno</span>}
+              </>
+            ) : (
+              <span>Toque un día del calendario y luego el nuevo turno.</span>
+            )}
+          </div>
           <button
             type="button"
             onClick={agregar}
             disabled={!diaSel || !turnoSel}
-            className={`flex h-8 flex-shrink-0 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40 ${FOCO}`}
+            className={`${claseBotonPrimario} sm:w-auto`}
             style={{ backgroundColor: COLOR_PRIMARIO }}
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Agregar
+            <Plus className="h-4 w-4" aria-hidden="true" /> Agregar cambio
           </button>
         </div>
       </div>
 
       {cambios.length > 0 && (
         <Seccion titulo={`${tituloLista} (${cambios.length})`}>
-          <ul className="space-y-1">
+          <ul className="space-y-1.5">
             {cambios.map((c, i) => (
-              <CambioRow key={c.dia} cambio={c} anio={anio} mes={mes} acento={acento} onDelete={() => onEliminar(i)} />
+              <CambioRow key={c.dia} cambio={c} anio={anio} mes={mes} onDelete={() => onEliminar(i)} />
             ))}
           </ul>
         </Seccion>
@@ -508,154 +354,98 @@ const EditorCambios = ({
 };
 
 /* ============================================================
-   BUSCADOR DE COMPAÑERO
+   BUSCADOR DE COMPANERO (resultados en la misma ventana)
    ============================================================ */
-const BuscadorCompanero = ({ abierto, setAbierto, busqueda, setBusqueda, resultados, onSelect }) => {
+const BuscadorCompanero = ({ busqueda, setBusqueda, resultados, onSelect }) => {
   const inputRef = useRef(null);
   const [activo, setActivo] = useState(0);
-
+  useEffect(() => { setActivo(0); inputRef.current?.focus(); }, []);
   useEffect(() => { setActivo(0); }, [busqueda]);
 
-  const elegir = (p) => { onSelect(p); setAbierto(false); setBusqueda(''); };
-
   const onKeyDown = (e) => {
-    if (!abierto || !resultados.length) return;
+    if (!resultados.length) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); setActivo((i) => (i + 1) % resultados.length); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActivo((i) => (i - 1 + resultados.length) % resultados.length); }
-    else if (e.key === 'Enter') { e.preventDefault(); elegir(resultados[activo]); }
-    else if (e.key === 'Escape') { e.stopPropagation(); setAbierto(false); }
+    else if (e.key === 'Enter') { e.preventDefault(); onSelect(resultados[activo]); }
   };
 
   return (
-    <div>
-      <label htmlFor="buscar-companero" className="mb-1.5 block text-xs font-semibold text-slate-600">
-        Buscar compañero
-      </label>
+    <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm">
+      <label htmlFor="buscar-companero" className={claseLabel}>Buscar compañero de su área</label>
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
         <input
           id="buscar-companero"
           ref={inputRef}
-          type="text"
-          role="combobox"
-          aria-expanded={abierto}
-          aria-controls="lista-companeros"
+          type="search"
           autoComplete="off"
           value={busqueda}
-          onChange={(e) => { setBusqueda(e.target.value); setAbierto(e.target.value.length >= 2); }}
-          onFocus={() => { if (busqueda.length >= 2) setAbierto(true); }}
+          onChange={(e) => setBusqueda(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Nombre o DNI (mínimo 2 caracteres)"
-          className="h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-700 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
+          placeholder="Nombre o DNI (mínimo 2 letras)"
+          className={`${claseInput} pl-10 pr-10`}
         />
         {busqueda && (
-          <button
-            type="button"
-            aria-label="Limpiar búsqueda"
-            onClick={() => { setBusqueda(''); setAbierto(false); inputRef.current?.focus(); }}
-            className={`absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-600 ${FOCO}`}
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          <button type="button" aria-label="Limpiar búsqueda" onClick={() => { setBusqueda(''); inputRef.current?.focus(); }}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center text-slate-400">
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <DropdownPortal anchorRef={inputRef} abierto={abierto} onCerrar={() => setAbierto(false)}>
-        {resultados.length === 0 ? (
-          <p className="p-4 text-center text-xs text-slate-400">No hay coincidencias. Prueba con otro nombre o DNI.</p>
+      {busqueda.length >= 2 && (
+        resultados.length === 0 ? (
+          <p className="mt-3 rounded-xl bg-slate-50 p-4 text-center text-[13px] text-slate-500">No hay coincidencias en su área. Pruebe con otro nombre o DNI.</p>
         ) : (
-          <ul id="lista-companeros" role="listbox" className="max-h-64 overflow-y-auto py-1">
+          <ul role="listbox" aria-label="Compañeros" className="mt-2 max-h-72 space-y-1 overflow-y-auto">
             {resultados.map((p, i) => (
               <li key={p.id} role="option" aria-selected={i === activo}>
                 <button
                   type="button"
                   onMouseEnter={() => setActivo(i)}
-                  onClick={() => elegir(p)}
-                  className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${i === activo ? 'bg-slate-50' : ''}`}
+                  onClick={() => onSelect(p)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${i === activo ? 'bg-emerald-50' : 'hover:bg-slate-50'}`}
                 >
-                  <Avatar />
+                  <span className="w-9 h-9 rounded-full grid place-items-center bg-sky-50 text-sky-700 flex-shrink-0"><User className="h-4 w-4" aria-hidden="true" /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-slate-700">{p.nombre}</span>
-                    <span className="block truncate text-[11px] text-slate-400">{p.dni || 'Sin DNI'} · {p.area || 'Sin área'}</span>
+                    <span className="block truncate text-[14px] font-bold text-slate-800">{p.nombre}</span>
+                    <span className="block truncate text-[12px] text-slate-500">{[p.grado, p.dni].filter(Boolean).join(' · ') || 'Sin DNI'}</span>
                   </span>
+                  <ChevronRight className="h-4 w-4 text-slate-300" aria-hidden="true" />
                 </button>
               </li>
             ))}
           </ul>
-        )}
-      </DropdownPortal>
+        )
+      )}
     </div>
   );
 };
 
 /* ============================================================
-   BREADCRUMB (reemplaza al stepper; completados clickeables)
-   ============================================================ */
-const Breadcrumb = ({ pasos, indiceActivo, onIr }) => (
-  <nav aria-label="Progreso" className="flex items-center gap-1.5 border-b border-slate-100 bg-white px-5 py-2.5">
-    {pasos.map((p, i) => {
-      const activo = i === indiceActivo;
-      const completado = i < indiceActivo;
-      const clickable = completado;
-      return (
-        <React.Fragment key={p.n}>
-          <button
-            type="button"
-            disabled={!clickable}
-            onClick={() => clickable && onIr?.(p.n)}
-            aria-current={activo ? 'step' : undefined}
-            className={`rounded px-1 py-0.5 text-[12px] transition-colors ${FOCO} ${
-              activo
-                ? 'font-semibold text-slate-800'
-                : completado
-                  ? 'text-slate-500 hover:text-slate-800'
-                  : 'cursor-default text-slate-300'
-            } ${clickable ? 'cursor-pointer' : 'cursor-default'}`}
-          >
-            {p.l}
-          </button>
-          {i < pasos.length - 1 && (
-            <ChevronRight className="h-3 w-3 flex-shrink-0 text-slate-300" aria-hidden="true" />
-          )}
-        </React.Fragment>
-      );
-    })}
-  </nav>
-);
-
-/* ============================================================
    RESUMEN POR PERSONA
    ============================================================ */
-const PersonaResumen = ({ nombre, dni, area, cambios, anio, mes, acento = 'emerald' }) => {
-  const antes = sumaHoras(cambios, 'turnoActual');
-  const despues = sumaHoras(cambios, 'turnoNuevo');
-  const delta = despues - antes;
+const PersonaResumen = ({ nombre, dni, area, cambios, anio, mes, companero = false }) => {
+  const delta = sumaHoras(cambios, 'turnoNuevo') - sumaHoras(cambios, 'turnoActual');
   return (
-    <div className="rounded-md border border-slate-200 bg-white">
-      <div className="flex items-center gap-3 border-b border-slate-100 px-3.5 py-2.5">
-        <Avatar tono={acento === 'amber' ? 'ambar' : 'primario'} icon={acento === 'amber' ? Users : User} />
+    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex items-center gap-3 border-b border-slate-100 px-3.5 py-3">
+        <span className={`w-10 h-10 rounded-xl grid place-items-center flex-shrink-0 ${companero ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'}`}>
+          {companero ? <Users className="h-5 w-5" aria-hidden="true" /> : <User className="h-5 w-5" aria-hidden="true" />}
+        </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-slate-700">{nombre}</p>
-          <p className="truncate text-[11px] text-slate-400">{[dni, area].filter(Boolean).join(' · ') || 'Sin datos adicionales'}</p>
+          <p className="truncate text-[14px] font-bold text-slate-900">{nombre}</p>
+          <p className="truncate text-[12px] text-slate-500">{[dni, area].filter(Boolean).join(' · ') || 'Sin datos adicionales'}</p>
         </div>
-        <Tooltip text="Diferencia de horas respecto al horario actual">
-          <span
-            className={`rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-              delta === 0
-                ? 'bg-slate-100 text-slate-500'
-                : delta > 0
-                  ? 'bg-amber-50 text-amber-700'
-                  : 'bg-sky-50 text-sky-700'
-            }`}
-          >
-            {delta > 0 ? '+' : ''}{delta} h
-          </span>
-        </Tooltip>
+        <span
+          title="Diferencia de horas respecto a su horario actual"
+          className={`rounded-lg px-2 py-1 text-[12px] font-bold tabular-nums ${delta === 0 ? 'bg-slate-100 text-slate-600' : delta > 0 ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-800'}`}
+        >
+          {delta > 0 ? '+' : ''}{delta} h
+        </span>
       </div>
-      <ul className="space-y-1 p-2.5">
-        {cambios.map((c) => (
-          <CambioRow key={c.dia} cambio={c} anio={anio} mes={mes} acento={acento} />
-        ))}
+      <ul className="space-y-1.5 p-2.5">
+        {cambios.map((c) => <CambioRow key={c.dia} cambio={c} anio={anio} mes={mes} />)}
       </ul>
     </div>
   );
@@ -701,10 +491,8 @@ const SolicitudesCambioTurno = ({
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [busquedaComp, setBusquedaComp] = useState('');
-  const [buscadorAbierto, setBuscadorAbierto] = useState(false);
 
-  const dialogRef = useRef(null);
-  const bodyRef = useRef(null);
+  const inicioRef = useRef(null);
   const pendienteMioRef = useRef(null);
   const pendienteCompRef = useRef(null);
   const claveEnvioRef = useRef(nuevaClaveEnvio());
@@ -749,46 +537,14 @@ const SolicitudesCambioTurno = ({
   useEffect(() => {
     if (!isOpen) return;
     setModo(null); setPaso(0); setCambios([]); setCompanero(null); setCambiosCompanero([]);
-    setMotivo(''); setPormenores(''); setError(''); setBusquedaComp(''); setBuscadorAbierto(false);
+    setMotivo(''); setPormenores(''); setError(''); setBusquedaComp('');
     setEnviando(false);
     claveEnvioRef.current = nuevaClaveEnvio();
   }, [isOpen]);
 
-  /* ---------- teclado, foco y bloqueo de scroll ---------- */
-  // onClose llega como funcion nueva en cada render del padre: se guarda en
-  // un ref para no reiniciar este efecto (robaba el foco y cerraba el teclado
-  // del celular cada vez que el panel de fondo se refrescaba).
-  const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const previo = document.activeElement;
-    const overflowPrevio = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    dialogRef.current?.focus();
-
-    const onKey = (e) => {
-      if (e.key === 'Escape') { onCloseRef.current?.(); return; }
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      const f = dialogRef.current.querySelectorAll(
-        'button:not([disabled]), [href], input, textarea, select, [tabindex]:not([tabindex="-1"])'
-      );
-      if (!f.length) return;
-      const primero = f[0];
-      const ultimo = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === primero) { e.preventDefault(); ultimo.focus(); }
-      else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primero.focus(); }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = overflowPrevio;
-      previo?.focus?.();
-    };
-  }, [isOpen]);
-
-  useEffect(() => { bodyRef.current?.scrollTo?.({ top: 0 }); }, [paso]);
+  // Al cambiar de paso, volver arriba (la ventana estandar maneja Escape,
+  // el fondo y el bloqueo de scroll de la pagina).
+  useEffect(() => { inicioRef.current?.scrollIntoView?.({ block: 'start' }); }, [paso]);
 
   if (!isOpen) return null;
 
@@ -806,9 +562,9 @@ const SolicitudesCambioTurno = ({
   })();
 
   const validarCambio = (lista, { dia, turnoNuevo }, mapaTurnos) => {
-    if (!dia) return 'Elige un día en el paso 1.';
-    if (!turnoNuevo) return 'Elige el nuevo turno en el paso 2.';
-    if (lista.some((c) => c.dia === dia)) return 'Ya agregaste un cambio para ese día. Quítalo primero si quieres modificarlo.';
+    if (!dia) return 'Elija un día en el paso 1.';
+    if (!turnoNuevo) return 'Elija el nuevo turno en el paso 2.';
+    if (lista.some((c) => c.dia === dia)) return 'Ya agregó un cambio para ese día. Quítelo primero si quiere modificarlo.';
     if (etiquetaTurno(mapaTurnos?.[dia]) === turnoNuevo) return 'El turno elegido es igual al turno actual de ese día.';
     return null;
   };
@@ -827,7 +583,7 @@ const SolicitudesCambioTurno = ({
   };
 
   const agregarCompanero = (datos) => {
-    if (!companero) return 'Primero selecciona al compañero.';
+    if (!companero) return 'Primero seleccione al compañero.';
     const mapa = companero.turnos || {};
     const msg = validarCambio(cambiosCompanero, datos, mapa);
     if (msg) return msg;
@@ -852,8 +608,8 @@ const SolicitudesCambioTurno = ({
   const agregarPendiente = (ref, agregarFn) => {
     const p = ref.current;
     if (!p || (!p.dia && !p.turnoNuevo)) return { agregados: 0 };
-    if (!p.dia) return { error: 'Elegiste un turno pero falta el día. Toca un día del calendario y pulsa "Agregar".' };
-    if (!p.turnoNuevo) return { error: `Elegiste el día ${p.dia} pero falta el nuevo turno. Elígelo y pulsa "Agregar".` };
+    if (!p.dia) return { error: 'Eligió un turno pero falta el día. Toque un día del calendario y pulse "Agregar cambio".' };
+    if (!p.turnoNuevo) return { error: `Eligió el día ${p.dia} pero falta el nuevo turno. Elíjalo y pulse "Agregar cambio".` };
     const msg = agregarFn(p);
     return msg ? { error: msg } : { agregados: 1 };
   };
@@ -863,16 +619,16 @@ const SolicitudesCambioTurno = ({
       const r = agregarPendiente(pendienteMioRef, agregarMio);
       if (r.error) { setError(r.error); return; }
       if (!cambios.length && !r.agregados) {
-        setError('Elige un día, luego el nuevo turno y pulsa "Agregar" para continuar.');
+        setError('Elija un día, luego el nuevo turno y pulse "Agregar cambio" para continuar.');
         return;
       }
       setError(''); setPaso(modo === 'COLEGA' ? 2 : 3);
     } else if (paso === 2) {
-      if (!companero) { setError('Selecciona al compañero con quien harás el intercambio.'); return; }
+      if (!companero) { setError('Seleccione al compañero con quien hará el intercambio.'); return; }
       const r = agregarPendiente(pendienteCompRef, agregarCompanero);
       if (r.error) { setError(r.error); return; }
       if (!cambiosCompanero.length && !r.agregados) {
-        setError('Elige un día y el turno que asumirá tu compañero, y pulsa "Agregar".');
+        setError('Elija un día y el turno que asumirá su compañero, y pulse "Agregar cambio".');
         return;
       }
       setError(''); setPaso(3);
@@ -900,8 +656,8 @@ const SolicitudesCambioTurno = ({
   });
 
   const enviar = async () => {
-    if (!cambios.length) { setError('Agrega al menos un cambio antes de enviar.'); return; }
-    if (!motivo.trim()) { setError('Escribe el motivo del cambio. Es obligatorio.'); return; }
+    if (!cambios.length) { setError('Agregue al menos un cambio antes de enviar.'); return; }
+    if (!motivo.trim()) { setError('Escriba el motivo del cambio. Es obligatorio.'); return; }
     if (motivo.trim().length < MIN_MOTIVO) { setError(`El motivo debe tener al menos ${MIN_MOTIVO} caracteres.`); return; }
 
     setEnviando(true); setError('');
@@ -942,120 +698,108 @@ const SolicitudesCambioTurno = ({
       onClose?.();
     } catch (e) {
       setEnviando(false);
-      const msg = e?.message || 'No se pudo enviar la solicitud. Revisa tu conexión e inténtalo de nuevo.';
+      const msg = e?.message || 'No se pudo enviar la solicitud. Revise su conexión e inténtelo de nuevo.';
       // Sin respuesta del servidor: pudo haberse guardado igual. Reenviar es
       // seguro (misma clave, no se duplica), pero conviene avisarlo.
       setError(/no responde|conexi/i.test(msg)
-        ? `${msg} Es posible que la solicitud sí se haya registrado: revisa "Mis solicitudes". Si vuelves a enviarla no se duplicará.`
+        ? `${msg} Es posible que la solicitud sí se haya registrado: revise "Mis solicitudes". Si vuelve a enviarla no se duplicará.`
         : msg);
     }
   };
 
   /* ---------- pasos ---------- */
   const pasos = modo === 'COLEGA'
-    ? [{ n: 1, l: 'Mis cambios' }, { n: 2, l: 'Compañero' }, { n: 3, l: 'Resumen' }]
-    : [{ n: 1, l: 'Mis cambios' }, { n: 3, l: 'Resumen' }];
+    ? [{ n: 1, l: 'Mis cambios' }, { n: 2, l: 'Compañero' }, { n: 3, l: 'Enviar' }]
+    : [{ n: 1, l: 'Mis cambios' }, { n: 3, l: 'Enviar' }];
   const pasoIdx = modo === 'COLEGA' ? paso - 1 : (paso === 1 ? 0 : 1);
   const esUltimo = paso === 3;
   const nombreMio = miPersonal?.nombre || userName;
 
   /* ---------- vistas ---------- */
   const vistaModo = (
-    <div className="mx-auto flex max-w-md flex-col gap-2 py-6">
-      <div className="mb-2 text-center">
-        <h4 className="text-sm font-semibold text-slate-700">¿Qué tipo de cambio necesitas?</h4>
-        <p className="mt-0.5 text-xs text-slate-500">Elige una opción para comenzar.</p>
+    <div className="mx-auto max-w-lg space-y-3 py-2">
+      <div className="text-center">
+        <h3 className="text-[17px] font-extrabold text-slate-900">¿Qué tipo de cambio necesita?</h3>
+        <p className="mt-1 text-[13px] text-slate-500">Elija una opción para comenzar.</p>
       </div>
       {[
-        { id: 'INDIVIDUAL', t: 'Cambio individual', d: 'Modifico solo mis propios turnos.', Icon: UserCheck, tono: 'emerald' },
-        { id: 'COLEGA', t: 'Intercambio con un compañero', d: 'Cambio turnos con otra persona del área.', Icon: UserPlus, tono: 'sky' },
-      ].map(({ id, t, d, Icon, tono }) => (
+        { id: 'INDIVIDUAL', t: 'Cambio individual', d: 'Modifico solo mis propios turnos. Pasa directo por el conducto regular.', Icon: UserCheck, cls: 'bg-emerald-50 text-emerald-700' },
+        { id: 'COLEGA', t: 'Intercambio con un compañero', d: 'Cambio turnos con otra persona de mi área. Primero él o ella debe aceptar.', Icon: UserPlus, cls: 'bg-sky-50 text-sky-700' },
+      ].map(({ id, t, d, Icon, cls }) => (
         <button
           key={id}
           type="button"
           onClick={() => seleccionarModo(id)}
-          className={`group flex items-center gap-3 rounded-md border border-slate-200 bg-white p-3.5 text-left transition hover:border-slate-300 hover:bg-slate-50 ${FOCO}`}
+          className="group flex w-full items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-emerald-300 hover:shadow active:scale-[0.99]"
         >
-          <span className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md ${tono === 'emerald' ? 'bg-emerald-50 text-emerald-600' : 'bg-sky-50 text-sky-600'}`}>
-            <Icon className="h-4 w-4" aria-hidden="true" />
+          <span className={`w-12 h-12 rounded-2xl grid place-items-center flex-shrink-0 ${cls}`}>
+            <Icon className="h-6 w-6" aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium text-slate-700">{t}</span>
-            <span className="mt-0.5 block text-[11px] text-slate-500">{d}</span>
+            <span className="block text-[15px] font-bold text-slate-900">{t}</span>
+            <span className="mt-0.5 block text-[13px] leading-snug text-slate-500">{d}</span>
           </span>
-          <ChevronRight className="h-4 w-4 flex-shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-500" aria-hidden="true" />
+          <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-emerald-600" aria-hidden="true" />
         </button>
       ))}
+      <p className="flex items-start gap-1.5 px-1 pt-1 text-[12px] text-slate-500">
+        <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+        El cambio se pide al menos un día antes del turno y se aplica al rol cuando lo aprueba el último nivel.
+      </p>
     </div>
   );
 
   const vistaMisCambios = (
-    <div className="space-y-4">
-      <Aviso>
-        Elige el día, luego el nuevo turno y pulsa <strong className="font-semibold">Agregar</strong>. Puedes repetirlo las veces que necesites. Solo puedes elegir días posteriores a hoy.
-      </Aviso>
-      <EditorCambios
-        titulo="Agregar un cambio"
-        tituloLista="Cambios que solicitarás"
-        turnosMap={misTurnos}
-        cambios={cambios}
-        estadoDia={estadoDia}
-        anio={anio}
-        mes={mes}
-        onAgregar={agregarMio}
-        pendienteRef={pendienteMioRef}
-        onEliminar={(i) => setCambios((prev) => prev.filter((_, j) => j !== i))}
-      />
-    </div>
+    <EditorCambios
+      tituloLista="Cambios que solicitará"
+      turnosMap={misTurnos}
+      cambios={cambios}
+      estadoDia={estadoDia}
+      anio={anio}
+      mes={mes}
+      onAgregar={agregarMio}
+      pendienteRef={pendienteMioRef}
+      onEliminar={(i) => setCambios((prev) => prev.filter((_, j) => j !== i))}
+    />
   );
 
   const vistaCompanero = companero ? (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3 rounded-md border border-slate-200 bg-white p-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Avatar tono="ambar" icon={Users} />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-slate-700">{companero.nombre}</p>
-            <p className="truncate text-[11px] text-slate-400">{companero.dni || 'Sin DNI'} · {companero.area || 'Sin área'}</p>
-          </div>
+      <div className="flex items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50/60 p-3.5">
+        <span className="w-10 h-10 rounded-xl grid place-items-center bg-white text-sky-700 flex-shrink-0"><Users className="h-5 w-5" aria-hidden="true" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-sky-700">Intercambio con</p>
+          <p className="truncate text-[15px] font-bold text-slate-900">{companero.nombre}</p>
+          <p className="truncate text-[12px] text-slate-500">{[companero.grado, companero.dni].filter(Boolean).join(' · ')}</p>
         </div>
         <button
           type="button"
           onClick={() => { setCompanero(null); setCambiosCompanero([]); setError(''); }}
-          className={`rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 ${FOCO}`}
+          className="h-9 px-3 rounded-xl border border-sky-200 bg-white text-[13px] font-bold text-sky-800 hover:bg-sky-50 flex-shrink-0"
         >
           Cambiar
         </button>
       </div>
-      <Aviso>
-        Indica qué días y turnos asumirá {companero.nombre}. Puedes agregar varios cambios.
-      </Aviso>
+      <p className="px-1 text-[13px] text-slate-600">Indique qué días y turnos asumirá <strong>{companero.nombre}</strong>.</p>
       <EditorCambios
-        titulo="Agregar un cambio al compañero"
         tituloLista="Cambios del compañero"
         turnosMap={companero.turnos || {}}
         cambios={cambiosCompanero}
         estadoDia={estadoDia}
         anio={anio}
         mes={mes}
-        acento="amber"
         onAgregar={agregarCompanero}
         pendienteRef={pendienteCompRef}
         onEliminar={(i) => setCambiosCompanero((prev) => prev.filter((_, j) => j !== i))}
       />
     </div>
   ) : (
-    <div className="space-y-4">
-      <Aviso>Busca al compañero con quien harás el intercambio.</Aviso>
-      <BuscadorCompanero
-        abierto={buscadorAbierto}
-        setAbierto={setBuscadorAbierto}
-        busqueda={busquedaComp}
-        setBusqueda={setBusquedaComp}
-        resultados={resultadosComp}
-        onSelect={(p) => { setCompanero(p); setCambiosCompanero([]); setError(''); }}
-      />
-    </div>
+    <BuscadorCompanero
+      busqueda={busquedaComp}
+      setBusqueda={setBusquedaComp}
+      resultados={resultadosComp}
+      onSelect={(p) => { setCompanero(p); setCambiosCompanero([]); setBusquedaComp(''); setError(''); }}
+    />
   );
 
   const horasMias = sumaHoras(cambios, 'turnoNuevo') - sumaHoras(cambios, 'turnoActual');
@@ -1065,189 +809,117 @@ const SolicitudesCambioTurno = ({
   const vistaResumen = (
     <div className="space-y-4">
       <Aviso tipo="ok">
-        <p className="font-semibold">Revisa los datos antes de enviar</p>
-        <p className="mt-0.5 opacity-90">
-          {modo === 'COLEGA'
-            ? `Primero ${companero?.nombre || 'tu compañero'} debe aceptar el intercambio desde su cuenta; luego pasa por el conducto regular (Jefe de Área → Departamento → División → Administrador). Los cambios se aplican al rol al final.`
-            : 'Pasará por el conducto regular (Jefe de Área → Departamento → División → Administrador). Los cambios se aplican al rol en la aprobación final.'}
-        </p>
+        {modo === 'COLEGA'
+          ? `Primero ${companero?.nombre || 'su compañero'} debe aceptar el intercambio desde su cuenta; luego pasa por el conducto regular (Jefe de Área → Departamento → División → Administrador). Los cambios se aplican al rol al final.`
+          : 'Pasará por el conducto regular (Jefe de Área → Departamento → División → Administrador). Los cambios se aplican al rol en la aprobación final.'}
       </Aviso>
 
-      <PersonaResumen
-        nombre={nombreMio}
-        dni={miPersonal?.dni}
-        area={miPersonal?.area || area}
-        cambios={ordenar(cambios)}
-        anio={anio}
-        mes={mes}
-      />
+      <PersonaResumen nombre={nombreMio} dni={miPersonal?.dni} area={miPersonal?.area || area} cambios={ordenar(cambios)} anio={anio} mes={mes} />
 
       {modo === 'COLEGA' && companero && cambiosCompanero.length > 0 && (
-        <PersonaResumen
-          nombre={companero.nombre}
-          dni={companero.dni}
-          area={companero.area}
-          cambios={ordenar(cambiosCompanero)}
-          anio={anio}
-          mes={mes}
-          acento="amber"
-        />
+        <PersonaResumen nombre={companero.nombre} dni={companero.dni} area={companero.area} cambios={ordenar(cambiosCompanero)} anio={anio} mes={mes} companero />
       )}
 
       {desbalanceado && (
-        <Aviso icon={Scale}>
-          Las horas del intercambio no están equilibradas ({horasMias > 0 ? '+' : ''}{horasMias} h para ti y {horasComp > 0 ? '+' : ''}{horasComp} h para tu compañero). Puedes enviarla igualmente, pero tu jefe podría pedirte ajustes.
-        </Aviso>
+        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
+          <Scale className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
+          <span>Las horas del intercambio no están equilibradas ({horasMias > 0 ? '+' : ''}{horasMias} h para usted y {horasComp > 0 ? '+' : ''}{horasComp} h para su compañero). Puede enviarla igual, pero su jefe podría pedirle ajustes.</span>
+        </div>
       )}
 
-      <div>
-        <div className="mb-1.5 flex items-baseline justify-between">
-          <label htmlFor="motivo" className="text-xs font-semibold text-slate-600">
-            Motivo del cambio <span className="text-red-500" aria-hidden="true">*</span>
-            <span className="ml-1 font-normal text-slate-400">(obligatorio, mín. {MIN_MOTIVO} caracteres)</span>
-          </label>
-          <span className={`text-[10px] tabular-nums ${motivo.length >= MAX_MOTIVO ? 'text-red-500' : 'text-slate-400'}`}>
-            {motivo.length}/{MAX_MOTIVO}
-          </span>
+      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm space-y-4">
+        <div>
+          <div className="mb-1.5 flex items-baseline justify-between gap-2">
+            <label htmlFor="motivo" className={claseLabel}>Motivo del cambio *</label>
+            <span className={`text-[11px] tabular-nums ${motivo.length >= MAX_MOTIVO ? 'text-red-600' : motivo.trim().length >= MIN_MOTIVO ? 'text-emerald-700' : 'text-slate-400'}`}>
+              {motivo.length}/{MAX_MOTIVO}
+            </span>
+          </div>
+          <textarea
+            id="motivo"
+            value={motivo}
+            maxLength={MAX_MOTIVO}
+            onChange={(e) => setMotivo(e.target.value)}
+            rows={3}
+            aria-required="true"
+            placeholder="Ej.: cita médica, trámite personal, viaje familiar…"
+            className={`${claseInput} !h-auto py-2.5 resize-none`}
+          />
+          <p className="mt-1 text-[12px] text-slate-500">Obligatorio, mínimo {MIN_MOTIVO} caracteres.</p>
         </div>
-        <textarea
-          id="motivo"
-          value={motivo}
-          maxLength={MAX_MOTIVO}
-          onChange={(e) => setMotivo(e.target.value)}
-          rows={3}
-          aria-required="true"
-          placeholder="Ej.: cita médica, trámite personal, viaje familiar…"
-          className="w-full resize-none rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
-        />
-      </div>
-
-      <div>
-        <label htmlFor="pormenores" className="mb-1.5 block text-xs font-semibold text-slate-600">
-          Pormenores <span className="font-normal text-slate-400">(opcional)</span>
-        </label>
-        <textarea
-          id="pormenores"
-          value={pormenores}
-          onChange={(e) => setPormenores(e.target.value)}
-          rows={2}
-          placeholder="Número de documento, referencia u otros datos que ayuden a la aprobación"
-          className="w-full resize-none rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
-        />
+        <div>
+          <label htmlFor="pormenores" className={claseLabel}>Pormenores <span className="normal-case font-medium text-slate-400">(opcional)</span></label>
+          <textarea
+            id="pormenores"
+            value={pormenores}
+            onChange={(e) => setPormenores(e.target.value)}
+            rows={2}
+            placeholder="N° de documento, referencia u otros datos que ayuden a la aprobación"
+            className={`${claseInput} !h-auto py-2.5 resize-none`}
+          />
+        </div>
       </div>
     </div>
   );
 
   /* ---------- render ---------- */
-  return (
-    <div
-      className="fixed inset-0 z-[300] flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="titulo-solicitud"
-        tabIndex={-1}
-        style={{ '--cp': COLOR_PRIMARIO }}
-        onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-xl border border-slate-200 bg-white shadow-md outline-none sm:max-h-[90vh] sm:rounded-xl"
-      >
-        {/* Cabecera — sin cuadrado tintado */}
-        <header className="flex flex-shrink-0 items-center justify-between gap-3 px-5 py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <GitCompare className="h-4 w-4 flex-shrink-0 text-slate-400" aria-hidden="true" />
-            <div className="min-w-0">
-              <h3 id="titulo-solicitud" className="truncate text-sm font-semibold leading-tight text-slate-800">
-                Solicitud de cambio de turno
-              </h3>
-              <p className="truncate text-[11px] text-slate-400">
-                {MESES[(mes || 1) - 1]} {anio}{hoja ? ` · Hoja ${hoja}` : ''}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar"
-            className="rounded p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
+  const pie = (
+    <div className="space-y-2.5">
+      {/* Error fijo sobre los botones: dentro del scroll quedaba fuera de
+          la vista en el celular y parecia que "Continuar" no hacia nada. */}
+      {error && <Aviso tipo="error">{error}</Aviso>}
+      <div className="flex gap-2">
+        {paso === 0 ? (
+          <button type="button" onClick={onClose} className={`${claseBotonSecundario} flex-1 sm:flex-none`}>Cancelar</button>
+        ) : (
+          <button type="button" onClick={atras} disabled={enviando} className={`${claseBotonSecundario} flex-1 sm:flex-none`}>
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Volver
           </button>
-        </header>
-
-        {modo && <Breadcrumb pasos={pasos} indiceActivo={pasoIdx} onIr={irAPaso} />}
-
-        {/* Contenido */}
-        <div ref={bodyRef} className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-          {paso === 0 && vistaModo}
-          {paso === 1 && vistaMisCambios}
-          {paso === 2 && modo === 'COLEGA' && vistaCompanero}
-          {paso === 3 && vistaResumen}
-        </div>
-
-        {/* Error fijo sobre los botones: dentro del scroll quedaba fuera de
-            la vista en el celular y parecia que "Continuar" no hacia nada. */}
-        {error && (
-          <div className="flex-shrink-0 border-t border-red-100 bg-white px-4 py-2 sm:px-5">
-            <Aviso tipo="error">{error}</Aviso>
-          </div>
         )}
-
-        {/* Pie */}
-        <footer className="flex flex-shrink-0 items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 sm:px-5">
-          <p className="hidden text-[11px] text-slate-400 sm:block">
-            {paso === 0 ? 'Todos los pasos se pueden revisar antes de enviar.' : `Paso ${pasoIdx + 1} de ${pasos.length}`}
-          </p>
-          <div className="ml-auto flex gap-2">
-            {paso === 0 ? (
-              <button
-                type="button"
-                onClick={onClose}
-                className={`h-9 rounded-md border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 ${FOCO}`}
-              >
-                Cancelar
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={atras}
-                disabled={enviando}
-                className={`flex h-9 items-center gap-1 rounded-md border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 ${FOCO}`}
-              >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> Volver
-              </button>
-            )}
-
-            {paso > 0 && !esUltimo && (
-              <button
-                type="button"
-                onClick={siguiente}
-                className={`flex h-9 items-center gap-1 rounded-md px-4 text-xs font-semibold text-white transition hover:brightness-95 ${FOCO}`}
-                style={{ backgroundColor: COLOR_PRIMARIO }}
-              >
-                Continuar <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-
-            {esUltimo && (
-              <button
-                type="button"
-                onClick={enviar}
-                disabled={enviando || !motivo.trim()}
-                className={`flex h-9 items-center gap-1.5 rounded-md px-4 text-xs font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40 ${FOCO}`}
-                style={{ backgroundColor: COLOR_PRIMARIO }}
-              >
-                {enviando
-                  ? <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Enviando…</>
-                  : <><Send className="h-3.5 w-3.5" aria-hidden="true" /> Enviar solicitud</>}
-              </button>
-            )}
-          </div>
-        </footer>
+        {paso > 0 && !esUltimo && (
+          <button type="button" onClick={siguiente} className={`${claseBotonPrimario} flex-[2] sm:flex-none sm:ml-auto`} style={{ backgroundColor: COLOR_PRIMARIO }}>
+            Continuar <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+        {esUltimo && (
+          <button type="button" onClick={enviar} disabled={enviando || !motivo.trim()} className={`${claseBotonPrimario} flex-[2] sm:flex-none sm:ml-auto`} style={{ backgroundColor: COLOR_PRIMARIO }}>
+            {enviando
+              ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Enviando…</>
+              : <><Send className="h-4 w-4" aria-hidden="true" /> Enviar solicitud</>}
+          </button>
+        )}
       </div>
     </div>
+  );
+
+  return (
+    <ModalBase
+      onClose={onClose}
+      bloqueado={enviando}
+      titulo="Solicitud de cambio de turno"
+      subtitulo={`${MESES[(mes || 1) - 1]} ${anio}${nombreMio ? ` · ${nombreMio}` : ''}`}
+      icono={GitCompare}
+      ancho="sm:max-w-3xl"
+      pantallaCompleta
+      z="z-[300]"
+      cuerpoClassName="p-0"
+      fondoCuerpo="bg-slate-50"
+      pie={pie}
+    >
+      <div ref={inicioRef} />
+      {modo && <Pasos pasos={pasos} indiceActivo={pasoIdx} onIr={irAPaso} />}
+      <div className="p-3.5 sm:p-5">
+        {paso === 0 && vistaModo}
+        {paso === 1 && vistaMisCambios}
+        {paso === 2 && modo === 'COLEGA' && vistaCompanero}
+        {paso === 3 && vistaResumen}
+      </div>
+      {paso === 1 && (
+        <p className="flex items-center justify-center gap-1.5 pb-4 text-[12px] text-slate-400">
+          <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" /> Puede agregar varios días antes de continuar
+        </p>
+      )}
+    </ModalBase>
   );
 };
 
