@@ -137,9 +137,9 @@ export const parsearCeldasModificadas = (rows, hoja) => {
 };
 
 /** Marcas de celdas modificadas de una pestana (Map vacio si falla). */
-export const leerCeldasModificadas = async (hoja) => {
+export const leerCeldasModificadas = async (hoja, opciones) => {
   try {
-    return parsearCeldasModificadas(await readSheet(HOJA_CELDA_MODIFICADA, 'A:H'), hoja);
+    return parsearCeldasModificadas(await readSheet(HOJA_CELDA_MODIFICADA, 'A:H', opciones), hoja);
   } catch {
     return null; // las marcas son opcionales: quien llama conserva las actuales
   }

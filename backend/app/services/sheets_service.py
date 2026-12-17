@@ -11,6 +11,10 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
+class LecturaNoDisponible(Exception):
+    """Google Sheets no respondio (cuota, timeout, red) para este rango."""
+
+
 class GoogleSheetsService:
     """Service to interact with Google Sheets API.
     
@@ -149,21 +153,44 @@ class GoogleSheetsService:
 
         Los errores NO se cachean: un fallo transitorio de la API se reintenta
         en la siguiente peticion (los clientes ya reintentan en el frontend).
+
+        Si Google falla devuelve la ultima lectura buena (o [] si nunca se
+        leyo). Para saber si el dato es de respaldo: get_range_con_estado.
         """
+        rows, _ = await self.get_range_con_estado(sheet_name, cell_range, ttl)
+        return rows
+
+    async def get_range_con_estado(
+        self, sheet_name: str, cell_range: str = "", ttl: Optional[float] = None,
+    ) -> tuple[list[list], bool]:
+        """(filas, es_respaldo). es_respaldo=True: Google no respondio y las
+        filas son la ULTIMA LECTURA BUENA, que puede ser anterior a escrituras
+        recientes. Quien compare contra lo que ve el usuario (tiempo real) debe
+        descartarla: servida como actual, el panel "revertia" celdas recien
+        guardadas (aparecian y desaparecian) y re-bloqueaba areas."""
         cache_key = (sheet_name, cell_range)
         cached = self._cache_get(cache_key)
         if cached is not None:
-            return cached
+            return cached, False
+        try:
+            return await self._leer_compartido(cache_key, sheet_name, cell_range, ttl), False
+        except LecturaNoDisponible:
+            respaldo = self.__class__._ultima_buena.get(cache_key)
+            return (respaldo if respaldo is not None else []), True
 
+    async def _leer_compartido(
+        self, cache_key: tuple, sheet_name: str, cell_range: str, ttl: Optional[float],
+    ) -> list[list]:
+        """Lectura a Google con enfriamiento tras fallo y single-flight.
+        Lanza LecturaNoDisponible si Google no responde."""
         cls = self.__class__
         if time.time() < cls._fallo_hasta.get(cache_key, 0):
-            # Google fallo hace poco: no insistir, servir la ultima copia buena.
-            return cls._ultima_buena.get(cache_key, [])
-        
+            # Google fallo hace poco: no insistir.
+            raise LecturaNoDisponible(sheet_name)
+
         # Single-flight: si YA hay una lectura en curso de este rango
         # (caché expirado y varias peticiones a la vez), espera esa misma —
         # evita que 100 peticiones hagan 100 lecturas a Google.
-        cls = self.__class__
         in_flight = cls._inflight.get(cache_key)
         if in_flight is not None and not in_flight.done():
             try:
@@ -226,12 +253,8 @@ class GoogleSheetsService:
             estado = getattr(getattr(e, "response", None), "status_code", None)
             espera = cls._ENFRIAMIENTO_CUOTA if estado == 429 else cls._ENFRIAMIENTO_FALLO
             cls._fallo_hasta[cache_key] = time.time() + espera
-            respaldo = cls._ultima_buena.get(cache_key)
-            logger.error(
-                f"Error reading sheet {sheet_name}: {type(e).__name__} {estado or ''}".rstrip()
-                + (" (se usa la ultima lectura buena)" if respaldo is not None else "")
-            )
-            return respaldo if respaldo is not None else []
+            logger.error(f"Error reading sheet {sheet_name}: {type(e).__name__} {estado or ''}".rstrip())
+            raise LecturaNoDisponible(sheet_name) from e
     
     async def update_range(self, sheet_name: str, cell_range: str, values: list[list]) -> dict:
         """Update data in a sheet range (uses Apps Script)."""

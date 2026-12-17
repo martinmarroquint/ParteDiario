@@ -478,15 +478,19 @@ const PanelTrabajo = ({
     } catch (e) { console.error('Error al cargar hojas:', e); }
   }, []);
 
-  const cargarDatosIniciales = useCallback(async () => {
+  // `silencioso`: recarga disparada por el tiempo real (otro usuario cambio la
+  // estructura). No tapa la pantalla con la carga, no vacia la tabla ante una
+  // lectura vacia/vieja y, si falla, conserva lo que se ve en vez del error.
+  const cargarDatosIniciales = useCallback(async (opciones) => {
     if (!hojaSeleccionada) return;
     if (cargadoRef.current || cargandoRef.current) return;
+    const silencioso = opciones?.silencioso === true;
 
     cargandoRef.current = true;
-    setCargando(true);
-    setErrorCarga(null);
+    if (!silencioso) { setCargando(true); setErrorCarga(null); }
     try {
-      const rows = await readSheet(hojaSeleccionada, 'A:AJ');
+      const rows = await readSheet(hojaSeleccionada, 'A:AJ', { fresco: silencioso });
+      if (silencioso && rows.length < 2) { cargadoRef.current = true; return; }
       if (rows.length < 2) {
         setPersonal([]); setTodoElPersonal([]); setTurnos({}); setTurnosTexto({}); setTurnosBackup({}); setCambiosArea({});
         cargadoRef.current = true; return;
@@ -528,8 +532,12 @@ const PanelTrabajo = ({
       }
 
       cargadoRef.current = true;
-    } catch (e) { console.error('Error al cargar datos:', e); setErrorCarga(e.message); }
-    finally { cargandoRef.current = false; setCargando(false); }
+    } catch (e) {
+      console.error('Error al cargar datos:', e);
+      // Recarga de fondo fallida: se conserva lo visible; el proximo aviso reintenta.
+      if (silencioso) cargadoRef.current = true; else setErrorCarga(e.message);
+    }
+    finally { cargandoRef.current = false; if (!silencioso) setCargando(false); }
   }, [hojaSeleccionada, totalDiasMes, areaEfectiva, areaAsignada, areaSeleccionadaJefe, esAdmin, verificarAreaFinalizadaEnSheets, estadoAreaGuardado, actualizarEstadoArea, esJefe, esUsuario, user]);
 
   // Guardar referencia a cargarDatosIniciales para uso en otros handlers
@@ -569,14 +577,19 @@ const PanelTrabajo = ({
     if (!hojaSeleccionada || !cargadoRef.current || cargandoRef.current) return;
     try {
       const inicioLectura = Date.now();
-      const rows = await readSheet(hojaSeleccionada, 'A:AJ');
+      // fresco: si Google no respondio NO se aplica nada (una copia vieja
+      // revertia celdas recien guardadas: "aparecian y desaparecian").
+      const rows = await readSheet(hojaSeleccionada, 'A:AJ', { fresco: true });
       if (cargandoRef.current || !cargadoRef.current) return;
+      // Lectura vacia con personal cargado = fallo de lectura, no un rol vacio.
+      if (rows.length < 2) return;
       const todos = todoElPersonalRef.current;
 
-      // Cambio de estructura -> recarga completa (lo pendiente sigue en la cola).
+      // Cambio de estructura -> recarga completa EN SILENCIO (sin pantalla de
+      // carga que tape lo que el usuario hace; lo pendiente sigue en la cola).
       if (cambioEstructura(rows, todos)) {
         cargadoRef.current = false;
-        cargarDatosRef.current && cargarDatosRef.current();
+        cargarDatosRef.current && cargarDatosRef.current({ silencioso: true });
         return;
       }
 
@@ -594,7 +607,7 @@ const PanelTrabajo = ({
       if (todos.length) setTurnosTexto(nuevosTextos);
 
       // Marcas de celdas modificadas (punto verde) de esta pestana.
-      const mapa = await leerCeldasModificadas(hojaSeleccionada);
+      const mapa = await leerCeldasModificadas(hojaSeleccionada, { fresco: true });
       if (mapa) setCeldasModificadas(mapa);
 
       // Bloqueo del area (el admin pudo bloquear/desbloquear desde otro equipo).

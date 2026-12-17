@@ -405,8 +405,13 @@ export async function postToAppsScript(_appsScriptUrl, payload) {
  * @param {string} range - Optional range (e.g. "A1:Z100")
  * @returns {Promise<Array<Array<string>>>} - 2D array of values
  */
-export async function readSheet(sheetName, range) {
+export async function readSheet(sheetName, range, { fresco = false } = {}) {
   const data = await apiClient.readSheet(sheetName, range);
+  // `respaldo`: Google no respondio y el backend devolvio la ultima lectura
+  // buena (puede ser anterior a cambios recientes). Con `fresco` se rechaza:
+  // el tiempo real NO debe comparar contra datos viejos (revertia celdas
+  // recien guardadas y volvia a bloquear areas desbloqueadas).
+  if (fresco && data?.respaldo) throw new Error('Lectura desactualizada (Google Sheets no respondio)');
   // apiClient devuelve { values: [...] }. Los llamadores esperan el array.
   return data?.values || [];
 }
@@ -438,7 +443,9 @@ export function estadosDelMes(filas, mes) {
 
 /** Lee ESTADOS y devuelve el mapa del mes. Lanza si no se pudo leer. */
 export async function leerEstadosDelMes(mes) {
-  return estadosDelMes(await readSheet('ESTADOS', 'A:C'), mes);
+  // Siempre fresco: con datos viejos un area recien desbloqueada se volvia a
+  // bloquear sola. Si falla, quien llama conserva el ultimo estado conocido.
+  return estadosDelMes(await readSheet('ESTADOS', 'A:C', { fresco: true }), mes);
 }
 
 /** True si el area esta bloqueada (FINALIZADO) en el mapa de estadosDelMes. */

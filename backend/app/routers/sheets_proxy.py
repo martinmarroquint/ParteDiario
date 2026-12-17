@@ -93,6 +93,9 @@ def _hoja_legible(sheet_name: str) -> bool:
 class SheetRangeResponse(BaseModel):
     range: str
     values: list[list]
+    # True: Google no respondio y `values` es la ultima lectura buena (puede
+    # estar desactualizada). El tiempo real del panel la descarta.
+    respaldo: bool = False
 
 
 class AppsScriptWriteRequest(BaseModel):
@@ -181,11 +184,15 @@ async def read_sheet(
         raise HTTPException(status_code=403, detail="Hoja no disponible")
     try:
         full_range = sheets_service.rango_a1(sheet_name, range or "")
-        rows = await sheets_service.get_range(sheet_name, range or "")
-        return SheetRangeResponse(range=full_range, values=rows)
+        rows, respaldo = await sheets_service.get_range_con_estado(sheet_name, range or "")
     except Exception as e:
         logger.error(f"Sheets proxy error [{sheet_name}]: {e}")
         raise HTTPException(status_code=502, detail="Error al leer datos del servidor")
+    if respaldo and not rows:
+        # Google no respondio y no hay copia previa: NUNCA responder vacio
+        # (el panel lo tomaba como "rol sin personal" y vaciaba la tabla).
+        raise HTTPException(status_code=503, detail="Google Sheets no respondio. Intente en unos segundos.")
+    return SheetRangeResponse(range=full_range, values=rows, respaldo=respaldo)
 
 
 @router.get("/metadata/{sheet_name}")

@@ -465,20 +465,22 @@ const MobileRolView = ({
   // ============================================
   // CARGA DE DATOS - CORREGIDA
   // ============================================
-  const cargarDatos = useCallback(async () => {
+  // `silencioso`: recarga de fondo por tiempo real (ver PanelTrabajo).
+  const cargarDatos = useCallback(async (opciones) => {
     if (!config.sheetId || !hojaSeleccionada) return;
     if (cargadoRef.current || cargandoRef.current) {
       console.log('⏳ Carga ya completada o en progreso, omitiendo');
       return;
     }
+    const silencioso = opciones?.silencioso === true;
 
     cargandoRef.current = true;
-    setCargando(true);
-    setErrorCarga(null);
+    if (!silencioso) { setCargando(true); setErrorCarga(null); }
 
     try {
-      const rows = await readSheet(hojaSeleccionada, 'A:AJ');
+      const rows = await readSheet(hojaSeleccionada, 'A:AJ', { fresco: silencioso });
 
+      if (silencioso && rows.length < 2) { cargadoRef.current = true; return; }
       if (rows.length < 2) {
         setPersonal([]);
         setTodoElPersonal([]);
@@ -527,11 +529,11 @@ const MobileRolView = ({
 
     } catch (e) {
       console.error('Error al cargar datos:', e);
-      setErrorCarga(e.message);
+      if (silencioso) cargadoRef.current = true; else setErrorCarga(e.message);
     }
     finally {
       cargandoRef.current = false;
-      setCargando(false);
+      if (!silencioso) setCargando(false);
     }
   }, [config.sheetId, hojaSeleccionada, totalDiasMes, areaAsignada, esAdmin, esVisualizador, verificarAreaFinalizadaEnSheets, estadoAreaGuardado, actualizarEstadoArea, esJefe, esUsuario, user]);
 
@@ -637,14 +639,17 @@ const MobileRolView = ({
     const hoja = hojaActualRef.current;
     if (!hoja || !cargadoRef.current || cargandoRef.current) return;
     const inicioLectura = Date.now();
-    const rows = await readSheet(hoja, 'A:AJ');
+    // fresco: con Google caido no se aplica una copia vieja (revertia celdas).
+    const rows = await readSheet(hoja, 'A:AJ', { fresco: true });
     if (hoja !== hojaActualRef.current || cargandoRef.current || !cargadoRef.current) return;
+    // Lectura vacia = fallo de lectura, no un rol vacio.
+    if (rows.length < 2) return;
 
-    // Cambio de estructura (altas, bajas, filas movidas): recarga completa.
+    // Cambio de estructura (altas, bajas, filas movidas): recarga en silencio.
     const todos = todoElPersonalRef.current;
     if (cambioEstructura(rows, todos)) {
       cargadoRef.current = false;
-      cargarDatosRef.current?.();
+      cargarDatosRef.current?.({ silencioso: true });
       return;
     }
 
@@ -659,7 +664,7 @@ const MobileRolView = ({
     if (todos.length) setTurnosTexto(textos);
 
     // Marcas de celdas modificadas (punto verde).
-    const mapa = await leerCeldasModificadas(hoja);
+    const mapa = await leerCeldasModificadas(hoja, { fresco: true });
     if (mapa && hoja === hojaActualRef.current) setCeldasModificadas(mapa);
 
     // Bloqueo del area (el admin pudo bloquear/desbloquear desde otro equipo).
