@@ -12,7 +12,7 @@ import { DIAS_SEMANA, TURNO_MAP, MESES } from './constantes';
 const FILAS_POR_PAGINA = 20;
 
 // ============================================================
-// TOOLTIP PREMIUM (fondo blanco) — reutilizable
+// TOOLTIP PREMIUM (fondo blanco) — solo aparece si el texto no entra completo
 // ============================================================
 const TooltipPremium = ({ text, children, className = '' }) => {
   const [show, setShow] = useState(false);
@@ -25,6 +25,9 @@ const TooltipPremium = ({ text, children, className = '' }) => {
     // Pequeño delay para evitar flicker al pasar el mouse rápido
     timeoutRef.current = setTimeout(() => {
       if (ref.current) {
+        // Solo si el texto esta recortado ("…"): si se ve completo, el
+        // tooltip repetiria lo mismo que ya se lee en la celda.
+        if (ref.current.scrollWidth <= ref.current.clientWidth) return;
         const r = ref.current.getBoundingClientRect();
         setPos({
           top: r.top - 8,                    // 8px arriba del elemento
