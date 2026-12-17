@@ -160,6 +160,21 @@ export const cambioEstructura = (rows, todos) => {
 };
 
 /**
+ * true si la lectura es ANTERIOR a cambios que este equipo ya guardo: alguna
+ * celda confirmada por el servidor ANTES de empezar la lectura no trae el
+ * valor confirmado. Pasa cuando Google no responde y el backend sirve su
+ * ultima copia buena. Aplicarla "borraba" celdas recien llenadas, que
+ * reaparecian con la siguiente lectura buena.
+ */
+export const lecturaObsoleta = (rows, hoja, inicioLectura) =>
+  colaGuardado.confirmadasDeHoja(hoja).some(c => {
+    if (c.ts >= inicioLectura) return false; // la lectura pudo empezar antes de guardarse
+    const fila = (rows || [])[c.fila - 1];
+    if (!fila) return false;
+    return valorACodigo(String(fila[4 + c.dia] || '').trim()) !== valorACodigo(c.valor);
+  });
+
+/**
  * Cambios que hicieron OTROS usuarios (tiempo real). Nunca pisa lo que este
  * equipo tiene en la cola de guardado (pendiente, en vuelo o confirmado
  * despues de `inicioLectura`).

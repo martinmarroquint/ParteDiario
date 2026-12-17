@@ -129,6 +129,18 @@ class ColaGuardado {
     return [...ultimo.values()];
   }
 
+  /** Celdas de una pestana confirmadas en el ultimo minuto: [{fila, dia, valor, ts}]. */
+  confirmadasDeHoja(hoja) {
+    const res = [];
+    const prefijo = `${hoja}|`;
+    for (const [k, c] of this.confirmadas) {
+      if (!k.startsWith(prefijo)) continue;
+      const [, fila, dia] = k.split('|');
+      res.push({ fila: Number(fila), dia: Number(dia), valor: c.valor, ts: c.ts });
+    }
+    return res;
+  }
+
   get estado() {
     return {
       pendientes: this.pendientes.length,

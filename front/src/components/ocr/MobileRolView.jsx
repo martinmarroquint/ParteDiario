@@ -45,7 +45,7 @@ import { personasDeGuardia } from './guardia';
 import { ausentesDelDia } from './ausencias';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import apiClient from './services/apiClient';
-import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea, mismoDni } from './services/rolMes';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, lecturaObsoleta, esFilaPropia, celdasVaciasDelArea, mismoDni } from './services/rolMes';
 import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
 import AvisoMesLejano from './AvisoMesLejano';
 import PantallaCarga from '../ui/PantallaCarga';
@@ -644,6 +644,8 @@ const MobileRolView = ({
     if (hoja !== hojaActualRef.current || cargandoRef.current || !cargadoRef.current) return;
     // Lectura vacia = fallo de lectura, no un rol vacio.
     if (rows.length < 2) return;
+    // Copia vieja (anterior a celdas ya guardadas por este equipo): descartar.
+    if (lecturaObsoleta(rows, hoja, inicioLectura)) return;
 
     // Cambio de estructura (altas, bajas, filas movidas): recarga en silencio.
     const todos = todoElPersonalRef.current;

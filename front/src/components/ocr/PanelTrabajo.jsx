@@ -22,7 +22,7 @@ import FranjaGuardiaWeb from './FranjaGuardiaWeb';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import apiClient from './services/apiClient';
-import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, esFilaPropia, celdasVaciasDelArea, mismoDni } from './services/rolMes';
+import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, lecturaObsoleta, esFilaPropia, celdasVaciasDelArea, mismoDni } from './services/rolMes';
 import { useConfirmarRolIncompleto } from './ConfirmarRolIncompleto';
 import AvisoMesLejano from './AvisoMesLejano';
 import PantallaCarga from '../ui/PantallaCarga';
@@ -583,6 +583,9 @@ const PanelTrabajo = ({
       if (cargandoRef.current || !cargadoRef.current) return;
       // Lectura vacia con personal cargado = fallo de lectura, no un rol vacio.
       if (rows.length < 2) return;
+      // Lectura anterior a celdas que este equipo YA guardo (copia vieja del
+      // servidor): aplicarla borraria de la pantalla lo recien llenado.
+      if (lecturaObsoleta(rows, hojaSeleccionada, inicioLectura)) return;
       const todos = todoElPersonalRef.current;
 
       // Cambio de estructura -> recarga completa EN SILENCIO (sin pantalla de
@@ -597,13 +600,14 @@ const PanelTrabajo = ({
       // la cola de guardado (pendiente, en vuelo o recien confirmada despues
       // de iniciar esta lectura). Asi se ve al instante lo de otros usuarios
       // y nunca se pisa lo que uno esta editando.
-      const { turnos: nuevosTurnos, textos: nuevosTextos } = deltaRemoto(
+      // FUNCIONAL (prev => ...): se calcula sobre el estado MAS RECIENTE. Antes
+      // se partia de una copia (turnosRef) que podia no tener aun las ultimas
+      // celdas tecleadas, y al reemplazar el estado esas celdas se borraban de
+      // la pantalla hasta la siguiente lectura (se guardaban igual).
+      const { textos: nuevosTextos } = deltaRemoto(
         rows, todos, turnosRef.current, hojaSeleccionada, totalDiasMes, inicioLectura);
-      if (nuevosTurnos) {
-        turnosRef.current = nuevosTurnos;
-        setTurnos(nuevosTurnos);
-        setTurnosBackup(nuevosTurnos);
-      }
+      setTurnos(prev => deltaRemoto(rows, todos, prev, hojaSeleccionada, totalDiasMes, inicioLectura).turnos || prev);
+      setTurnosBackup(prev => deltaRemoto(rows, todos, prev, hojaSeleccionada, totalDiasMes, inicioLectura).turnos || prev);
       if (todos.length) setTurnosTexto(nuevosTextos);
 
       // Marcas de celdas modificadas (punto verde) de esta pestana.
