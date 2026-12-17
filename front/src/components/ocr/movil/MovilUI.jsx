@@ -7,7 +7,7 @@ import {
   ChevronLeft, ChevronRight, ChevronDown, X, Search, Check, FileText, CalendarDays, ShieldCheck, Umbrella, ArrowRightLeft,
 } from 'lucide-react';
 import { TURNO_MAP, TURNOS, MESES, COLOR_PRIMARIO, iniciales } from '../constantes';
-import { SEMANA, celdasMes, fechaLarga, MESES_CORTOS } from './calendario';
+import { SEMANA, celdasMes, fechaLarga } from './calendario';
 import { ETIQUETA_GUARDIA } from '../guardia';
 import { ahoraLima } from '../../../utils/fechaLima';
 
@@ -292,7 +292,7 @@ export const PaletaTurnos = ({ abierto, onClose, turnoActivo, onElegir }) => {
 // ============================================
 // VISTA "MI ROL" (una sola persona)
 // ============================================
-export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, compacto = false, children = null }) => {
+export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, compacto = false, saldo = null, children = null }) => {
   const celdas = useMemo(() => celdasMes(anio, mes), [anio, mes]);
   const hoy = ahoraLima();
   const esMesActual = hoy.getMonth() + 1 === mes && hoy.getFullYear() === anio;
@@ -300,19 +300,14 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
   useEffect(() => { setDiaSel(esMesActual ? ahoraLima().getDate() : 1); }, [anio, mes, esMesActual]);
 
   const total = new Date(anio, mes, 0).getDate();
-  const resumen = useMemo(() => {
-    let horas = 0, servicio = 0, francos = 0;
-    const usados = new Map();
+  // Turnos usados en el mes (para la leyenda), del mas frecuente al menos.
+  const usados = useMemo(() => {
+    const m = new Map();
     for (let d = 1; d <= total; d++) {
       const c = turnosEmp[d] || '';
-      const t = TURNO_MAP[c];
-      if (!t) continue;
-      usados.set(c, (usados.get(c) || 0) + 1);
-      if (t.horas > 0) horas += t.horas;
-      if (c === 'F' || c === 'FE') francos++;
-      else if (t.horas > 0) servicio++;
+      if (TURNO_MAP[c]) m.set(c, (m.get(c) || 0) + 1);
     }
-    return { horas, servicio, francos, usados: [...usados.entries()].sort((a, b) => b[1] - a[1]) };
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [turnosEmp, total]);
 
   const codSel = turnosEmp[diaSel] || '';
@@ -321,26 +316,16 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
 
   return (
     <div className={compacto ? 'space-y-3 max-w-md w-full mx-auto' : 'flex-1 overflow-y-auto px-4 pt-4 pb-28 space-y-3 max-w-md w-full mx-auto'}>
-      <div className="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm">
+      {/* Nombre + saldo de vacaciones en una sola tarjeta (sin contadores) */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 px-4 py-3 shadow-sm space-y-2.5">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl grid place-items-center text-white font-bold" style={{ backgroundColor: COLOR_PRIMARIO }}>{iniciales(emp.nombre)}</div>
+          <div className="w-10 h-10 rounded-xl grid place-items-center text-white text-sm font-bold flex-shrink-0" style={{ backgroundColor: COLOR_PRIMARIO }}>{iniciales(emp.nombre)}</div>
           <div className="min-w-0">
             <p className="text-[15px] font-bold text-slate-900 truncate">{emp.nombre}</p>
             <p className="text-xs text-slate-500 truncate">{emp.grado}{emp.dni ? ` · DNI ${emp.dni}` : ''}</p>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2 mt-4">
-          {[
-            { v: `${resumen.horas}h`, l: 'Horas', destacado: true },
-            { v: resumen.servicio, l: 'Servicios' },
-            { v: resumen.francos, l: 'Francos' },
-          ].map(x => (
-            <div key={x.l} className="rounded-2xl bg-slate-50 py-2.5 text-center">
-              <p className="text-xl font-extrabold tabular-nums" style={x.destacado ? { color: COLOR_PRIMARIO } : { color: '#1e293b' }}>{x.v}</p>
-              <p className="text-[11px] font-medium text-slate-500">{x.l}</p>
-            </div>
-          ))}
-        </div>
+        {saldo}
       </div>
 
       <div className="bg-white rounded-3xl border border-slate-200/80 p-3 shadow-sm">
@@ -351,14 +336,14 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
         </div>
         <div className="grid grid-cols-7 gap-1">
           {celdas.map((c, i) => {
-            if (!c) return <div key={`v${i}`} className="h-[52px]" />;
+            if (!c) return <div key={`v${i}`} className="h-[46px]" />;
             const cod = turnosEmp[c.dia] || '';
             const t = TURNO_MAP[cod];
             const sel = diaSel === c.dia;
             const mod = celdasModificadas?.get(`${emp.id}-${c.dia}`);
             return (
               <button key={c.dia} onClick={() => setDiaSel(c.dia)} aria-label={`${fechaLarga(anio, mes, c.dia)}: ${t?.nombre || 'sin turno'}`}
-                className={`relative h-[52px] rounded-xl flex flex-col items-center justify-center transition-[filter] active:brightness-95
+                className={`relative h-[46px] rounded-xl flex flex-col items-center justify-center transition-[filter] active:brightness-95
                   ${sel ? 'ring-1 ring-inset ring-slate-500' : ''}
                   ${c.pasado && !sel ? 'opacity-55' : ''}`}
                 style={{ backgroundColor: t ? t.color : (c.esFinDeSemana ? '#fff5f5' : '#f8fafc') }}>
@@ -371,8 +356,8 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
           })}
         </div>
 
-        <div className="mt-3 rounded-2xl bg-slate-50 p-3 flex items-center gap-3">
-          <span className={`w-11 h-11 rounded-xl grid place-items-center font-extrabold flex-shrink-0 ${codSel ? tamCodigo(codSel) : 'text-sm text-slate-300'}`}
+        <div className="mt-2.5 rounded-2xl bg-slate-50 px-3 py-2 flex items-center gap-3">
+          <span className={`w-10 h-10 rounded-xl grid place-items-center font-extrabold flex-shrink-0 ${codSel ? tamCodigo(codSel) : 'text-sm text-slate-300'}`}
             style={tSel ? { backgroundColor: tSel.color, color: tSel.texto } : { backgroundColor: '#fff' }}>{codSel || '—'}</span>
           <div className="min-w-0">
             <p className="text-xs font-semibold text-slate-500 capitalize">{fechaLarga(anio, mes, diaSel)}</p>
@@ -382,18 +367,20 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
         </div>
       </div>
 
-      {resumen.usados.length > 0 && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-4 shadow-sm">
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2.5">Leyenda de {MESES[mes - 1].toLowerCase()}</p>
-          <div className="space-y-1.5">
-            {resumen.usados.map(([c, n]) => {
+      {/* Leyenda compacta: chips en linea (codigo + nombre + dias) */}
+      {usados.length > 0 && (
+        <div className="bg-white rounded-3xl border border-slate-200/80 px-3 py-2.5 shadow-sm">
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1.5 px-0.5">Leyenda</p>
+          <div className="flex flex-wrap gap-1.5">
+            {usados.map(([c, n]) => {
               const t = TURNO_MAP[c];
               return (
-                <div key={c} className="flex items-center gap-2.5">
-                  <span className={`w-9 h-7 rounded-lg grid place-items-center font-extrabold ${tamCodigo(c)}`} style={{ backgroundColor: t.color, color: t.texto }}>{c}</span>
-                  <span className="text-xs font-semibold text-slate-700 flex-1 truncate">{t.nombre}</span>
-                  <span className="text-xs font-bold text-slate-500 tabular-nums">{n} {n === 1 ? 'día' : 'días'}</span>
-                </div>
+                <span key={c} title={`${t.nombre}: ${n} ${n === 1 ? 'día' : 'días'}`}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-50 pr-1.5 max-w-full">
+                  <span className={`min-w-[26px] h-5 px-1 rounded-md grid place-items-center font-extrabold text-[10px]`} style={{ backgroundColor: t.color, color: t.texto }}>{c}</span>
+                  <span className="text-[11px] font-semibold text-slate-600 truncate">{t.nombre}</span>
+                  <span className="text-[11px] font-bold text-slate-400 tabular-nums">{n}</span>
+                </span>
               );
             })}
           </div>
@@ -401,7 +388,6 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
       )}
       {/* Contenido extra (p. ej. vacaciones del anio) DENTRO del area con scroll */}
       {children}
-      <p className="text-center text-[11px] text-slate-400">{MESES_CORTOS[mes - 1]} {anio} · semana de lunes a domingo</p>
     </div>
   );
 };

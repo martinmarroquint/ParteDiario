@@ -10,10 +10,12 @@ import { TIPOS_AUSENCIA, periodosDelMes } from './ausencias';
 import { ahoraLima } from '../../utils/fechaLima';
 import { ModalSaldoVacaciones } from './SaldoVacaciones';
 
-const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio, areaInicial = '' }) => {
+// `personal` ya llega filtrado a lo que la cuenta puede ver (ausencias.personalAusenciasVisible).
+// El desplegable de areas y el saldo por persona son solo del administrador.
+const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio, areaInicial = '', todasLasAreas = false }) => {
   const [tipo, setTipo] = useState('VAC');
   const [q, setQ] = useState('');
-  const [area, setArea] = useState(areaInicial);
+  const [area, setArea] = useState(todasLasAreas ? areaInicial : '');
   const [verSaldo, setVerSaldo] = useState(false);
 
   const totalDias = new Date(anio, mes, 0).getDate();
@@ -68,6 +70,7 @@ const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio
             );
           })}
         </div>
+        {todasLasAreas && (
         <button type="button" onClick={() => setVerSaldo(true)}
           className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
           <CalendarCheck className="h-4 w-4 text-slate-400" aria-hidden="true" />
@@ -75,13 +78,14 @@ const ModalAusencias = ({ isOpen, onClose, personal = [], turnos = {}, mes, anio
           <span className="text-[12px] font-normal text-slate-400">30 días por persona</span>
           <ChevronRight className="h-4 w-4 text-slate-300" aria-hidden="true" />
         </button>
+        )}
         <div className="flex gap-2">
           <div className="relative flex-1 min-w-0">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar persona" className={`${claseInput} pl-10 pr-9`} />
             {q && <button onClick={() => setQ('')} aria-label="Limpiar" className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 grid place-items-center text-slate-400"><X className="w-4 h-4" /></button>}
           </div>
-          {areas.length > 1 && (
+          {todasLasAreas && areas.length > 1 && (
             <select value={area} onChange={e => setArea(e.target.value)} aria-label="Filtrar por área" className={`${claseInput} !w-auto max-w-[45%] truncate`}>
               <option value="">Todas las áreas</option>
               {areas.map(a => <option key={a} value={a}>{a}</option>)}

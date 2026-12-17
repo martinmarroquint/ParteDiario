@@ -12,7 +12,7 @@ import { X, Loader2, FileDown, AlertTriangle, FileWarning } from 'lucide-react';
 import { usePDF } from '@react-pdf/renderer';
 import apiClient from '../services/apiClient';
 import RolServicioPDF from '@/pages/RolServicioPDF';
-import DocumentoRol, { useMesesLibro, etiquetaMesLibro, formatearDia, hoyParteDiario, esParteDeHoy } from './DocumentoRol';
+import DocumentoRol, { useMesesLibro, etiquetaMesLibro, formatearDia, hoyParteDiario, esParteDeHoy, puedeVerOtrosDias } from './DocumentoRol';
 
 // Descarga un blob URL creando un <a> temporal
 function descargarUrl(url, filename) {
@@ -131,6 +131,9 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
+  // Solo el administrador elige otro dia; el resto ve solo el parte de hoy.
+  const esAdmin = puedeVerOtrosDias();
+
   const cambiarMes = (m) => {
     const primerDia = data && m === data.mes ? data.dia : 1;
     setMes(m);
@@ -180,6 +183,7 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
 
         {/* CONTROLES mes/dia */}
         <div className="flex-shrink-0 px-4 sm:px-5 py-2.5 border-b border-gray-200 bg-white grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3 sm:flex-wrap">
+          {esAdmin ? (<>
           <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold sm:font-normal text-gray-600">
             Mes
             <select
@@ -206,7 +210,13 @@ const ModalParteDiario = ({ isOpen, onClose }) => {
             </select>
           </label>
 
-          {data && !esParteDeHoy(data) && (
+          </>) : (
+            <p className="col-span-2 sm:col-auto text-xs font-semibold text-gray-700">
+              Parte de hoy{data ? `: ${formatearDia(data.header_dia)} ${data.mes}` : ''}
+            </p>
+          )}
+
+          {esAdmin && data && !esParteDeHoy(data) && (
             <button onClick={cargarHoy} disabled={loading}
               className="col-span-2 sm:col-auto h-11 sm:h-auto px-3 sm:py-1.5 rounded-xl sm:rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 text-sm sm:text-xs font-bold disabled:opacity-60">
               Ir a hoy

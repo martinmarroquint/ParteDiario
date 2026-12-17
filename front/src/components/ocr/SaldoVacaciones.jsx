@@ -4,11 +4,12 @@
 // de los meses (/vacaciones/saldo) y cada rol recibe solo lo que puede ver:
 // el efectivo su propio saldo, el jefe su area y el administrador todo.
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck, Search, X, RefreshCw, AlertCircle } from 'lucide-react';
+import { CalendarCheck, Search, X, RefreshCw, AlertCircle, Stethoscope } from 'lucide-react';
 import ModalBase, { claseInput } from '../ui/ModalBase';
 import { apiClient } from './services/apiClient';
-import { MESES } from './constantes';
+import { MESES, readSheet, getSheetMetadata, soloHojasMes, parseHoja } from './constantes';
 import { esFilaPropia } from './services/rolMes';
+import { tipoDeAusencia } from './ausencias';
 
 const MES_CORTO = MESES.map(m => m.slice(0, 3));
 
@@ -52,16 +53,96 @@ const DetalleMeses = ({ porMes }) => {
   return meses.map(([m, n]) => `${MES_CORTO[m - 1]} ${n}`).join(' · ');
 };
 
+/**
+ * Descansos medicos PROPIOS del anio, contados en el front desde las pestanas
+ * de mes (cada cuenta puede leerlas). Solo se usa la fila de la cuenta.
+ * Devuelve { cargando, dias, episodios, porMes } o null si no se pudo leer.
+ */
+export const useMisDescansos = (anio, cuenta) => {
+  const [estado, setEstado] = useState({ cargando: true, dias: 0, episodios: 0, porMes: {} });
+  const clave = `${cuenta?.dni || cuenta?.usuario || ''}|${cuenta?.nombre || ''}`;
+  useEffect(() => {
+    if (!anio || !cuenta) { setEstado(null); return undefined; }
+    let vivo = true;
+    setEstado(e => ({ ...(e || { dias: 0, episodios: 0, porMes: {} }), cargando: true }));
+    (async () => {
+      const hojas = soloHojasMes(await getSheetMetadata()).filter(h => parseHoja(h)?.anio === Number(anio));
+      const filas = await Promise.all(hojas.map(h => readSheet(h, 'A:AJ').catch(() => [])));
+      let dias = 0, episodios = 0, previoDM = false;
+      const porMes = {};
+      hojas.forEach((h, i) => {
+        const { mes, anio: a } = parseHoja(h);
+        const total = new Date(a, mes, 0).getDate();
+        const fila = (filas[i] || []).slice(1).find(c => c && esFilaPropia({ dni: (c[0] || '').trim(), nombre: (c[2] || '').trim() }, cuenta));
+        for (let d = 1; d <= total; d++) {
+          const esDM = !!fila && tipoDeAusencia((fila[4 + d] || '').trim()) === 'DM';
+          if (esDM) {
+            dias++;
+            porMes[mes] = (porMes[mes] || 0) + 1;
+            if (!previoDM) episodios++;
+          }
+          previoDM = esDM;
+        }
+      });
+      if (vivo) setEstado({ cargando: false, dias, episodios, porMes });
+    })().catch(() => { if (vivo) setEstado(null); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anio, clave]);
+  return estado;
+};
+
+/** Linea "Descanso medico": dias y episodios del anio (solo de la cuenta). */
+const LineaMisDescansos = ({ anio, dm }) => {
+  if (!dm) return null;
+  return (
+    <div className="flex items-baseline justify-between gap-2 text-[12px]">
+      <span className="flex items-center gap-1.5 font-bold text-slate-600">
+        <Stethoscope className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> Descanso médico {anio}
+      </span>
+      {dm.cargando
+        ? <span className="h-3 w-20 rounded bg-slate-100 animate-pulse" />
+        : dm.dias === 0
+          ? <span className="text-slate-400">Sin descansos</span>
+          : <span className="tabular-nums text-slate-500"><span className="font-bold text-purple-700">{dm.dias} {dm.dias === 1 ? 'día' : 'días'}</span> · {dm.episodios} {dm.episodios === 1 ? 'vez' : 'veces'}</span>}
+    </div>
+  );
+};
+
 /* ============================================================
    TARJETA "MI SALDO" (Mi rol del efectivo)
    ============================================================ */
-export const TarjetaMiSaldo = ({ anio, usuario = null, className = '' }) => {
+export const TarjetaMiSaldo = ({ anio, usuario = null, className = '', incrustada = false }) => {
   const { cargando, error, datos } = useSaldoVacaciones(anio);
   // Un jefe recibe a toda su area: se busca SU registro (DNI primero).
   const cuenta = usuario || apiClient.getUser();
   const p = (datos?.personas || []).find(x => esFilaPropia(x, cuenta));
-  if (error || (!cargando && !p)) return null; // sin dato: no ocupa espacio
+  // Sus propios descansos medicos del anio (cuantos dias y cuantas veces).
+  const dm = useMisDescansos(anio, cuenta);
+  const sinSaldo = error || (!cargando && !p);
+  if (sinSaldo && !dm) return null; // sin dato: no ocupa espacio
   const tono = p ? tonoDe(p) : 'verde';
+  if (incrustada) {
+    // Dentro de la tarjeta del nombre (Mi rol): vacaciones (cuanto salio y
+    // cuanto le falta) + descanso medico, sin marco.
+    return (
+      <div className={`border-t border-slate-100 pt-2.5 space-y-2 ${className}`} aria-busy={cargando}>
+        {!sinSaldo && (<div>
+        <div className="flex items-baseline justify-between gap-2 text-[12px]">
+          <span className="flex items-center gap-1.5 font-bold text-slate-600">
+            <CalendarCheck className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> Vacaciones {anio}
+          </span>
+          {p
+            ? <span className="tabular-nums text-slate-500"><span className={`font-bold ${TONOS[tono].texto}`}>{textoRestantes(p).replace('Le quedan', 'Te quedan')}</span> · {p.usados}/{p.cupo}</span>
+            : <span className="h-3 w-24 rounded bg-slate-100 animate-pulse" />}
+        </div>
+        {p && <div className="mt-1.5"><Barra usados={p.usados} cupo={p.cupo} tono={tono} /></div>}
+        {p && <p className="mt-1 text-[11px] text-slate-400 truncate">Salió {p.usados} {p.usados === 1 ? 'día' : 'días'}: <DetalleMeses porMes={p.por_mes} /></p>}
+        </div>)}
+        <LineaMisDescansos anio={anio} dm={dm} />
+      </div>
+    );
+  }
   return (
     <section className={`rounded-2xl border border-slate-200 bg-white px-4 py-3 ${className}`} aria-busy={cargando}>
       <div className="flex items-baseline justify-between gap-3">
@@ -79,6 +160,7 @@ export const TarjetaMiSaldo = ({ anio, usuario = null, className = '' }) => {
       ) : (
         <div className="mt-2 h-8 rounded bg-slate-100 animate-pulse" />
       )}
+      <div className="mt-2.5 border-t border-slate-100 pt-2"><LineaMisDescansos anio={anio} dm={dm} /></div>
     </section>
   );
 };

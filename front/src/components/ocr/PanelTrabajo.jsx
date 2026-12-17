@@ -19,6 +19,7 @@ import VistaUsuario from './VistaUsuario';
 import ModalRegistroVacaciones from './ModalRegistroVacaciones';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import FranjaGuardiaWeb from './FranjaGuardiaWeb';
+import { personalAusenciasVisible } from './ausencias';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import apiClient from './services/apiClient';
@@ -193,6 +194,12 @@ const PanelTrabajo = ({
   const areasVisibles = useMemo(
     () => areasUnicas([...(user?.areas || []), ...(user?.areas_consulta || [])]),
     [user]
+  );
+  // Vacaciones / descansos medicos: el admin ve todas las areas; jefe y
+  // consulta solo las suyas; el usuario comun no ve este modulo (null).
+  const personalAusencias = useMemo(
+    () => personalAusenciasVisible(todoElPersonal, { esAdmin, esJefe, esVisualizador, user }),
+    [todoElPersonal, esAdmin, esJefe, esVisualizador, user]
   );
   // El area abierta es de consulta si no esta entre las que gestiona.
   const areaEsConsulta = useMemo(() => {
@@ -1584,6 +1591,7 @@ const PanelTrabajo = ({
           onIr={(h) => handleHojaChange({ target: { value: h } })} />
       )}
       <FranjaGuardiaWeb personal={todoElPersonal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
+        personalAusencias={personalAusencias} verTodasAreas={!!esAdmin}
         areaInicial={areaEfectiva && areaEfectiva !== 'TODAS' ? areaEfectiva : ''}
         puedeReportes={(esAdmin || esJefe) && !esVisualizador} />
 

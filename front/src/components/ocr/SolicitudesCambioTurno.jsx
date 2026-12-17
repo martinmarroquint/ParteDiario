@@ -8,6 +8,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   User, Users, ArrowRight, Loader2, Send, GitCompare, ChevronLeft, ChevronRight,
   Plus, Trash2, UserCheck, UserPlus, Search, X, Check, Scale, CalendarDays, Info,
+  ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { COLOR_PRIMARIO, TURNOS, TURNO_MAP, NOMBRE_A_CODIGO, MESES, hojaDelMesActual } from './constantes';
 import { solicitudesService } from './services/solicitudesService';
@@ -193,25 +194,69 @@ const CalendarioSeleccion = ({ anio, mes, turnosMap, cambios, estadoDia, selecci
 /* ============================================================
    SELECTOR DE TURNO — chips con color, con busqueda
    ============================================================ */
-const SelectorTurno = ({ value, onChange }) => {
+/**
+ * Contraido de inicio: la lista completa de turnos ocupaba tanto que tapaba
+ * el boton "Agregar cambio". Se despliega al tocarla y se pliega al elegir.
+ */
+const SelectorTurno = ({ value, onChange, abierto, setAbierto }) => {
   const [q, setQ] = useState('');
   const lista = useMemo(() => {
     const t = q.trim().toUpperCase();
     const todos = TURNOS.map(x => TURNO_MAP[x.codigo] || x);
     return t ? todos.filter(x => x.codigo.toUpperCase().includes(t) || x.nombre.toUpperCase().includes(t)) : todos;
   }, [q]);
+  const elegido = value ? TURNO_MAP[value] : null;
+
+  if (!abierto) {
+    return (
+      <button
+        type="button"
+        onClick={() => setAbierto(true)}
+        aria-expanded="false"
+        className="flex w-full min-h-[48px] items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left transition hover:bg-slate-50 active:scale-[0.99]"
+      >
+        {elegido ? (
+          <>
+            <span className={`min-w-[36px] h-7 px-1.5 grid place-items-center rounded-lg font-extrabold flex-shrink-0 ${tamCodigo(elegido.codigo)}`} style={{ backgroundColor: elegido.color, color: elegido.texto }}>
+              {elegido.codigo}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-800">{elegido.nombre}</span>
+            <span className="text-[12px] font-bold text-emerald-700 flex-shrink-0">Cambiar</span>
+          </>
+        ) : (
+          <>
+            <Search className="h-4 w-4 text-slate-400 flex-shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 text-[13px] text-slate-500">Toque para ver la lista de turnos</span>
+          </>
+        )}
+        <ChevronDown className="h-4 w-4 text-slate-400 flex-shrink-0" aria-hidden="true" />
+      </button>
+    );
+  }
+
   return (
     <div>
-      <div className="relative mb-2">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-        <input
-          type="search" value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder="Buscar turno (ej. noche, franco, 12)"
-          aria-label="Buscar turno"
-          className={`${claseInput} !h-11 pl-9`}
-        />
+      <div className="mb-2 flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input
+            type="search" value={q} onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar turno (ej. noche, franco, 12)"
+            aria-label="Buscar turno"
+            className={`${claseInput} !h-11 pl-9`}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => { setAbierto(false); setQ(''); }}
+          aria-label="Contraer lista de turnos"
+          title="Contraer lista"
+          className="w-11 h-11 grid place-items-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 flex-shrink-0"
+        >
+          <ChevronUp className="h-4 w-4" aria-hidden="true" />
+        </button>
       </div>
-      <div role="radiogroup" aria-label="Nuevo turno" className="grid max-h-[300px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+      <div role="radiogroup" aria-label="Nuevo turno" className="grid max-h-[240px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
         {lista.map((t) => {
           const activo = value === t.codigo;
           return (
@@ -220,7 +265,7 @@ const SelectorTurno = ({ value, onChange }) => {
               type="button"
               role="radio"
               aria-checked={activo}
-              onClick={() => onChange(t.codigo)}
+              onClick={() => { onChange(t.codigo); setAbierto(false); setQ(''); }}
               className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-2 py-1.5 text-left transition active:scale-[0.98] ${activo ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600' : 'border-slate-200 bg-white hover:bg-slate-50'}`}
             >
               <span className={`min-w-[36px] h-7 px-1.5 grid place-items-center rounded-lg font-extrabold flex-shrink-0 ${tamCodigo(t.codigo)}`} style={{ backgroundColor: t.color, color: t.texto }}>
@@ -277,6 +322,7 @@ const EditorCambios = ({
 }) => {
   const [diaSel, setDiaSel] = useState(null);
   const [turnoSel, setTurnoSel] = useState('');
+  const [listaAbierta, setListaAbierta] = useState(false);
   const [errorLocal, setErrorLocal] = useState('');
 
   // Seleccion aun no agregada: el padre la lee al pulsar "Continuar" (en el
@@ -308,7 +354,8 @@ const EditorCambios = ({
             />
           </Seccion>
           <Seccion numero="2" titulo="Elija el nuevo turno">
-            <SelectorTurno value={turnoSel} onChange={(t) => { setTurnoSel(t); setErrorLocal(''); }} />
+            <SelectorTurno value={turnoSel} onChange={(t) => { setTurnoSel(t); setErrorLocal(''); }}
+              abierto={listaAbierta} setAbierto={setListaAbierta} />
           </Seccion>
         </div>
 

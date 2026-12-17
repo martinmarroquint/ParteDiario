@@ -117,19 +117,11 @@ const VistaUsuario = ({
   // recien despues se devuelve null. Antes el return iba antes de los hooks.
   const turnosEmpleado = useMemo(() => (emp && turnos[emp.id]) || {}, [emp, turnos]);
 
-  // Stats
-  const stats = useMemo(() => {
-    let horas = 0, trabajo = 0, francos = 0;
-    DIAS.forEach(d => {
-      const cod = turnosEmpleado[d] || '';
-      const t = TURNO_MAP[cod];
-      if (!t) return;
-      if (t.horas > 0) horas += t.horas;
-      if (cod === 'F' || cod === 'FE') francos++;
-      else if (t.horas > 0) trabajo++;
-    });
-    return { horas, trabajo, francos };
-  }, [turnosEmpleado, DIAS]);
+  // Hay al menos un turno de servicio en el mes (para el estado vacio).
+  const hayServicio = useMemo(
+    () => DIAS.some(d => (TURNO_MAP[turnosEmpleado[d] || '']?.horas || 0) > 0),
+    [turnosEmpleado, DIAS],
+  );
 
   // Calendar grid
   const calendarWeeks = useMemo(() => {
@@ -204,6 +196,8 @@ const VistaUsuario = ({
                 <p className="text-xs text-gray-400 truncate">{emp.area || 'Sin área'}</p>
               </div>
             </div>
+            {/* Saldo anual de vacaciones (30 dias; VACACIONES + PCV) en la misma tarjeta */}
+            <TarjetaMiSaldo anio={anioSeleccionado} incrustada className="mt-3" />
             {!rolHabilitado && (
               <div className="mt-3 pt-3 border-t border-gray-100">
                 <span className="text-[10px] font-medium text-gray-400 uppercase tracking-wider">
@@ -211,29 +205,6 @@ const VistaUsuario = ({
                 </span>
               </div>
             )}
-          </div>
-
-          {/* Saldo anual de vacaciones (30 dias; VACACIONES + PCV) */}
-          <TarjetaMiSaldo anio={anioSeleccionado} className="mt-3 !rounded-lg !border-gray-100" />
-
-          {/* Stats */}
-          <div className="mt-3 bg-white rounded-lg border border-gray-100 p-4">
-            <div className="flex justify-between text-center">
-              <div>
-                <p className="text-lg font-semibold text-gray-700">{stats.trabajo}</p>
-                <p className="text-[10px] text-gray-400 uppercase tracking-wider">Turnos</p>
-              </div>
-              <div className="w-px bg-gray-100" />
-              <div>
-                <p className="text-lg font-semibold text-gray-700">{stats.francos}</p>
-                <p className="text-[10px] text-gray-400 uppercase tracking-wider">Francos</p>
-              </div>
-              <div className="w-px bg-gray-100" />
-              <div>
-                <p className="text-lg font-semibold text-gray-700">{stats.horas}h</p>
-                <p className="text-[10px] text-gray-400 uppercase tracking-wider">Horas</p>
-              </div>
-            </div>
           </div>
 
           {/* Hoy */}
@@ -408,7 +379,7 @@ const VistaUsuario = ({
       </div>
 
       {/* Estado vacío */}
-      {stats.trabajo === 0 && DIAS.length > 0 && turnosEmpleado[1] === undefined && (
+      {!hayServicio && DIAS.length > 0 && turnosEmpleado[1] === undefined && (
         <div className="absolute inset-0 flex items-center justify-center bg-white/60 backdrop-blur-sm">
           <div className="text-center">
             <Calendar className="w-10 h-10 text-gray-200 mx-auto mb-2" />

@@ -3,21 +3,24 @@
 //
 //   turnos a cumplir = (dias del mes - dias de vacaciones) x turnos del mes / dias del mes
 //
-// Ej.: (30 - 5) x 25 / 30 = 20.83 -> 21 (siempre se redondea hacia ARRIBA).
+// Ej.: (30 - 5) x 25 / 30 = 20.83 -> 21; 20.4 -> 20 (desde .5 se redondea hacia arriba).
 // Los tres datos se ingresan a mano; los valores iniciales son solo sugerencia.
 import React, { useEffect, useRef, useState } from 'react';
 import { Calculator, X, RotateCcw } from 'lucide-react';
 import { COLOR_PRIMARIO } from './constantes';
 
-/** Resultado exacto y redondeado hacia arriba (null si los datos no sirven). */
+/** Resultado exacto y redondeado desde .5 hacia arriba (null si los datos no sirven). */
 export const calcularTurnos = (diasMes, turnosMes, vacaciones) => {
   const d = Number(diasMes);
   const t = Number(turnosMes);
   const v = Number(vacaciones);
   if (![d, t, v].every(Number.isFinite) || d <= 0 || t < 0 || v < 0 || v > d) return null;
   const exacto = ((d - v) * t) / d;
-  // Se resta un epsilon: 25.000000001 por redondeo de coma flotante no debe dar 26.
-  return { exacto, redondeado: Math.ceil(exacto - 1e-9) };
+  // Redondeo normal: desde .5 sube, por debajo baja (20.4 -> 20, 20.5 -> 21).
+  // Se recorta a 9 decimales antes: un 20.4999999999 de coma flotante
+  // (que en realidad es 20.5) debe subir.
+  const limpio = Math.round(exacto * 1e9) / 1e9;
+  return { exacto, redondeado: Math.floor(limpio + 0.5) };
 };
 
 const Campo = ({ id, label, ayuda, value, onChange, max }) => (
@@ -154,7 +157,7 @@ const CalculadoraTurnos = ({
 
           {!invalido && (
             <p className="mt-2 text-center text-[11px] tabular-nums text-slate-400">
-              ({diasMes} − {vacaciones}) × {turnos} ÷ {diasMes} = {r.exacto.toLocaleString('es-PE', { maximumFractionDigits: 2 })} → {r.redondeado} (redondeado hacia arriba)
+              ({diasMes} − {vacaciones}) × {turnos} ÷ {diasMes} = {r.exacto.toLocaleString('es-PE', { maximumFractionDigits: 2 })} → {r.redondeado} (desde ,5 se redondea hacia arriba)
             </p>
           )}
           {!invalido && Number(vacaciones) > 0 && (

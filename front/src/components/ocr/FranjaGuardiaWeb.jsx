@@ -55,7 +55,9 @@ const MenuReportes = ({ anio, items }) => {
   );
 };
 
-const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial = '', puedeReportes = false }) => {
+// personalAusencias: a quienes puede ver de vacaciones/descanso (null = nadie,
+// se oculta el boton). verTodasAreas: solo el administrador.
+const FranjaGuardiaWeb = ({ personal = [], personalAusencias = null, verTodasAreas = false, turnos = {}, mes, anio, areaInicial = '', puedeReportes = false }) => {
   const [parteAbierto, setParteAbierto] = useState(false);
   const [ausenciasAbierto, setAusenciasAbierto] = useState(false);
   const [saldoAbierto, setSaldoAbierto] = useState(false);
@@ -103,8 +105,8 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
     if (hoy.getMonth() + 1 !== Number(mes) || hoy.getFullYear() !== Number(anio)) return { guardia: [], ausentes: null };
     const d = hoy.getDate();
     const turnoDe = (p) => turnos[p.id]?.[d] || '';
-    return { guardia: personasDeGuardia(personal, turnoDe), ausentes: ausentesDelDia(personal, turnoDe) };
-  }, [personal, turnos, mes, anio]);
+    return { guardia: personasDeGuardia(personal, turnoDe), ausentes: personalAusencias ? ausentesDelDia(personalAusencias, turnoDe) : null };
+  }, [personal, personalAusencias, turnos, mes, anio]);
 
   return (
     <>
@@ -139,6 +141,7 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
           </>
         )}
         <span className="flex-1" />
+        {personalAusencias && (
         <button type="button" onClick={() => setAusenciasAbierto(true)} title="Vacaciones y descansos del mes"
           className="flex-shrink-0 flex items-center gap-2 h-7 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700">
           <Umbrella className="w-3.5 h-3.5 text-slate-500" />
@@ -152,13 +155,15 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
           )) : <span className="font-semibold">Vacaciones y descansos del mes</span>}
           <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
         </button>
-        <MenuReportes anio={anio} items={[
+        )}
+        {/* Usuario basico: sin reportes de vacaciones/descansos del personal */}
+        {personalAusencias && <MenuReportes anio={anio} items={[
           { id: 'saldo', icono: CalendarCheck, texto: `Vacaciones ${anio}`, detalle: 'Saldo anual: 30 días por persona', onClick: () => setSaldoAbierto(true) },
           ...(puedeReportes ? [
             { id: 'descansos', icono: Stethoscope, texto: `Descansos médicos ${anio}`, detalle: 'Días y episodios por persona', onClick: () => setDescansosAbierto(true) },
             { id: 'cambios', icono: GitCompare, texto: `Cambios de turno ${anio}`, detalle: 'Cambios aprobados por persona', onClick: () => setCambiosAbierto(true) },
           ] : []),
-        ]} />
+        ]} />}
       </div>
       <Diferido abierto={cambiosAbierto}>
         <ModalReporteCambios isOpen={cambiosAbierto} onClose={() => setCambiosAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />
@@ -174,7 +179,8 @@ const FranjaGuardiaWeb = ({ personal = [], turnos = {}, mes, anio, areaInicial =
       </Diferido>
       <Diferido abierto={ausenciasAbierto}>
         <ModalAusencias isOpen={ausenciasAbierto} onClose={() => setAusenciasAbierto(false)}
-          personal={personal} turnos={turnos} mes={mes} anio={anio} areaInicial={areaInicial} />
+          personal={personalAusencias || []} turnos={turnos} mes={mes} anio={anio}
+          areaInicial={verTodasAreas ? areaInicial : ''} todasLasAreas={verTodasAreas} />
       </Diferido>
     </>
   );

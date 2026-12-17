@@ -43,7 +43,7 @@ import { useGuardadoVisible } from './services/useGuardadoVisible';
 import { escucharCambios } from './services/tiempoReal';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { personasDeGuardia } from './guardia';
-import { ausentesDelDia } from './ausencias';
+import { ausentesDelDia, personalAusenciasVisible } from './ausencias';
 import ModalCambiarPassword from './auth/ModalCambiarPassword';
 import apiClient from './services/apiClient';
 import { parsearHojaMes, leerCeldasModificadas, cambioEstructura, deltaRemoto, lecturaObsoleta, esFilaPropia, celdasVaciasDelArea, mismoDni } from './services/rolMes';
@@ -723,12 +723,17 @@ const MobileRolView = ({
     return personasDeGuardia(todoElPersonal, p => turnos[p.id]?.[d] || '');
   }, [esMesHoy, todoElPersonal, turnos]);
 
-  // Vacaciones / descanso medico de HOY (del area que se ve; el admin, todo).
+  // Vacaciones / descanso medico: el admin ve todas las areas; jefe y
+  // consulta solo las suyas; el usuario comun no ve este modulo.
+  const personalAusencias = useMemo(
+    () => personalAusenciasVisible(esAdmin ? todoElPersonal : personal, { esAdmin, esJefe, esVisualizador, user }),
+    [esAdmin, esJefe, esVisualizador, user, todoElPersonal, personal],
+  );
   const ausentesHoy = useMemo(() => {
-    if (!esMesHoy) return null;
+    if (!esMesHoy || !personalAusencias) return null;
     const d = ahoraLima().getDate();
-    return ausentesDelDia(personal, p => turnos[p.id]?.[d] || '');
-  }, [esMesHoy, personal, turnos]);
+    return ausentesDelDia(personalAusencias, p => turnos[p.id]?.[d] || '');
+  }, [esMesHoy, personalAusencias, turnos]);
 
 
   const personalFiltrado = useMemo(() => {
@@ -1251,7 +1256,7 @@ const MobileRolView = ({
     (esAdmin || esTramite) && onAbrirMesaPartes && { icono: FileText, grupo: 'Administración', texto: 'Mesa de Partes', badge: pendingMesaPartesCount, onClick: onAbrirMesaPartes },
     { icono: Inbox, grupo: 'Día a día', texto: esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes', badge: pendingSolicitudesCount, onClick: () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); } },
     { icono: ClipboardList, grupo: 'Día a día', texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
-    !esUsuario && { icono: Umbrella, grupo: 'Día a día', texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
+    !!personalAusencias && { icono: Umbrella, grupo: 'Día a día', texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
     !esUsuario && { icono: CalendarCheck, grupo: 'Reportes del año', texto: `Vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
     (esAdmin || esJefe) && !esVisualizador && rolHabilitado && { icono: Wand2, grupo: 'Rol del mes', texto: 'Borrador del mes (sugerido)', onClick: () => {
       if (!areaBorrador) { mostrarToast('Elija un área en el filtro para preparar su borrador', 'info'); return; }
@@ -1328,8 +1333,8 @@ const MobileRolView = ({
       </Diferido>
       <Diferido abierto={mostrarAusencias}>
         <ModalAusencias isOpen={mostrarAusencias} onClose={() => setMostrarAusencias(false)}
-          personal={personal} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
-          areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} />
+          personal={personalAusencias || []} turnos={turnos} mes={mesSeleccionado} anio={anioSeleccionado}
+          areaInicial={esAdmin ? (filtroArea !== 'TODAS' ? filtroArea : '') : ''} todasLasAreas={!!esAdmin} />
       </Diferido>
       {avisoIncompleto}
       <Diferido abierto={mostrarBorrador}>
@@ -1423,11 +1428,12 @@ const MobileRolView = ({
             if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - ini.ts > 600) return;
             navigateMonth(dx < 0 ? 1 : -1);
           }}>
-            <VistaMiRol emp={emp} turnosEmp={turnos[emp.id] || {}} anio={anioSeleccionado} mes={mesSeleccionado} celdasModificadas={celdasModificadas}>
-              <Diferido fallback={null}>
-                <TarjetaMiSaldo anio={anioSeleccionado} usuario={user} className="!rounded-3xl !border-slate-200/80 shadow-sm" />
-              </Diferido>
-            </VistaMiRol>
+            <VistaMiRol emp={emp} turnosEmp={turnos[emp.id] || {}} anio={anioSeleccionado} mes={mesSeleccionado} celdasModificadas={celdasModificadas}
+              saldo={(
+                <Diferido fallback={null}>
+                  <TarjetaMiSaldo anio={anioSeleccionado} usuario={user} incrustada />
+                </Diferido>
+              )} />
           </div>
         )}
 

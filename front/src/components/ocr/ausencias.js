@@ -45,3 +45,19 @@ export const periodosDelMes = (personal = [], turnos = {}, totalDias = 31) => {
   }
   return out.sort((a, b) => a.desde - b.desde || String(a.persona.nombre).localeCompare(String(b.persona.nombre)));
 };
+
+const claveArea = (a) => String(a || '').trim().toUpperCase();
+
+/**
+ * Personal cuyas vacaciones / descansos medicos puede ver la cuenta:
+ *  - administrador: todas las areas
+ *  - jefe o usuario de consulta: solo sus areas asignadas
+ *  - usuario comun: ninguna (null => no se muestra el modulo)
+ */
+export const personalAusenciasVisible = (personal = [], { esAdmin = false, esJefe = false, esVisualizador = false, user = null } = {}) => {
+  if (esAdmin) return personal;
+  if (!esJefe && !esVisualizador) return null;
+  const mias = new Set([...(user?.areas || []), ...(user?.areas_consulta || [])].map(claveArea).filter(Boolean));
+  if (!mias.size) return null; // sin area asignada: solo el admin ve todas
+  return personal.filter(p => mias.has(claveArea(p.area)));
+};

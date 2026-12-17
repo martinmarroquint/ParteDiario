@@ -22,6 +22,20 @@ export const hoyParteDiario = () => {
   return { mes: nombreHoja(v('month'), v('year')), dia: v('day') };
 };
 
+/**
+ * Solo el administrador puede elegir otro dia del parte diario; el resto ve
+ * unicamente el de HOY (el backend lo exige igual con 403).
+ */
+export const puedeVerOtrosDias = () => {
+  try {
+    const u = JSON.parse(localStorage.getItem('ocr_user_data') || 'null');
+    if (!u) return false;
+    return (Array.isArray(u.roles) && u.roles.map(Number).includes(4)) || Number(u.rol_principal) === 4;
+  } catch {
+    return false;
+  }
+};
+
 /** true si `data` (respuesta de /rol-servicio) es el dia de hoy. */
 export const esParteDeHoy = (data) => {
   if (!data) return false;

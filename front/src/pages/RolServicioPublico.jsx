@@ -11,7 +11,7 @@ import { Loader2, FileDown, FileWarning } from 'lucide-react';
 import { usePDF } from '@react-pdf/renderer';
 import apiClient from '../components/ocr/services/apiClient';
 import RolServicioPDF from './RolServicioPDF';
-import DocumentoRol, { useMesesLibro, etiquetaMesLibro, formatearDia, hoyParteDiario, esParteDeHoy } from '../components/ocr/roleservicio/DocumentoRol';
+import DocumentoRol, { useMesesLibro, etiquetaMesLibro, formatearDia, hoyParteDiario, esParteDeHoy, puedeVerOtrosDias } from '../components/ocr/roleservicio/DocumentoRol';
 
 // Descarga un blob URL creando un <a> temporal
 function descargarUrl(url, filename) {
@@ -176,6 +176,7 @@ function RolServicioPublico() {
             </div>
           </div>
 
+          {puedeVerOtrosDias() ? (<>
           <label className="flex items-center gap-1.5 text-xs text-gray-600">
             Mes
             <select
@@ -201,6 +202,9 @@ function RolServicioPublico() {
               ))}
             </select>
           </label>
+          </>) : (
+            <span className="text-xs font-semibold text-gray-700">Parte de hoy: {formatearDia(data.header_dia)} {data.mes}</span>
+          )}
 
           {/* Descarga PDF — se genera SOLO al hacer clic */}
           <button
