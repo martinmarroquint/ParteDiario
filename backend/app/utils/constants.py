@@ -8,7 +8,10 @@ ROLES = {
     3: "jefe_division",
     4: "admin",
     5: "tramite_documentario",
-    6: "visualizador"
+    6: "visualizador",
+    # Direccion: firma el paso "Direccion" de todas las areas. Ve como
+    # visualizador; no cuenta para el rol principal.
+    7: "direccion",
 }
 
 # Turn codes

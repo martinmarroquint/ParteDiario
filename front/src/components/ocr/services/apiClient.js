@@ -486,6 +486,16 @@ class ApiClient {
     return this.get('/solicitudes/revisadas');
   }
 
+  /** Arbol de jefaturas por area e inconsistencias (administrador). */
+  async getConductoRegular() {
+    return this.get('/solicitudes/conducto-regular');
+  }
+
+  /** Verifica las firmas electronicas de una solicitud (sello, contenido, cadena). */
+  async getVerificacionFirmas(id) {
+    return this.get(`/solicitudes/${id}/verificar`);
+  }
+
   /** Todas las solicitudes registradas, solo lectura (administrador). */
   async getTodasSolicitudes() {
     return this.get('/solicitudes/todas');

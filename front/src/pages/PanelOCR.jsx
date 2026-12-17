@@ -67,8 +67,9 @@ const getStoredSession = () => {
     if (user.roles && user.roles.length) {
       const rolMap = { 0: 'usuario', 1: 'jefe_area', 2: 'jefe_departamento', 3: 'jefe_division', 4: 'admin', 5: 'tramite_documentario', 6: 'visualizador' };
       // El visualizador (6) no debe tapar un rol de jefe si convive con el.
-      const rolesEfectivos = user.roles.filter(r => r !== 6);
-      const maxRol = rolesEfectivos.length ? Math.max(...rolesEfectivos) : 6;
+      // Direccion (7) tampoco cuenta: ve el rol como visualizador y solo firma.
+      const rolesEfectivos = user.roles.filter(r => r !== 6 && r !== 7);
+      const maxRol = rolesEfectivos.length ? Math.max(...rolesEfectivos) : (user.roles.includes(6) || user.roles.includes(7) ? 6 : 0);
       // Recalcular SIEMPRE desde `roles`: un rol cacheado viejo no debe mandar
       // (es la causa de que un visualizador viera la vista de "usuario"/todo).
       user.rol = rolMap[maxRol] || 'usuario';

@@ -61,10 +61,13 @@ class Solicitud(BaseModel):
 
 class SolicitudApprove(BaseModel):
     observaciones: Optional[str] = ""
+    # Firma: jefes y Direccion confirman con su contraseña.
+    password: Optional[str] = Field(None, max_length=200)
 
 
 class SolicitudReject(BaseModel):
     motivo_rechazo: str = Field(..., min_length=3, max_length=500)
+    password: Optional[str] = Field(None, max_length=200)
 
 
 class SolicitudCancel(BaseModel):

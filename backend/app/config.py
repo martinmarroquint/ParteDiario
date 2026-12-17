@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # JWT
     JWT_SECRET: str = ""
     JWT_ALGORITHM: str = "HS256"
+
+    # Clave del sello de firmas de solicitudes (si falta se usa JWT_SECRET).
+    # Debe ser ESTABLE: si cambia, las firmas anteriores no se pueden verificar.
+    FIRMA_SECRET: str = ""
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480  # 8 hours
     
     # CORS

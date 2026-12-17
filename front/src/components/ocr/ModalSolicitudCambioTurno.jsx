@@ -1,13 +1,16 @@
 // src/components/ocr/ModalSolicitudCambioTurno.jsx
 // BANDEJA DE SOLICITUDES DE CAMBIO DE TURNO — v3
 // Conducto regular: conformidad del compañero (intercambios) -> Jefe de Area
-// -> Jefe de Departamento -> Jefe de Division -> Administrador (aplica al rol).
+// -> Jefe de Departamento -> Jefe de Division -> Direccion (decide) ->
+// Administrador (solo registra en el rol). Jefes y Direccion FIRMAN con su
+// contraseña: cada decision queda sellada y se puede verificar.
 // Cada quien ve en "Te toca" solo lo que debe resolver ahora; un jefe ausente
 // puede tener un ENCARGADO temporal (lo asigna el administrador).
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Inbox, RefreshCw, Loader2, ChevronDown, Shield, AlertCircle, Check, Ban,
   Calendar, ArrowRight, CheckCircle2, XCircle, Clock, Handshake, Info,
+  PenLine, ShieldCheck, FileDown, Undo2,
 } from 'lucide-react';
 import { COLOR_PRIMARIO, MESES, TURNO_MAP } from './constantes';
 import { apiClient } from './services/apiClient';
@@ -21,7 +24,79 @@ export const NIVEL_LABELS_APP = {
   1: 'Jefe de Área',
   2: 'Jefe de Departamento',
   3: 'Jefe de División',
+  7: 'Dirección',
   4: 'Administrador',
+};
+
+// Pasos que deciden y firman con contraseña.
+const NIVELES_CON_FIRMA = [1, 2, 3, 7];
+
+/** Texto de una entrada del historial. */
+const textoAccion = (h) => {
+  const a = accionDe(h);
+  if (a === 'CANCELADO') return 'Cancelada';
+  if (h.registro) return 'Registró en el rol';
+  if (h.devolucion_tecnica) return 'Devolvió por problema técnico';
+  if (h.nivel === 0) return a === 'APROBADO' ? 'Aceptó el intercambio' : 'No aceptó el intercambio';
+  return a === 'APROBADO' ? 'Aprobó' : 'Denegó';
+};
+
+/** Verificacion de firmas + constancia PDF (carga diferida del generador). */
+const BloqueFirmas = ({ s }) => {
+  const [estado, setEstado] = useState({ cargando: false, datos: null, error: '' });
+  const [generando, setGenerando] = useState(false);
+  const hayFirmas = (s.historial || []).some(h => h.firma);
+  if (!hayFirmas) return null;
+  const verificar = async () => {
+    setEstado({ cargando: true, datos: null, error: '' });
+    try {
+      setEstado({ cargando: false, datos: await apiClient.getVerificacionFirmas(s.id), error: '' });
+    } catch (e) {
+      setEstado({ cargando: false, datos: null, error: e.message || 'No se pudo verificar.' });
+    }
+  };
+  const constancia = async () => {
+    setGenerando(true);
+    try {
+      const v = estado.datos || await apiClient.getVerificacionFirmas(s.id).catch(() => null);
+      const { descargarConstancia } = await import('./ConstanciaSolicitudPDF');
+      await descargarConstancia(s, v);
+    } catch (e) {
+      setEstado(x => ({ ...x, error: e.message || 'No se pudo generar la constancia.' }));
+    } finally {
+      setGenerando(false);
+    }
+  };
+  const d = estado.datos;
+  return (
+    <div className="rounded-xl border border-slate-100 p-3 space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={verificar} disabled={estado.cargando}
+          className="h-9 px-3 rounded-lg border border-slate-200 text-[12px] font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50">
+          {estado.cargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Verificar firmas
+        </button>
+        <button type="button" onClick={constancia} disabled={generando}
+          className="h-9 px-3 rounded-lg border border-slate-200 text-[12px] font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50">
+          {generando ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />} Constancia PDF
+        </button>
+      </div>
+      {estado.error && <p className="text-[12px] text-red-700">{estado.error}</p>}
+      {d && (
+        <div className={'rounded-lg px-3 py-2 text-[12px] ' + (d.valida ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800')}>
+          <p className="font-bold">{d.valida ? 'Firmas válidas: el contenido no fue modificado.' : 'Atención: hay firmas que no son válidas.'}</p>
+          <ul className="mt-1 space-y-0.5">
+            {(d.firmas || []).map(f => (
+              <li key={f.indice}>
+                {f.valida ? '✓' : '✗'} {f.firmante_nombre} · {f.cargo} · <span className="font-mono">{f.codigo}</span>
+                {!f.valida && <span> ({[!f.sello_ok && 'firma alterada', !f.contenido_ok && 'contenido modificado', !f.cadena_ok && 'cadena incompleta'].filter(Boolean).join(', ')})</span>}
+              </li>
+            ))}
+          </ul>
+          {d.decisiones_sin_firma > 0 && <p className="mt-1 opacity-80">{d.decisiones_sin_firma} decisión(es) anteriores a la firma electrónica.</p>}
+        </div>
+      )}
+    </div>
+  );
 };
 
 const accionDe = (h) => h.accion || h.estado;
@@ -52,14 +127,15 @@ const formatearFecha = (iso) => {
 /* ============================================================
    TARJETA
    ============================================================ */
-const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle, onProcesar, onCancelar, soloLectura = false }) => {
+const Tarjeta = ({ s, abierta, observacion, setObservacion, clave, setClave, procesando, onToggle, onProcesar, onCancelar, soloLectura = false }) => {
   const meta = ESTADOS_META[s.estado] || ESTADOS_META[ESTADOS.PENDIENTE];
   const participantes = s.participantes || [];
   const cadena = s.cadena || [];
   const historial = s.historial || [];
   const { idx: idxActual, paso } = pasoActual(s);
   const esConformidad = paso?.nivel === 0;
-  const esUltimo = idxActual === cadena.length - 1;
+  const esRegistro = paso?.nivel === 4; // la oficina solo registra
+  const pideFirma = NIVELES_CON_FIRMA.includes(paso?.nivel);
   const ultimoRechazo = [...historial].reverse().find(h => accionDe(h) === 'DESAPROBADO');
   const dias = [...new Set(participantes.flatMap(p => (p.cambios || []).map(c => c.dia)))].sort((a, b) => a - b);
   const resumen = participantes.map(p => p.nombre).filter(Boolean).join(' ⇄ ') || 'Sin trabajadores';
@@ -160,12 +236,17 @@ const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle
                   return (
                     <li key={i} className="text-[12px]">
                       <p className={`font-semibold ${ok ? 'text-emerald-800' : cancelado ? 'text-slate-600' : 'text-red-800'}`}>
-                        {cancelado ? 'Cancelada' : h.nivel === 0 ? (ok ? 'Aceptó el intercambio' : 'No aceptó el intercambio') : ok ? 'Aprobó' : 'Desaprobó'}
+                        {textoAccion(h)}
                         {' — '}{h.aprobador_nombre || '-'}
                         {h.encargado_de ? ` (encargado de ${h.encargado_de})` : ''}
                       </p>
                       <p className="text-[11px] text-slate-400">{NIVEL_LABELS_APP[h.nivel] || ''}{NIVEL_LABELS_APP[h.nivel] ? ' · ' : ''}{formatearFecha(h.fecha)}</p>
                       {h.observaciones && <p className="mt-0.5 text-slate-600 italic">“{h.observaciones}”</p>}
+                      {h.firma && (
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
+                          <PenLine className="h-3 w-3" /> Firma electrónica {h.firma.metodo === 'contraseña' ? 'con contraseña' : 'con sesión'} · <span className="font-mono font-semibold">{h.firma.codigo}</span>
+                        </p>
+                      )}
                     </li>
                   );
                 })}
@@ -178,28 +259,39 @@ const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle
               <p className="text-[13px] font-semibold text-amber-900">
                 {esConformidad
                   ? `${s.solicitante_nombre} propone este intercambio contigo. ¿Lo aceptas?`
-                  : esUltimo
-                    ? 'Eres el último paso: al aprobar, los cambios se aplican al rol.'
+                  : esRegistro
+                    ? 'Dirección ya decidió. Registre el cambio en el rol, o devuélvalo solo si hay un problema técnico (por ejemplo, el turno ya cambió).'
                     : `Te toca como ${NIVEL_LABELS_APP[paso?.nivel] || 'revisor'}${s._comoEncargado ? ` (encargado de ${paso?.nombre})` : ''}.`}
               </p>
               <label className="block">
                 <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  Observación <span className="normal-case font-medium text-slate-400">(obligatoria si {esConformidad ? 'no aceptas' : 'desapruebas'})</span>
+                  {esRegistro ? 'Motivo técnico' : 'Observación'} <span className="normal-case font-medium text-slate-400">(obligatoria si {esConformidad ? 'no aceptas' : esRegistro ? 'la devuelves' : 'deniegas'})</span>
                 </span>
                 <textarea value={observacion} onChange={e => setObservacion(e.target.value)} rows={2}
-                  placeholder={esConformidad ? 'Opcional si aceptas' : 'Detalle de la revisión'}
+                  placeholder={esConformidad ? 'Opcional si aceptas' : esRegistro ? 'Solo si la devuelve' : 'Detalle de la revisión'}
                   className="mt-1 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] sm:text-[13px] focus:outline-none focus:ring-2 focus:ring-emerald-500/25" />
               </label>
+              {pideFirma && (
+                <label className="block">
+                  <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    <PenLine className="h-3.5 w-3.5" /> Firma: su contraseña
+                  </span>
+                  <input type="password" value={clave} onChange={e => setClave(e.target.value)} autoComplete="current-password"
+                    placeholder="Escriba su contraseña para firmar"
+                    className="mt-1 w-full h-11 rounded-xl border border-slate-200 bg-white px-3 text-[14px] sm:text-[13px] focus:outline-none focus:ring-2 focus:ring-emerald-500/25" />
+                  <span className="mt-1 block text-[11px] text-slate-500">Su decisión quedará firmada electrónicamente con su nombre, cargo, fecha y hora.</span>
+                </label>
+              )}
               <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-                <button type="button" onClick={() => onProcesar(s, ESTADOS.DESAPROBADO)} disabled={procesando}
+                <button type="button" onClick={() => onProcesar(s, ESTADOS.DESAPROBADO)} disabled={procesando || (pideFirma && !clave)}
                   className={`${claseBotonSecundario} !bg-white border border-red-200 !text-red-600 hover:!bg-red-50`}>
-                  {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Ban className="h-4 w-4" />}
-                  {esConformidad ? 'No acepto' : 'Desaprobar'}
+                  {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : esRegistro ? <Undo2 className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+                  {esConformidad ? 'No acepto' : esRegistro ? 'Devolver (problema técnico)' : 'Firmar y denegar'}
                 </button>
-                <button type="button" onClick={() => onProcesar(s, ESTADOS.APROBADO)} disabled={procesando}
+                <button type="button" onClick={() => onProcesar(s, ESTADOS.APROBADO)} disabled={procesando || (pideFirma && !clave)}
                   className={claseBotonPrimario} style={{ backgroundColor: COLOR_PRIMARIO }}>
-                  {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                  {esConformidad ? 'Acepto el intercambio' : esUltimo ? 'Aprobar y aplicar al rol' : 'Aprobar'}
+                  {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : pideFirma ? <PenLine className="h-4 w-4" /> : <Check className="h-4 w-4" />}
+                  {esConformidad ? 'Acepto el intercambio' : esRegistro ? 'Registrar en el rol' : 'Firmar y aprobar'}
                 </button>
               </div>
             </div>
@@ -222,10 +314,12 @@ const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle
 
           {s.estado !== ESTADOS.PENDIENTE && (
             <div className={`rounded-xl px-3 py-2.5 text-[13px] ${s.estado === ESTADOS.APROBADO ? 'bg-emerald-50 text-emerald-800' : s.estado === ESTADOS.CANCELADO ? 'bg-slate-50 text-slate-600' : 'bg-red-50 text-red-800'}`}>
-              <p className="font-bold">{s.estado === ESTADOS.APROBADO ? 'Aprobada: los cambios ya están en el rol.' : s.estado === ESTADOS.CANCELADO ? 'Cancelada por el solicitante.' : 'Desaprobada'}</p>
+              <p className="font-bold">{s.estado === ESTADOS.APROBADO ? 'Aprobada: los cambios ya están en el rol.' : s.estado === ESTADOS.CANCELADO ? 'Cancelada por el solicitante.' : ultimoRechazo?.devolucion_tecnica ? 'Devuelta por la oficina (problema técnico)' : 'Denegada'}</p>
               {s.estado === ESTADOS.DESAPROBADO && ultimoRechazo?.observaciones && <p className="mt-0.5">{ultimoRechazo.observaciones}</p>}
             </div>
           )}
+
+          <BloqueFirmas s={s} />
 
           {/* Codigo de la solicitud (para seguimiento). Antes iba en la cabecera
               como "#faa04c3e" y, cortado, parecia un codigo de color. */}
@@ -272,6 +366,7 @@ const ModalSolicitudCambioTurno = ({
   const [tab, setTab] = useState('TOCA');
   const [expandida, setExpandida] = useState(null);
   const [observacion, setObservacion] = useState('');
+  const [clave, setClave] = useState(''); // contraseña de firma (no se guarda)
   const [procesando, setProcesando] = useState(false);
   const procesandoRef = useRef(false);
 
@@ -355,27 +450,28 @@ const ModalSolicitudCambioTurno = ({
     if (procesandoRef.current) return;
     const { paso } = pasoActual(sol);
     if (nuevoEstado === ESTADOS.DESAPROBADO && observacion.trim().length < 3) {
-      setError(paso?.nivel === 0 ? 'Escribe por qué no aceptas el intercambio.' : 'Escribe el motivo para desaprobar (mínimo 3 caracteres).');
+      setError(paso?.nivel === 0 ? 'Escribe por qué no aceptas el intercambio.' : (paso?.nivel === 4 ? 'Escriba el motivo técnico de la devolución (mínimo 3 caracteres).' : 'Escribe el motivo para denegar (mínimo 3 caracteres).'));
       return;
     }
     procesandoRef.current = true;
     setProcesando(true); setError(''); setAviso('');
     try {
       if (nuevoEstado === ESTADOS.APROBADO) {
-        const res = await apiClient.aprobarSolicitud(sol.id, { observaciones: observacion.trim() });
+        const res = await apiClient.aprobarSolicitud(sol.id, { observaciones: observacion.trim(), password: clave || undefined });
         const final = res?.solicitud?.estado === ESTADOS.APROBADO;
-        setAviso(final ? 'Solicitud aprobada. Los cambios ya están en el rol.'
-          : paso?.nivel === 0 ? 'Aceptaste el intercambio. Ahora pasa al jefe.' : 'Aprobada. Pasa al siguiente nivel del conducto regular.');
+        setAviso(final ? 'Cambio registrado. Los cambios ya están en el rol.'
+          : paso?.nivel === 0 ? 'Aceptaste el intercambio. Ahora pasa al jefe.' : 'Firmada y aprobada. Pasa al siguiente nivel del conducto regular.');
         if (final) onCambioAplicado?.();
       } else {
-        await apiClient.rechazarSolicitud(sol.id, { motivo_rechazo: observacion.trim() });
-        setAviso(paso?.nivel === 0 ? 'No aceptaste el intercambio. La solicitud se cerró.' : 'Solicitud desaprobada.');
+        await apiClient.rechazarSolicitud(sol.id, { motivo_rechazo: observacion.trim(), password: clave || undefined });
+        setAviso(paso?.nivel === 0 ? 'No aceptaste el intercambio. La solicitud se cerró.' : paso?.nivel === 4 ? 'Solicitud devuelta por problema técnico.' : 'Solicitud firmada y denegada.');
       }
       notificarCambio();
-      setObservacion(''); setExpandida(null);
+      setObservacion(''); setClave(''); setExpandida(null);
       await cargar();
     } catch (e) {
       setError(e.message || 'No se pudo procesar la solicitud.');
+      setClave('');
     } finally {
       procesandoRef.current = false;
       setProcesando(false);
@@ -418,7 +514,7 @@ const ModalSolicitudCambioTurno = ({
     <ModalBase
       onClose={onClose}
       titulo="Solicitudes de cambio de turno"
-      subtitulo={esAdmin ? 'Administrador · último paso del conducto regular' : NIVEL_LABELS_APP[userRol] || 'Mis solicitudes'}
+      subtitulo={esAdmin ? 'Administrador · registra en el rol lo que decide Dirección' : (storedUser?.roles || []).map(Number).includes(7) ? 'Dirección' : NIVEL_LABELS_APP[userRol] || 'Mis solicitudes'}
       icono={Inbox}
       ancho="sm:max-w-3xl"
       pantallaCompleta
@@ -486,8 +582,8 @@ const ModalSolicitudCambioTurno = ({
           )}
           {actual.map(s => (
             <Tarjeta key={s.id} s={s} abierta={expandida === s.id} soloLectura={soloLectura}
-              observacion={observacion} setObservacion={setObservacion} procesando={procesando}
-              onToggle={() => { setExpandida(expandida === s.id ? null : s.id); setObservacion(''); setError(''); }}
+              observacion={observacion} setObservacion={setObservacion} clave={clave} setClave={setClave} procesando={procesando}
+              onToggle={() => { setExpandida(expandida === s.id ? null : s.id); setObservacion(''); setClave(''); setError(''); }}
               onProcesar={procesar} onCancelar={cancelarSolicitud} />
           ))}
           </>
@@ -495,7 +591,7 @@ const ModalSolicitudCambioTurno = ({
 
         <p className="flex items-start gap-1.5 pt-2 text-[12px] text-slate-400">
           <Info className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
-          Conducto regular: compañero (si es intercambio) → Jefe de Área → Jefe de Departamento → Jefe de División → Administrador. El cambio se aplica al rol en el último paso.
+          Conducto regular: compañero (si es intercambio) → Jefe de Área → Jefe de Departamento → Jefe de División → Dirección → Administrador (registra en el rol). Jefes y Dirección firman con su contraseña.
         </p>
       </div>
     </ModalBase>

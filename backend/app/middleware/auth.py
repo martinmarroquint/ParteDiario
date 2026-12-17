@@ -118,7 +118,8 @@ async def require_escritura(current_user: User = Depends(get_current_user)) -> U
     existente cambia de permisos.
     """
     roles = current_user.roles or []
-    if roles and all(r == 6 for r in roles):
+    # Direccion (7) tambien es de solo lectura sobre el rol: solo firma solicitudes.
+    if roles and all(r in (6, 7) for r in roles):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Rol de solo lectura: no puede modificar datos",

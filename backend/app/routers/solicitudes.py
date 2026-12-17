@@ -1,12 +1,12 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.models.solicitud import (
     SolicitudCreate, SolicitudApprove, SolicitudReject, SolicitudCancel,
     SolicitudResponse, SolicitudListResponse, SolicitudStats,
 )
-from app.services.solicitud_service import SolicitudService
+from app.services.solicitud_service import SolicitudService, NIVEL_DIRECCION
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_jefe_or_admin
 from app.models.user import User
@@ -104,6 +104,26 @@ class SuplenciaCreate(BaseModel):
     motivo: str = Field("", max_length=200)
 
 
+def _contexto(request: Request) -> dict:
+    """IP y navegador del firmante (detras de Cloudflare Tunnel)."""
+    h = request.headers
+    ip = (h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip()
+          or (request.client.host if request.client else ""))
+    return {"ip": ip, "agente": h.get("user-agent", "")}
+
+
+def _puede_ver(solicitud, user: User) -> bool:
+    """Solicitante, quien esta o estuvo en la cadena, Direccion o admin."""
+    if solicitud.solicitante_id == user.id or 4 in (user.roles or []):
+        return True
+    if NIVEL_DIRECCION in (user.roles or []) and any(
+            p.get("nivel") == NIVEL_DIRECCION for p in (solicitud.cadena or [])):
+        return True
+    if any(int(p.get("user_id") or 0) == int(user.id) for p in (solicitud.cadena or [])):
+        return True
+    return any(int(h.get("aprobador_id") or 0) == int(user.id) for h in (solicitud.historial or []))
+
+
 def _solo_admin(user: User) -> None:
     if not _user_is_admin(user):
         raise HTTPException(status_code=403, detail="Solo el administrador gestiona encargados")
@@ -138,6 +158,17 @@ async def finalizar_suplencia(suplencia_id: str, current_user: User = Depends(ge
         return {"ok": True}
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@router.get("/conducto-regular")
+async def get_conducto_regular(current_user: User = Depends(get_current_user)):
+    """Arbol de jefaturas por area e inconsistencias (administrador)."""
+    if not _user_is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Solo el administrador gestiona el conducto regular")
+    try:
+        return await solicitud_service.conducto_regular()
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
 
@@ -189,21 +220,21 @@ async def get_solicitud(solicitud_id: str, current_user: User = Depends(get_curr
         raise HTTPException(status_code=404, detail="Solicitud no encontrada")
     
     # Authorization check: requester, chain members, or admin
-    is_requester = solicitud.solicitante_id == current_user.id
-    is_admin = 4 in current_user.roles
-    in_chain = False
-    if solicitud.cadena:
-        for step in solicitud.cadena:
-            if step.get("user_id") == current_user.id:
-                in_chain = True
-                break
-    
-    # Tambien quien ya actuo en ella (p. ej. un encargado temporal).
-    actuo = any(int(h.get("aprobador_id") or 0) == int(current_user.id) for h in (solicitud.historial or []))
-    if not is_requester and not is_admin and not in_chain and not actuo:
+    if not _puede_ver(solicitud, current_user):
         raise HTTPException(status_code=403, detail="No tiene permisos para ver esta solicitud")
-    
     return SolicitudResponse(solicitud=solicitud)
+
+
+@router.get("/{solicitud_id}/verificar")
+async def verificar_firmas_solicitud(solicitud_id: str, current_user: User = Depends(get_current_user)):
+    """Verifica las firmas electronicas: sello, contenido y encadenamiento."""
+    solicitud = await solicitud_service.get_solicitud(solicitud_id)
+    if not solicitud:
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada")
+    if not _puede_ver(solicitud, current_user):
+        raise HTTPException(status_code=403, detail="No tiene permisos para ver esta solicitud")
+    from app.services.firma_solicitud import verificar
+    return verificar(solicitud)
 
 
 @router.post("", response_model=SolicitudResponse, status_code=201)
@@ -229,12 +260,13 @@ async def crear_solicitud(
 async def approve_solicitud(
     solicitud_id: str,
     data: SolicitudApprove,
+    request: Request,
     current_user: User = Depends(get_current_user),
 ):
-    """Approve a solicitud at the current level."""
+    """Approve a solicitud at the current level (firma electronica)."""
     try:
         solicitud = await solicitud_service.aprobar_solicitud(
-            solicitud_id, current_user.id, data
+            solicitud_id, current_user.id, data, _contexto(request)
         )
         return SolicitudResponse(solicitud=solicitud)
     except ValueError as e:
@@ -254,12 +286,13 @@ async def approve_solicitud(
 async def reject_solicitud(
     solicitud_id: str,
     data: SolicitudReject,
+    request: Request,
     current_user: User = Depends(get_current_user),
 ):
-    """Reject a solicitud at the current level."""
+    """Reject a solicitud at the current level (firma electronica)."""
     try:
         solicitud = await solicitud_service.rechazar_solicitud(
-            solicitud_id, current_user.id, data
+            solicitud_id, current_user.id, data, _contexto(request)
         )
         return SolicitudResponse(solicitud=solicitud)
     except ValueError as e:

@@ -15,6 +15,7 @@ from app.services.sheets_service import GoogleSheetsService
 from app.services.user_service import UserService, HOJA_USUARIOS
 from app.services.role_service import RoleService
 from app.services.suplencia_service import SuplenciaService
+from app.services.firma_solicitud import firmar_entrada, verificar as verificar_firmas
 from app.utils.turnos import TURNO_NOMBRE, codigo_de_nombre, texto_vigente
 from app.utils.dni import mismo_dni, norm_dni
 from app.utils.constants import (
@@ -77,7 +78,17 @@ _ROL_MAP = {
     "tramite_documentario": 5, "tramite": 5,
     # Solo lectura: nunca entra a una cadena de aprobacion.
     "visualizador": 6, "visor": 6, "lector": 6, "viewer": 6, "solo_lectura": 6,
+    # Direccion: decide por TODAS las areas, despues de los jefes y antes del
+    # Administrador (que solo registra el cambio en el rol).
+    "direccion": 7, "dirección": 7, "director": 7,
 }
+
+NIVEL_DIRECCION = 7
+NIVEL_ADMIN = 4
+# Pasos que firman con contraseña (deciden). El compañero (0) y el
+# Administrador (4) quedan sellados con su sesion.
+NIVELES_CON_CLAVE = (1, 2, 3, NIVEL_DIRECCION)
+CARGOS_NIVEL = {1: "Jefe de Área", 2: "Jefe de Departamento", 3: "Jefe de División"}
 
 
 def _parse_roles(raw) -> list[int]:
@@ -157,6 +168,8 @@ class SolicitudService:
         self.user_service = UserService(sheets_service)
         self.role_service = RoleService(sheets_service)
         self.suplencias = SuplenciaService(sheets_service)
+        from app.services.auth_service import AuthService  # evita import circular
+        self.auth = AuthService(sheets_service)
 
     # ------------------------------------------------------------------
     # Chain builder
@@ -199,6 +212,7 @@ class SolicitudService:
             )
 
         jefes = []
+        hay_direccion = False
         area_norm = _norm(area)
         for row in rows[1:]:  # skip header
             if len(row) < 8:
@@ -206,6 +220,17 @@ class SolicitudService:
             user_id = int(row[0]) if row[0].isdigit() else 0
             nombre = row[1].strip() if row[1] else ""
             roles = _parse_roles(row[6])
+
+            # Direccion: cualquier usuario ACTIVO con ese cargo, de cualquier
+            # area (no depende de areas_json). El solicitante no cuenta.
+            if NIVEL_DIRECCION in roles and nombre:
+                activo_d = str((row[12] if len(row) > 12 else "TRUE") or "TRUE").strip().upper()
+                es_solicitante = (
+                    (excluir_user_id is not None and user_id == excluir_user_id)
+                    or (excluir_nombre and _norm(nombre) == _norm(excluir_nombre))
+                )
+                if activo_d not in ("FALSE", "0", "NO") and not es_solicitante:
+                    hay_direccion = True
 
             areas_raw = row[7] if len(row) > 7 else "[]"
             try:
@@ -238,6 +263,10 @@ class SolicitudService:
             if clave not in por_persona or j["nivel"] > por_persona[clave]["nivel"]:
                 por_persona[clave] = j
         cadena = sorted(por_persona.values(), key=lambda x: (x["nivel"], _norm(x["nombre"])))
+
+        # Direccion: UN paso (lo firma cualquiera con el cargo), despues de los jefes.
+        if hay_direccion:
+            cadena.append({"nombre": "Dirección", "nivel": NIVEL_DIRECCION, "user_id": 0})
 
         # Always append admin (salvo que el solicitante sea el propio admin:
         # nadie aprueba su propia solicitud).
@@ -302,8 +331,10 @@ class SolicitudService:
         """Pasos sin user_id: Administrador (nivel 4) o cadenas antiguas
         (se resuelven por nivel + area)."""
         nivel = paso.get("nivel")
-        if nivel == 4:
-            return 4 in actor.roles
+        if nivel == NIVEL_ADMIN:
+            return NIVEL_ADMIN in actor.roles
+        if nivel == NIVEL_DIRECCION:
+            return NIVEL_DIRECCION in (actor.roles or [])
         if nivel not in (actor.roles or []):
             return False
         areas_actor = {_norm(a) for a in (actor.areas or [])}
@@ -369,6 +400,8 @@ class SolicitudService:
         )
         ya_estan = {int(p.get("user_id") or 0) for p in hechos + conformidad} - {0}
         nueva = [p for p in nueva if int(p.get("user_id") or 0) not in ya_estan]
+        if any(p.get("nivel") == NIVEL_DIRECCION for p in hechos):
+            nueva = [p for p in nueva if p.get("nivel") != NIVEL_DIRECCION]
         resto = conformidad + nueva
 
         clave = lambda pasos: [(int(p.get("user_id") or 0), p.get("nivel")) for p in pasos]  # noqa: E731
@@ -738,6 +771,104 @@ class SolicitudService:
         result.sort(key=self._orden, reverse=True)
         return result[:100]
 
+    async def conducto_regular(self) -> dict:
+        """Arbol de jefaturas por area (administrador): el conducto regular REAL
+        de cada area (misma logica que arma la cadena de las solicitudes) y
+        las inconsistencias que lo traban o lo vuelven ambiguo.
+
+        Fuente unica: USUARIOS_OCR (cargo + areas de cada jefe). Las areas
+        oficiales son las del rol del mes actual (columna D).
+        """
+        from app.utils.hojas import hoja_actual
+        rows = await self.sheets.get_range(HOJA_USUARIOS)
+        if not rows:
+            raise RuntimeError("No se pudo leer la lista de usuarios. Intente de nuevo.")
+        try:
+            filas_mes = await self.sheets.get_range(hoja_actual(), "D:D", ttl=120)
+        except Exception:
+            filas_mes = []
+        oficiales: dict = {}
+        for r in (filas_mes or [])[1:]:
+            a = (r[0] if r else "").strip()
+            if a and a.upper() != "SIN_SERVICIO":
+                oficiales.setdefault(_norm(a), a)
+
+        usuarios = []
+        for row in rows[1:]:
+            if len(row) < 8 or not (row[0] or "").strip().isdigit():
+                continue
+            roles = _parse_roles(row[6])
+            areas_raw = row[7] if len(row) > 7 else "[]"
+            try:
+                areas = json.loads(areas_raw) if str(areas_raw).startswith("[") else [a.strip() for a in str(areas_raw).split(",") if a.strip()]
+            except (json.JSONDecodeError, TypeError):
+                areas = [a.strip() for a in str(areas_raw).split(",") if a.strip()]
+            activo = str((row[12] if len(row) > 12 else "TRUE") or "TRUE").strip().upper() not in ("FALSE", "0", "NO")
+            niveles = [r for r in roles if r in (1, 2, 3)]
+            usuarios.append({
+                "user_id": int(row[0]), "nombre": (row[1] or "").strip(), "usuario": (row[3] or "").strip(),
+                "roles": roles, "nivel": max(niveles) if niveles else 0, "areas": [str(a).strip() for a in areas if str(a).strip()],
+                "activo": activo, "direccion": NIVEL_DIRECCION in roles,
+            })
+
+        jefes = [u for u in usuarios if u["nivel"]]
+        direccion = [u for u in usuarios if u["direccion"]]
+        alertas_generales = []
+        if not any(u["activo"] for u in direccion):
+            alertas_generales.append({"tipo": "sin_direccion", "texto": "No hay ningún usuario activo con cargo Dirección: las solicitudes pasan de los jefes directo al Administrador."})
+
+        # Areas: las del rol + las que figuran en la configuracion de algun jefe.
+        nombres = dict(oficiales)
+        for j in jefes:
+            for a in j["areas"]:
+                nombres.setdefault(_norm(a), a)
+
+        areas_out = []
+        for clave in sorted(nombres, key=lambda k: nombres[k]):
+            area = nombres[clave]
+            por_nivel = {1: [], 2: [], 3: []}
+            for j in jefes:
+                if any(_norm(a) == clave for a in j["areas"]):
+                    por_nivel[j["nivel"]].append({"user_id": j["user_id"], "nombre": j["nombre"], "activo": j["activo"]})
+            alertas = []
+            if clave not in oficiales:
+                alertas.append({"tipo": "area_no_en_rol", "texto": "Esta área no figura en el rol del mes: puede estar mal escrita o ya no existir."})
+            activos = {n: [x for x in v if x["activo"]] for n, v in por_nivel.items()}
+            if not any(activos.values()):
+                alertas.append({"tipo": "sin_jefes", "texto": "Sin jefes activos: las solicitudes van directo a Dirección/Administrador."})
+            for n, v in activos.items():
+                if len(v) > 1:
+                    alertas.append({"tipo": "varios_mismo_nivel", "nivel": n,
+                                    "texto": f"Hay {len(v)} personas con cargo {CARGOS_NIVEL[n]}: cada una debe firmar, una tras otra."})
+            for n, v in por_nivel.items():
+                for x in v:
+                    if not x["activo"]:
+                        alertas.append({"tipo": "jefe_inactivo", "nivel": n, "user_id": x["user_id"],
+                                        "texto": f"{x['nombre']} está desactivado pero conserva el cargo en esta área."})
+            try:
+                cadena = await self._build_cadena_aprobacion(area, incluir_admin=True)
+            except RuntimeError:
+                cadena = []
+            areas_out.append({"area": area, "en_rol": clave in oficiales, "jefes": por_nivel,
+                              "conducto": cadena, "alertas": alertas})
+
+        alertas_usuarios = []
+        for j in jefes:
+            if not j["areas"]:
+                alertas_usuarios.append({"tipo": "jefe_sin_areas", "user_id": j["user_id"],
+                                         "texto": f"{j['nombre']} tiene cargo de {CARGOS_NIVEL[j['nivel']]} pero ninguna área asignada."})
+            elif not j["activo"]:
+                alertas_usuarios.append({"tipo": "jefe_inactivo", "user_id": j["user_id"],
+                                         "texto": f"{j['nombre']} está desactivado y conserva el cargo de {CARGOS_NIVEL[j['nivel']]}."})
+
+        return {
+            "areas": areas_out,
+            "direccion": [{"user_id": u["user_id"], "nombre": u["nombre"], "activo": u["activo"]} for u in direccion],
+            "usuarios": [{k: u[k] for k in ("user_id", "nombre", "usuario", "roles", "nivel", "areas", "activo")} for u in usuarios],
+            "alertas_generales": alertas_generales,
+            "alertas_usuarios": alertas_usuarios,
+        }
+
     async def get_todas(self, limite: int = 500) -> list[Solicitud]:
         """Todas las solicitudes registradas, solo lectura (administrador):
         para ver quien usa el sistema y en que paso esta cada una."""
@@ -784,8 +915,24 @@ class SolicitudService:
     # Actions
     # ------------------------------------------------------------------
 
+    async def _firmar(self, solicitud: Solicitud, entrada: dict, firmante, password: Optional[str],
+                      contexto: Optional[dict]) -> None:
+        """Valida la contraseña si el paso la exige y agrega la firma a `entrada`."""
+        nivel = entrada.get("nivel")
+        metodo = "sesion"
+        if nivel in NIVELES_CON_CLAVE:
+            await self.auth.verificar_clave_firma(firmante, password or "")
+            metodo = "contraseña"
+        ctx = contexto or {}
+        firmar_entrada(solicitud, entrada, firmante, metodo, ctx.get("ip", ""), ctx.get("agente", ""))
+
+    async def verificar_firmas(self, solicitud_id: str) -> Optional[dict]:
+        solicitud = await self.get_solicitud(solicitud_id)
+        return verificar_firmas(solicitud) if solicitud else None
+
     async def aprobar_solicitud(
-        self, solicitud_id: str, aprobador_id: int, data: SolicitudApprove
+        self, solicitud_id: str, aprobador_id: int, data: SolicitudApprove,
+        contexto: Optional[dict] = None,
     ) -> Solicitud:
         """Approve a solicitud at the current level."""
         solicitud = await self.get_solicitud(solicitud_id)
@@ -817,12 +964,15 @@ class SolicitudService:
             "accion": "APROBADO",
             "aprobador_id": aprobador_id,
             "aprobador_nombre": aprobador.nombre,
-            "nivel": solicitud.nivel_actual,
+            "nivel": (self._paso_actual(solicitud) or {}).get("nivel", solicitud.nivel_actual),
             "fecha": now,
             "observaciones": data.observaciones or "",
         }
         if como.get("encargado_de"):
             historial_entry["encargado_de"] = como["encargado_de"]
+        if historial_entry["nivel"] == NIVEL_ADMIN:
+            historial_entry["registro"] = True  # la oficina registra, no decide
+        await self._firmar(solicitud, historial_entry, aprobador, data.password, contexto)
         solicitud.historial.append(historial_entry)
 
         # Avanzar por POSICION en la cadena (no por valor de nivel): si hay
@@ -851,7 +1001,8 @@ class SolicitudService:
         return solicitud
 
     async def rechazar_solicitud(
-        self, solicitud_id: str, aprobador_id: int, data: SolicitudReject
+        self, solicitud_id: str, aprobador_id: int, data: SolicitudReject,
+        contexto: Optional[dict] = None,
     ) -> Solicitud:
         """Reject a solicitud at the current level."""
         solicitud = await self.get_solicitud(solicitud_id)
@@ -879,12 +1030,16 @@ class SolicitudService:
             "accion": "DESAPROBADO",
             "aprobador_id": aprobador_id,
             "aprobador_nombre": aprobador.nombre,
-            "nivel": solicitud.nivel_actual,
+            "nivel": (self._paso_actual(solicitud) or {}).get("nivel", solicitud.nivel_actual),
             "fecha": now,
             "observaciones": data.motivo_rechazo,
         }
         if como.get("encargado_de"):
             historial_entry["encargado_de"] = como["encargado_de"]
+        if historial_entry["nivel"] == NIVEL_ADMIN:
+            # La oficina no decide: solo devuelve por un problema tecnico.
+            historial_entry["devolucion_tecnica"] = True
+        await self._firmar(solicitud, historial_entry, aprobador, data.password, contexto)
         solicitud.historial.append(historial_entry)
         solicitud.estado = ESTADO_DESAPROBADO
         solicitud.actualizado_en = now

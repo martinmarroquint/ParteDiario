@@ -41,6 +41,36 @@ class AuthService:
         except Exception as e:
             logger.warning(f"Login: no se pudo actualizar {campo} de user_id={user_id}: {e}")
 
+    async def verificar_clave_firma(self, user, password: str) -> None:
+        """Comprueba la contraseña al FIRMAR una decision (solicitudes).
+
+        Comparte el contador de intentos y el bloqueo del login: no sirve para
+        adivinar la clave. Lanza PermissionError (bloqueada) o ValueError
+        (incorrecta); nunca 401, para no cerrar la sesion del usuario.
+        """
+        if not password:
+            raise ValueError("Escriba su contraseña para firmar.")
+        bloqueado_hasta = getattr(user, 'bloqueado_hasta', '') or ''
+        if bloqueado_hasta:
+            try:
+                limite = datetime.fromisoformat(bloqueado_hasta.replace('Z', '+00:00'))
+                if datetime.now(limite.tzinfo) < limite:
+                    raise PermissionError("Cuenta bloqueada por intentos fallidos. Intente más tarde.")
+            except (ValueError, TypeError):
+                pass
+        salt = getattr(user, 'salt', '') or ''
+        if verify_password(password, user.password, salt):
+            if int(getattr(user, 'intentos_fallidos', 0) or 0) > 0:
+                await self._escribir_seguro(user.id, "intentos_fallidos", "0")
+            return
+        intentos = int(getattr(user, 'intentos_fallidos', 0) or 0) + 1
+        await self._escribir_seguro(user.id, "intentos_fallidos", str(intentos))
+        if intentos >= MAX_FAILED_ATTEMPTS:
+            hasta = datetime.utcnow() + timedelta(minutes=LOCKOUT_MINUTES)
+            await self._escribir_seguro(user.id, "bloqueado_hasta", hasta.isoformat())
+            raise PermissionError(f"Cuenta bloqueada por intentos fallidos. Intente en {LOCKOUT_MINUTES} minutos.")
+        raise ValueError("Contraseña incorrecta: la firma no se registró.")
+
     async def login(self, usuario: str, password: str) -> dict:
         """Authenticate user and return JWT token."""
         try:
@@ -128,8 +158,10 @@ class AuthService:
         
         # Determine primary role. El visualizador (6) NO debe tapar un rol de
         # jefe: un usuario [2, 6] sigue siendo jefe de departamento.
-        roles_efectivos = [r for r in user.roles if r != 6] or list(user.roles)
-        rol_principal = max(roles_efectivos) if roles_efectivos else 0
+        # Direccion (7) tampoco: ve como visualizador y solo firma su paso.
+        roles_efectivos = ([r for r in user.roles if r not in (6, 7)]
+                           or [r for r in user.roles if r != 7])
+        rol_principal = max(roles_efectivos) if roles_efectivos else (6 if 7 in user.roles else 0)
         
         token_data = {
             "sub": str(user.id),
@@ -239,8 +271,9 @@ class AuthService:
                 detail="Usuario no válido"
             )
         
-        roles_efectivos = [r for r in user.roles if r != 6] or list(user.roles)
-        rol_principal = max(roles_efectivos) if roles_efectivos else 0
+        roles_efectivos = ([r for r in user.roles if r not in (6, 7)]
+                           or [r for r in user.roles if r != 7])
+        rol_principal = max(roles_efectivos) if roles_efectivos else (6 if 7 in user.roles else 0)
         
         new_token_data = {
             "sub": str(user.id),

@@ -248,6 +248,7 @@ class UserService:
             "tramite_documentario": 5, "tramite": 5,
             "visualizador": 6, "visor": 6, "lector": 6, "viewer": 6,
             "solo_lectura": 6, "solo-lectura": 6,
+            "direccion": 7, "dirección": 7, "director": 7,
         }
         
         # Parse roles from column G
@@ -265,6 +266,9 @@ class UserService:
         # Si no se pudo parsear, usar 0
         if not roles:
             roles = [0]
+        # Direccion ve el rol como visualizador (todas las areas, solo lectura).
+        if 7 in roles and 6 not in roles:
+            roles.append(6)
         
         def parse_areas(texto) -> list[str]:
             texto = str(texto or "").strip()

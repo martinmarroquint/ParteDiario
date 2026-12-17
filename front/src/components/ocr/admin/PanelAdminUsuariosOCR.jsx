@@ -8,10 +8,11 @@ import {
   X, Search, Loader2, UserPlus, RefreshCw, Shield, User, CheckCircle2, XCircle,
   Edit, Key, ChevronLeft, ChevronRight, AlertTriangle, Users, PlusCircle, Save,
   UserCog, Eye, EyeOff, MapPin, Pencil, UserMinus, RotateCcw, CalendarPlus,
-  Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown,
+  Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown, Network,
 } from 'lucide-react';
 import { normDni, mismoDni } from '../services/rolMes';
 import PanelEncargados from './PanelEncargados';
+import PanelConductoRegular from './PanelConductoRegular';
 import ModalBase, { claseInput, claseLabel, claseBotonPrimario, claseBotonSecundario, COLOR_MODAL } from '../../ui/ModalBase';
 import apiClient from '../services/apiClient';
 import { adminUsuariosService } from './adminUsuariosService';
@@ -30,6 +31,7 @@ const ROLES_DISPONIBLES = [
   { value: 'jefe_departamento', label: 'Jefe de Departamento', nivel: 2, color: 'bg-blue-100 text-blue-700' },
   { value: 'jefe_area', label: 'Jefe de Área', nivel: 1, color: 'bg-emerald-100 text-emerald-700' },
   { value: 'visualizador', label: 'Visualizador (solo lectura)', nivel: 6, color: 'bg-sky-100 text-sky-700' },
+  { value: 'direccion', label: 'Dirección', nivel: 7, color: 'bg-rose-100 text-rose-700' },
   { value: 'usuario', label: 'Usuario Base', nivel: 0, color: 'bg-gray-100 text-gray-600' }
 ];
 
@@ -45,6 +47,7 @@ const DESCRIPCION_ROL = {
   jefe_departamento: 'Gestiona las áreas de su departamento',
   jefe_area: 'Arma el rol de sus áreas',
   visualizador: 'Consulta sin modificar',
+  direccion: 'Decide las solicitudes de todas las áreas (firma); ve el rol sin modificar',
   usuario: 'Ve su propio rol y pide cambios',
 };
 
@@ -57,6 +60,7 @@ const ROL_NUM_A_STRING = {
   '1': 'jefe_area', 'area': 'jefe_area',
   '6': 'visualizador', 'visor': 'visualizador', 'lector': 'visualizador',
   'viewer': 'visualizador', 'solo_lectura': 'visualizador',
+  '7': 'direccion', 'dirección': 'direccion', 'director': 'direccion',
   '0': 'usuario', 'user': 'usuario',
 };
 const ROL_STRING_A_NUM = {};
@@ -458,7 +462,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
 
     try {
       // Mapear rol string a numerico para el backend
-      const ROL_MAP = { admin: 4, tramite_documentario: 5, jefe_division: 3, jefe_departamento: 2, jefe_area: 1, visualizador: 6, usuario: 0 };
+      const ROL_MAP = { admin: 4, tramite_documentario: 5, jefe_division: 3, jefe_departamento: 2, jefe_area: 1, visualizador: 6, direccion: 7, usuario: 0 };
       const rolNumerico = ROL_MAP[formData.rol] || 0;
       // Solo los jefes llevan areas de consulta, y nunca una que ya gestionan.
       const areasConsulta = ROLES_JEFE.includes(formData.rol)
@@ -667,6 +671,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
         <div className="sticky top-0 z-20 bg-white border-b border-slate-200 px-3 sm:px-6 flex gap-1" role="tablist">
           {[
             { k: 'personal', label: 'Personal y accesos', icono: Users },
+            { k: 'conducto', label: 'Conducto regular', icono: Network },
             { k: 'encargados', label: 'Encargados temporales', icono: UserCheck },
           ].map(({ k, label, icono: I }) => (
             <button key={k} type="button" role="tab" aria-selected={pestana === k} onClick={() => setPestana(k)}
@@ -676,7 +681,9 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
           ))}
         </div>
 
-        {pestana === 'encargados' ? (
+        {pestana === 'conducto' ? (
+          <PanelConductoRegular onCambio={cargarDatos} />
+        ) : pestana === 'encargados' ? (
           <PanelEncargados usuarios={usuarios} />
         ) : (
         <div className="md:flex md:items-start">
