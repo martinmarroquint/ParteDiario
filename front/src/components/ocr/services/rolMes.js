@@ -169,6 +169,7 @@ export const cambioEstructura = (rows, todos) => {
 export const lecturaObsoleta = (rows, hoja, inicioLectura) =>
   colaGuardado.confirmadasDeHoja(hoja).some(c => {
     if (c.ts >= inicioLectura) return false; // la lectura pudo empezar antes de guardarse
+    if (colaGuardado.protegida(hoja, c.fila, c.dia, Infinity)) return false; // sigue cambiando: manda la cola
     const fila = (rows || [])[c.fila - 1];
     if (!fila) return false;
     return valorACodigo(String(fila[4 + c.dia] || '').trim()) !== valorACodigo(c.valor);

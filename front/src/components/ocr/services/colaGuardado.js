@@ -246,9 +246,13 @@ class ColaGuardado {
       const noUbicadas = new Set((res?.noUbicadas || []).map(n => `${n.fila}|${n.columna}`));
       const confirmadas = [], fallidas = [];
       const ahora = Date.now();
+      // Celdas que el usuario siguio cambiando mientras este lote viajaba: su
+      // valor confirmado ya es intermedio (lo final esta en la cola), asi que
+      // no se anota como "confirmado" (la cola ya las protege).
+      const siguenPendientes = new Set(this.pendientes.filter(e => !this.enVuelo.has(e.seq)).map(e => e.k));
       for (const e of lote) {
         if (noUbicadas.has(`${e.fila}|${columnaDeDia(e.dia)}`)) { fallidas.push(e); continue; }
-        this.confirmadas.set(e.k, { valor: e.valor, ts: ahora });
+        if (!siguenPendientes.has(e.k)) this.confirmadas.set(e.k, { valor: e.valor, ts: ahora });
         confirmadas.push(e);
       }
       quitarDelLote();
