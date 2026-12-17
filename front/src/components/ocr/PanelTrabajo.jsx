@@ -28,6 +28,7 @@ import AvisoMesLejano from './AvisoMesLejano';
 import PantallaCarga from '../ui/PantallaCarga';
 import { descansosService } from './services/descansosService';
 import { colaGuardado } from './services/colaGuardado';
+import { useGuardadoVisible } from './services/useGuardadoVisible';
 import { escucharCambios } from './services/tiempoReal';
 import Diferido, { diferido } from '../ui/Diferido';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
@@ -1015,9 +1016,8 @@ const PanelTrabajo = ({
     colaGuardado.encolar({ hoja: hojaSeleccionada, fila, dia, valor: codigoATexto(valor), dni: emp?.dni || '' });
   }, [hojaSeleccionada]);
 
-  // Estado de la cola para el indicador de guardado.
-  const [estadoGuardado, setEstadoGuardado] = useState(colaGuardado.estado);
-  useEffect(() => colaGuardado.suscribir(setEstadoGuardado), []);
+  // Que mostrar del guardado: discreto (ver services/useGuardadoVisible).
+  const guardadoVisible = useGuardadoVisible();
 
   // Estas tres acciones antes solo cambiaban la pantalla y dependian del
   // boton Guardar para enviarse; ahora cada celda afectada va a la cola.
@@ -1669,25 +1669,26 @@ const PanelTrabajo = ({
         <CalculadoraTurnos diasMesSugerido={totalDiasMes} claseBoton="bottom-16 right-4" clasePanel="bottom-32 sm:right-4" />
       </Diferido>
 
-      {/* Estado de guardado: nunca se pierde un cambio; aqui se ve si ya llego al servidor. */}
-      {!esVisualizador && (estadoGuardado.pendientes > 0 || estadoGuardado.enviando || estadoGuardado.ultimoOk > 0) && (
+      {/* Estado de guardado: en silencio lo normal; solo se avisa si tarda o
+          si el servidor no responde (los cambios nunca se pierden). */}
+      {!esVisualizador && guardadoVisible.fase !== 'oculto' && (
         <div
-          title={estadoGuardado.error || ''}
+          role="status"
           className={`fixed bottom-4 right-4 z-[150] px-3 py-1.5 rounded-full shadow-lg text-xs font-semibold flex items-center gap-1.5 ${
-            estadoGuardado.error && estadoGuardado.pendientes > 0
-              ? 'bg-red-500 text-white'
-              : estadoGuardado.pendientes > 0 || estadoGuardado.enviando
-                ? 'bg-gray-800 text-white'
+            guardadoVisible.fase === 'error'
+              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+              : guardadoVisible.fase === 'guardando'
+                ? 'bg-white text-gray-600 border border-gray-200'
                 : 'bg-white text-emerald-700 border border-emerald-200'
           }`}
         >
-          {estadoGuardado.error && estadoGuardado.pendientes > 0 ? (
-            <><AlertTriangle className="w-3.5 h-3.5" /> {estadoGuardado.pendientes} sin guardar · reintentando
+          {guardadoVisible.fase === 'error' ? (
+            <><AlertTriangle className="w-3.5 h-3.5" /> Sin conexión: sus cambios están a salvo y se enviarán solos
               <button onClick={() => colaGuardado.vaciar()} className="underline ml-1">Reintentar ya</button></>
-          ) : estadoGuardado.pendientes > 0 || estadoGuardado.enviando ? (
-            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Guardando{estadoGuardado.pendientes > 1 ? ` ${estadoGuardado.pendientes} cambios` : ''}...</>
+          ) : guardadoVisible.fase === 'guardando' ? (
+            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Guardando…</>
           ) : (
-            <><CheckCircle2 className="w-3.5 h-3.5" /> Todo guardado</>
+            <><CheckCircle2 className="w-3.5 h-3.5" /> Guardado</>
           )}
         </div>
       )}

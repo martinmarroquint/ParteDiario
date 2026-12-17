@@ -39,6 +39,7 @@ import {
   hojaVecina, codigoATexto,
 } from './constantes';
 import { colaGuardado } from './services/colaGuardado';
+import { useGuardadoVisible } from './services/useGuardadoVisible';
 import { escucharCambios } from './services/tiempoReal';
 import ModalFrancosInvalidos from './ModalFrancosInvalidos';
 import { personasDeGuardia } from './guardia';
@@ -211,8 +212,8 @@ const MobileRolView = ({
   const [confirmarIncompleto, avisoIncompleto] = useConfirmarRolIncompleto();
   const [calculadoraAbierta, setCalculadoraAbierta] = useState(false);
   const [toast, setToast] = useState(null);
-  // Estado de la cola de guardado: {pendientes, enviando, error, ultimoOk}
-  const [estadoGuardado, setEstadoGuardado] = useState(colaGuardado.estado);
+  // Que mostrar del guardado: discreto (ver services/useGuardadoVisible).
+  const guardadoVisible = useGuardadoVisible();
   const [menuAbierto, setMenuAbierto] = useState(false);
   // Admin: area a mostrar ('TODAS' o una area). Se recuerda en la sesion.
   const [filtroArea, setFiltroArea] = useState(() => {
@@ -221,7 +222,6 @@ const MobileRolView = ({
   useEffect(() => {
     try { sessionStorage.setItem(STORAGE_FILTRO_AREA, filtroArea); } catch { /* noop */ }
   }, [filtroArea]);
-  useEffect(() => colaGuardado.suscribir(setEstadoGuardado), []);
 
   // ============================================
   // NAVEGACIÓN MES/AÑO
@@ -1235,9 +1235,11 @@ const MobileRolView = ({
 
   // ---------- piezas compartidas ----------
   const indicadorGuardado = (() => {
-    const { pendientes, enviando, error } = estadoGuardado;
-    if (error && pendientes > 0) return { icono: CloudOff, texto: `${pendientes} sin guardar`, clase: 'bg-rose-500 text-white', titulo: error };
-    if (pendientes > 0 || enviando) return { icono: Loader2, texto: pendientes > 1 ? `Guardando ${pendientes}` : 'Guardando', clase: 'bg-white/20 text-white', girar: true, titulo: 'Enviando cambios al servidor' };
+    // Reposo: "Guardado" fijo. El spinner solo si tarda; el aviso solo si el
+    // servidor lleva un rato sin responder (antes cambiaba en cada toque).
+    const { fase } = guardadoVisible;
+    if (fase === 'error') return { icono: CloudOff, texto: 'Sin conexión', clase: 'bg-amber-400 text-amber-950', titulo: 'Sus cambios están a salvo en este equipo y se enviarán solos' };
+    if (fase === 'guardando') return { icono: Loader2, texto: 'Guardando', clase: 'bg-white/20 text-white', girar: true, titulo: 'Enviando cambios al servidor' };
     return { icono: Cloud, texto: 'Guardado', clase: 'bg-white/15 text-white/90', titulo: 'Todos los cambios estan guardados' };
   })();
   const IconoGuardado = indicadorGuardado.icono;
@@ -1517,13 +1519,13 @@ const MobileRolView = ({
         </div>
       )}
 
-      {!esVisualizador && estadoGuardado.error && estadoGuardado.pendientes > 0 && (
-        <div className="px-3 py-2.5 bg-rose-50 border-b border-rose-200 flex items-center gap-2">
-          <CloudOff className="w-4 h-4 text-rose-500 flex-shrink-0" />
-          <p className="text-[12px] text-rose-800 flex-1 leading-snug">
-            <strong>{estadoGuardado.pendientes} cambio(s) pendientes.</strong> {estadoGuardado.error} No se pierden: quedan en este equipo.
+      {!esVisualizador && guardadoVisible.fase === 'error' && (
+        <div className="px-3 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2">
+          <CloudOff className="w-4 h-4 text-amber-600 flex-shrink-0" />
+          <p className="text-[12px] text-amber-900 flex-1 leading-snug">
+            <strong>Sin conexión con el servidor.</strong> Sus cambios están a salvo en este equipo y se enviarán solos.
           </p>
-          <button onClick={() => colaGuardado.vaciar()} className="h-8 px-3 rounded-lg bg-rose-600 text-white text-[12px] font-bold flex-shrink-0">Reintentar</button>
+          <button onClick={() => colaGuardado.vaciar()} className="h-8 px-3 rounded-lg bg-amber-600 text-white text-[12px] font-bold flex-shrink-0">Reintentar</button>
         </div>
       )}
 
