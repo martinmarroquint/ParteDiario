@@ -34,14 +34,17 @@ def check(nombre, obtenido, esperado):
     print(f"[{'OK ' if ok else 'MAL'}] {nombre}: {obtenido!r}" + ("" if ok else f" (esperado {esperado!r})"))
 
 
+# UserService lee la hoja con get_range. Si Google falla sin copia previa,
+# get_range devuelve [] (la hoja real nunca esta vacia: tiene cabecera).
 class SheetsFallando:
-    async def find_rows(self, *a, **k):
-        raise RuntimeError("Google Sheets 429: cuota excedida")
+    async def get_range(self, *a, **k):
+        return []
 
 
 class SheetsSinUsuario:
-    async def find_rows(self, *a, **k):
-        return []
+    # Hoja leida bien (cabecera + otro usuario), pero sin el id buscado.
+    async def get_range(self, *a, **k):
+        return [["ID", "NOMBRE", "USUARIO"], ["1", "OTRA PERSONA", "87654321"]]
 
 
 def credencial(user_id):
