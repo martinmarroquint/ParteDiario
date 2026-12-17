@@ -52,7 +52,7 @@ const formatearFecha = (iso) => {
 /* ============================================================
    TARJETA
    ============================================================ */
-const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle, onProcesar, onCancelar }) => {
+const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle, onProcesar, onCancelar, soloLectura = false }) => {
   const meta = ESTADOS_META[s.estado] || ESTADOS_META[ESTADOS.PENDIENTE];
   const participantes = s.participantes || [];
   const cadena = s.cadena || [];
@@ -73,11 +73,11 @@ const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle
         <div className="min-w-0 flex-1">
           <p className="text-[14px] sm:text-[13px] font-bold text-slate-900 leading-tight truncate">{resumen}</p>
           <p className="text-[12px] text-slate-500 truncate mt-0.5">
-            {dias.length ? `Día${dias.length > 1 ? 's' : ''} ${dias.join(', ')} · ` : ''}{MESES[(s.mes || 1) - 1]} {s.anio} · #{s.id}
+            {dias.length ? `Día${dias.length > 1 ? 's' : ''} ${dias.join(', ')} · ` : ''}{MESES[(s.mes || 1) - 1]} {s.anio}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1 flex-shrink-0">
-          {s._puedeActuar
+          {s._puedeActuar && !soloLectura
             ? <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Te toca</span>
             : <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${meta.cls}`}>{meta.etiqueta}</span>}
           <ChevronDown className={`h-4 w-4 text-slate-300 transition-transform ${abierta ? 'rotate-180' : ''}`} aria-hidden="true" />
@@ -173,7 +173,7 @@ const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle
             </div>
           )}
 
-          {s.estado === ESTADOS.PENDIENTE && s._puedeActuar && (
+          {s.estado === ESTADOS.PENDIENTE && s._puedeActuar && !soloLectura && (
             <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
               <p className="text-[13px] font-semibold text-amber-900">
                 {esConformidad
@@ -205,13 +205,13 @@ const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle
             </div>
           )}
 
-          {s.estado === ESTADOS.PENDIENTE && !s._puedeActuar && paso && (
+          {s.estado === ESTADOS.PENDIENTE && (!s._puedeActuar || soloLectura) && paso && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] font-semibold text-amber-800">
               {paso.nivel === 0 ? `Esperando que ${paso.nombre} acepte el intercambio.` : `Esperando a ${paso.nombre} (${NIVEL_LABELS_APP[paso.nivel] || `nivel ${paso.nivel}`}).`}
             </p>
           )}
 
-          {s.estado === ESTADOS.PENDIENTE && s._esMia && (
+          {s.estado === ESTADOS.PENDIENTE && s._esMia && !soloLectura && (
             <div className="flex justify-end">
               <button type="button" onClick={() => onCancelar(s)} disabled={procesando}
                 className="h-10 px-3.5 rounded-xl border border-slate-200 text-[13px] font-bold text-red-600 hover:bg-red-50 flex items-center gap-1.5 disabled:opacity-50">
@@ -226,6 +226,10 @@ const Tarjeta = ({ s, abierta, observacion, setObservacion, procesando, onToggle
               {s.estado === ESTADOS.DESAPROBADO && ultimoRechazo?.observaciones && <p className="mt-0.5">{ultimoRechazo.observaciones}</p>}
             </div>
           )}
+
+          {/* Codigo de la solicitud (para seguimiento). Antes iba en la cabecera
+              como "#faa04c3e" y, cortado, parecia un codigo de color. */}
+          {s.id && <p className="text-right text-[11px] text-slate-400">Código de solicitud: <span className="font-mono font-semibold uppercase">{s.id}</span></p>}
         </div>
       )}
     </div>
@@ -242,6 +246,8 @@ const PESTANAS = [
   { k: ESTADOS.DESAPROBADO, label: 'Desaprobadas' },
   { k: ESTADOS.CANCELADO, label: 'Canceladas' },
 ];
+// Solo administrador: todas las solicitudes registradas, para ver.
+const PESTANA_TODAS = { k: 'TODAS', label: 'Todas' };
 
 const ModalSolicitudCambioTurno = ({
   isOpen, onClose,
@@ -259,6 +265,7 @@ const ModalSolicitudCambioTurno = ({
 
   const [vista, setVista] = useState('lista');
   const [lista, setLista] = useState([]);
+  const [todas, setTodas] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
@@ -272,11 +279,15 @@ const ModalSolicitudCambioTurno = ({
     setCargando(true);
     setError('');
     try {
-      const [rB, rM, rR] = await Promise.allSettled([
+      const admin = userRol === 4;
+      const [rB, rM, rR, rT] = await Promise.allSettled([
         apiClient.getBandejaSolicitudes(), apiClient.getSolicitudes(), apiClient.getRevisadasSolicitudes(),
+        // El administrador ve ademas TODAS las solicitudes (solo lectura).
+        admin ? apiClient.getTodasSolicitudes() : Promise.resolve({ solicitudes: [] }),
       ]);
       const val = (r) => (r.status === 'fulfilled' ? (r.value?.solicitudes || []) : []);
       const bandeja = val(rB), mias = val(rM), revisadas = val(rR);
+      setTodas([...val(rT)].sort((a, b) => String(b.creado_en || b.fecha_solicitud).localeCompare(String(a.creado_en || a.fecha_solicitud))));
       if (rB.status === 'rejected' && rM.status === 'rejected') {
         const msg = rB.reason?.message || rM.reason?.message || '';
         setError(/expirada|Sesi/i.test(msg) ? 'Sesión expirada. Refresque la página para volver a iniciar sesión.' : 'No se pudieron cargar las solicitudes. Intente de nuevo.');
@@ -395,9 +406,12 @@ const ModalSolicitudCambioTurno = ({
     [ESTADOS.APROBADO]: lista.filter(s => s.estado === ESTADOS.APROBADO),
     [ESTADOS.DESAPROBADO]: lista.filter(s => s.estado === ESTADOS.DESAPROBADO),
     [ESTADOS.CANCELADO]: lista.filter(s => s.estado === ESTADOS.CANCELADO),
+    TODAS: todas,
   };
-  const actual = grupos[tab] || [];
   const esAdmin = userRol === 4;
+  const pestanas = esAdmin ? [...PESTANAS, PESTANA_TODAS] : PESTANAS;
+  const actual = (tab === 'TODAS' && !esAdmin ? [] : grupos[tab]) || [];
+  const soloLectura = tab === 'TODAS';
   const puedeSolicitar = !esAdmin && userRol !== 6;
 
   return (
@@ -425,7 +439,7 @@ const ModalSolicitudCambioTurno = ({
     >
       <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur border-b border-slate-200 px-3 sm:px-5 py-2.5">
         <div className="flex gap-1.5 overflow-x-auto scrollbar-none" role="tablist">
-          {PESTANAS.map(p => {
+          {pestanas.map(p => {
             const n = grupos[p.k].length;
             const activo = tab === p.k;
             return (
@@ -463,12 +477,20 @@ const ModalSolicitudCambioTurno = ({
             {tab === 'TOCA' && <p className="text-[13px] text-slate-500 mt-1">Aquí aparecen las solicitudes que esperan tu validación.</p>}
           </div>
         ) : (
-          actual.map(s => (
-            <Tarjeta key={s.id} s={s} abierta={expandida === s.id}
+          <>
+          {soloLectura && (
+            <p className="flex items-start gap-1.5 rounded-xl bg-white border border-slate-200 px-3 py-2 text-[12px] text-slate-500">
+              <Info className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              Todas las solicitudes registradas ({actual.length}), solo para consulta. Para validar use "Te toca".
+            </p>
+          )}
+          {actual.map(s => (
+            <Tarjeta key={s.id} s={s} abierta={expandida === s.id} soloLectura={soloLectura}
               observacion={observacion} setObservacion={setObservacion} procesando={procesando}
               onToggle={() => { setExpandida(expandida === s.id ? null : s.id); setObservacion(''); setError(''); }}
               onProcesar={procesar} onCancelar={cancelarSolicitud} />
-          ))
+          ))}
+          </>
         )}
 
         <p className="flex items-start gap-1.5 pt-2 text-[12px] text-slate-400">

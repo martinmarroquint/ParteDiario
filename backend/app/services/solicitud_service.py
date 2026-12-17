@@ -333,6 +333,71 @@ class SolicitudService:
             return False
         return min(dias) <= _lima_hoy()
 
+    async def _resincronizar_cadena(self, solicitud: Solicitud) -> bool:
+        """Actualiza los pasos PENDIENTES de la cadena con los cargos actuales.
+
+        La cadena se arma al crear la solicitud. Si despues el administrador
+        revoca el cargo de un jefe (o lo desactiva, o asigna uno nuevo), la
+        solicitud seguia esperando a quien ya no es jefe. Aqui se rearma solo
+        lo que falta:
+          - los pasos ya aprobados quedan tal cual (son historial);
+          - la conformidad del compañero (nivel 0) pendiente se conserva;
+          - los jefes pendientes se recalculan desde USUARIOS_OCR, sin bajar
+            de nivel respecto a lo ya aprobado y sin repetir a quien ya aprobo;
+          - el Administrador sigue siendo el ultimo paso.
+        Devuelve True si la cadena cambio (y se guardo).
+        """
+        if solicitud.estado != ESTADO_PENDIENTE or not solicitud.cadena:
+            return False
+        idx = self._current_step_index(solicitud)
+        hechos = list(solicitud.cadena[:idx])
+        pendientes = list(solicitud.cadena[idx:])
+        conformidad = [p for p in pendientes if p.get("nivel") == 0]
+
+        solicitante = await self.user_service.get_user_by_id(int(solicitud.solicitante_id))
+        nivel_sol = max([r for r in ((solicitante.roles if solicitante else None) or []) if r in (1, 2, 3)], default=0)
+        # Conducto regular hacia arriba: no se vuelve a un nivel menor al ya aprobado.
+        niveles_hechos = [int(p.get("nivel") or 0) for p in hechos if p.get("nivel") in (1, 2, 3)]
+        nivel_minimo = max([nivel_sol] + [n - 1 for n in niveles_hechos])
+
+        nueva = await self._build_cadena_aprobacion(
+            solicitud.area_solicitante,
+            excluir_user_id=int(solicitud.solicitante_id),
+            excluir_nombre=(solicitud.solicitante_nombre or "").strip(),
+            incluir_admin=True,
+            nivel_minimo=nivel_minimo,
+        )
+        ya_estan = {int(p.get("user_id") or 0) for p in hechos + conformidad} - {0}
+        nueva = [p for p in nueva if int(p.get("user_id") or 0) not in ya_estan]
+        resto = conformidad + nueva
+
+        clave = lambda pasos: [(int(p.get("user_id") or 0), p.get("nivel")) for p in pasos]  # noqa: E731
+        if clave(resto) == clave(pendientes):
+            return False
+
+        quitados = [p.get("nombre") for p in pendientes if clave([p])[0] not in clave(resto)]
+        solicitud.cadena = hechos + resto
+        solicitud.nivel_actual = resto[0]["nivel"] if resto else 4
+        solicitud.actualizado_en = ahora_lima_iso()
+        await self._update_solicitud(solicitud)
+        logger.info(
+            f"Solicitud {solicitud.id}: cadena actualizada con los cargos vigentes"
+            + (f" (ya no estan: {', '.join(n for n in quitados if n)})" if quitados else "")
+        )
+        return True
+
+    async def _refrescar_pendiente(self, solicitud: Solicitud) -> bool:
+        """Al leer una solicitud pendiente: la cierra si vencio el plazo y, si
+        sigue vigente, alinea su cadena con los cargos actuales. Devuelve True
+        si quedo cerrada por plazo. Nunca lanza (no debe vaciar listados)."""
+        if await self._expirar_si_corresponde(solicitud):
+            return True
+        try:
+            await self._resincronizar_cadena(solicitud)
+        except Exception as e:
+            logger.warning(f"No se pudo actualizar la cadena de la solicitud {solicitud.id}: {e}")
+        return False
+
     async def _expirar_si_corresponde(self, solicitud: Solicitud) -> bool:
         """Cierra por plazo una solicitud que ya no puede aplicarse.
 
@@ -604,7 +669,7 @@ class SolicitudService:
         if not row:
             return None
         solicitud = self._row_to_solicitud(row)
-        await self._expirar_si_corresponde(solicitud)
+        await self._refrescar_pendiente(solicitud)
         return solicitud
 
     async def get_solicitudes_propias(self, user_id: int) -> list[Solicitud]:
@@ -617,7 +682,7 @@ class SolicitudService:
             sol = self._row_seguro(row)
             if not sol or sol.solicitante_id != user_id:
                 continue
-            await self._expirar_si_corresponde(sol)
+            await self._refrescar_pendiente(sol)
             result.append(sol)
         result.sort(key=self._orden, reverse=True)
         return result
@@ -649,7 +714,7 @@ class SolicitudService:
                 continue
             if sol.solicitante_id == user_id:
                 continue
-            if await self._expirar_si_corresponde(sol):
+            if await self._refrescar_pendiente(sol):
                 continue
             if self._puede_actuar(sol, user, suplencias):
                 result.append(sol)
@@ -668,10 +733,24 @@ class SolicitudService:
                 continue
             if any(int(h.get("aprobador_id") or 0) == int(user_id)
                    and h.get("accion") in ("APROBADO", "DESAPROBADO") for h in sol.historial):
-                await self._expirar_si_corresponde(sol)
+                await self._refrescar_pendiente(sol)
                 result.append(sol)
         result.sort(key=self._orden, reverse=True)
         return result[:100]
+
+    async def get_todas(self, limite: int = 500) -> list[Solicitud]:
+        """Todas las solicitudes registradas, solo lectura (administrador):
+        para ver quien usa el sistema y en que paso esta cada una."""
+        rows = await self.sheets.get_range(HOJA_SOLICITUDES)
+        result = []
+        for row in rows[1:] if rows else []:
+            sol = self._row_seguro(row)
+            if not sol:
+                continue
+            await self._refrescar_pendiente(sol)
+            result.append(sol)
+        result.sort(key=self._orden, reverse=True)
+        return result[:limite]
 
     async def get_estadisticas(self, user_id: int) -> SolicitudStats:
         """Count solicitudes by status for the current user."""

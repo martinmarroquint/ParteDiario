@@ -142,6 +142,19 @@ async def finalizar_suplencia(suplencia_id: str, current_user: User = Depends(ge
         raise HTTPException(status_code=503, detail=str(e))
 
 
+@router.get("/todas", response_model=SolicitudListResponse)
+async def get_todas(current_user: User = Depends(get_current_user)):
+    """Todas las solicitudes registradas, solo para ver (administrador)."""
+    if not _user_is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Solo el administrador ve todas las solicitudes")
+    try:
+        solicitudes = await solicitud_service.get_todas()
+        return SolicitudListResponse(solicitudes=solicitudes, total=len(solicitudes))
+    except Exception as e:
+        logger.exception(f"Error getting todas las solicitudes: {e}")
+        raise HTTPException(status_code=503, detail="No se pudieron leer las solicitudes. Intente de nuevo.")
+
+
 @router.get("/reporte-cambios")
 async def reporte_anual_cambios(
     anio: int = Query(..., ge=2020, le=2100),

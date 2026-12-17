@@ -234,6 +234,63 @@ async def main():
     s_visor.nivel_actual = 1
     check("el visualizador NO puede aprobar ningun paso", svc_visor._puede_actuar(s_visor, visor), False)
 
+    print("\n=== cargo REVOCADO con la solicitud en curso: la cadena se actualiza ===")
+    cab = ["id_usuario", "nombre_completo", "email", "usuario", "hash", "salt", "rol", "areas_json"]
+    antes = [
+        cab,
+        ["1", "SOLICITANTE UNO", "s@x", "1", "h", "s", "usuario", '["AREA DE PRUEBA"]'],
+        ["2", "JEFE AREA", "a@x", "2", "h", "s", "1", '["AREA DE PRUEBA"]'],
+        ["3", "JEFE DEPTO", "b@x", "3", "h", "s", "2", '["AREA DE PRUEBA"]'],
+        ["4", "JEFE DIVISION", "c@x", "4", "h", "s", "3", '["AREA DE PRUEBA"]'],
+    ]
+    svc_r = SolicitudService(FakeSheets(antes))
+    guardadas = []
+
+    async def _guardar(s):
+        guardadas.append([p["user_id"] for p in s.cadena])
+    svc_r._update_solicitud = _guardar
+
+    async def _usuario(uid):
+        return U(uid, "SOLICITANTE UNO", [0], ["AREA DE PRUEBA"])
+    svc_r.user_service.get_user_by_id = _usuario
+
+    c_orig = await svc_r._build_cadena_aprobacion("AREA DE PRUEBA", excluir_user_id=1, excluir_nombre="SOLICITANTE UNO")
+    check("cadena original", [p["user_id"] for p in c_orig], [2, 3, 4, 0])
+
+    # Ya aprobaron jefe de area y de departamento; se revoca al jefe de division.
+    s_r = sol([_lima_hoy().day + 3], list(c_orig), historial=[
+        {"accion": "APROBADO", "aprobador_id": 2, "nivel": 1},
+        {"accion": "APROBADO", "aprobador_id": 3, "nivel": 2},
+    ])
+    svc_r.sheets._usuarios = [cab] + [r for r in antes[1:] if r[0] != "4"] + [
+        ["4", "JEFE DIVISION", "c@x", "4", "h", "s", "usuario", '["AREA DE PRUEBA"]']]
+    cambio = await svc_r._resincronizar_cadena(s_r)
+    check("revocado: la cadena cambia", cambio, True)
+    check("revocado: pasa directo al administrador", [p["user_id"] for p in s_r.cadena], [2, 3, 0])
+    check("revocado: el paso actual es el admin", svc_r._paso_actual(s_r)["nivel"], 4)
+    check("revocado: se guardo en la hoja", guardadas[-1:], [[2, 3, 0]])
+    check("revocado: el ex jefe ya no puede aprobar",
+          svc_r._puede_actuar(s_r, U(4, "JEFE DIVISION", [0], ["AREA DE PRUEBA"])), False)
+    check("revocado: el admin si puede",
+          svc_r._puede_actuar(s_r, U(9, "ADMIN", [4], [])), True)
+
+    # Se nombra un NUEVO jefe de division: entra en el paso pendiente.
+    svc_r.sheets._usuarios = antes[:4] + [["5", "NUEVO DIVISION", "n@x", "5", "h", "s", "3", '["AREA DE PRUEBA"]']]
+    await svc_r._resincronizar_cadena(s_r)
+    check("nuevo jefe: entra antes del admin", [p["user_id"] for p in s_r.cadena], [2, 3, 5, 0])
+
+    # Sin cambios de cargos: no se reescribe la hoja.
+    n = len(guardadas)
+    check("sin cambios: no toca la cadena", await svc_r._resincronizar_cadena(s_r), False)
+    check("sin cambios: no escribe", len(guardadas), n)
+
+    # Un jefe de area nuevo NO hace retroceder una solicitud que ya paso ese nivel.
+    svc_r.sheets._usuarios = antes[:4] + [
+        ["5", "NUEVO DIVISION", "n@x", "5", "h", "s", "3", '["AREA DE PRUEBA"]'],
+        ["6", "OTRO JEFE AREA", "o@x", "6", "h", "s", "1", '["AREA DE PRUEBA"]']]
+    await svc_r._resincronizar_cadena(s_r)
+    check("no retrocede a un nivel ya aprobado", [p["user_id"] for p in s_r.cadena], [2, 3, 5, 0])
+
     fallos = RESULTADOS.count(False)
     print(f"\nRESULTADO: {len(RESULTADOS) - fallos}/{len(RESULTADOS)} pruebas OK")
     return 0 if fallos == 0 else 1

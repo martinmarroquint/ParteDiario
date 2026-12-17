@@ -486,6 +486,11 @@ class ApiClient {
     return this.get('/solicitudes/revisadas');
   }
 
+  /** Todas las solicitudes registradas, solo lectura (administrador). */
+  async getTodasSolicitudes() {
+    return this.get('/solicitudes/todas');
+  }
+
   // Encargados temporales de jefes (solo administrador)
   async getSuplencias() {
     return this.get('/solicitudes/suplencias/lista');
