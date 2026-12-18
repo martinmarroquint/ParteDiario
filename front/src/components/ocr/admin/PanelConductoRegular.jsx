@@ -33,14 +33,22 @@ const AsignarJefe = ({ area, usuarios, onAsignar, onCancelar, guardando }) => {
   const [nivel, setNivel] = useState(1);
   const [q, setQ] = useState('');
   const [elegido, setElegido] = useState(null);
+  // TODOS los usuarios del sistema (antes: maximo 30 y sin los jefes de otro
+  // nivel ni los desactivados). Solo se excluye al administrador y a quien ya
+  // tiene ESTE cargo en ESTA area. Los desactivados se ven pero no se eligen.
+  const todos = useMemo(() => usuarios
+    .filter(u => !u.roles.includes(4))
+    .filter(u => !(u.nivel === nivel && u.areas.some(a => norm(a) === norm(area))))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')), [usuarios, nivel, area]);
   const candidatos = useMemo(() => {
     const t = norm(q);
-    return usuarios
-      .filter(u => u.activo && !u.roles.includes(4) && (u.nivel === 0 || u.nivel === nivel))
-      .filter(u => !u.areas.some(a => norm(a) === norm(area)) || u.nivel !== nivel)
-      .filter(u => !t || norm(`${u.nombre} ${u.usuario}`).includes(t))
-      .slice(0, 30);
-  }, [usuarios, nivel, q, area]);
+    return t ? todos.filter(u => norm(`${u.nombre} ${u.usuario}`).includes(t)) : todos;
+  }, [todos, q]);
+  const describir = (u) => {
+    if (!u.activo) return 'Usuario desactivado: actívelo en "Personal y accesos" para asignarlo';
+    if (u.nivel) return `${ETIQUETA[u.nivel]} de ${u.areas.join(', ') || 'ninguna área'}${u.nivel !== nivel ? ' · cambiará de cargo' : ''}`;
+    return u.roles.includes(7) ? 'Dirección' : 'Sin jefatura';
+  };
   return (
     <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2.5">
       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Cargo">
@@ -63,18 +71,21 @@ const AsignarJefe = ({ area, usuarios, onAsignar, onCancelar, guardando }) => {
             <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar usuario por nombre o DNI"
               className={`${claseInput} !h-10 pl-9`} autoFocus />
           </div>
-          <ul className="mt-1.5 max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg bg-white border border-slate-200">
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            {candidatos.length} de {todos.length} usuarios. Solo aparecen personas con usuario en el sistema (deben ingresar para firmar);
+            si alguien no está, créele su usuario en "Personal y accesos".
+          </p>
+          <ul className="mt-1 max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-lg bg-white border border-slate-200">
             {candidatos.map(u => (
               <li key={u.user_id}>
-                <button type="button" onClick={() => setElegido(u)} className="w-full px-3 py-2 text-left hover:bg-slate-50">
-                  <span className="block text-[13px] font-semibold text-slate-800 truncate">{u.nombre}</span>
-                  <span className="block text-[11px] text-slate-500 truncate">
-                    {u.nivel ? `${ETIQUETA[u.nivel]} de ${u.areas.join(', ') || 'ninguna área'}` : 'Usuario sin jefatura'}
-                  </span>
+                <button type="button" disabled={!u.activo} onClick={() => setElegido(u)}
+                  className="w-full px-3 py-2 text-left hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+                  <span className="block text-[13px] font-semibold text-slate-800 truncate">{u.nombre}{u.usuario ? <span className="font-normal text-slate-400"> · {u.usuario}</span> : null}</span>
+                  <span className={`block text-[11px] truncate ${u.nivel && u.nivel !== nivel ? 'text-amber-700' : 'text-slate-500'}`}>{describir(u)}</span>
                 </button>
               </li>
             ))}
-            {!candidatos.length && <li className="px-3 py-3 text-[12px] text-slate-500">Sin coincidencias. Solo aparecen usuarios activos sin jefatura o que ya son {ETIQUETA[nivel]}.</li>}
+            {!candidatos.length && <li className="px-3 py-3 text-[12px] text-slate-500">Nadie coincide con "{q}". Pruebe con el apellido o el DNI.</li>}
           </ul>
         </div>
       )}
@@ -216,8 +227,14 @@ const PanelConductoRegular = ({ onCambio = null }) => {
   };
 
   const asignar = async (u, nivel, area) => {
+    // Cada usuario tiene UN nivel de jefatura: si ya era jefe de otro nivel,
+    // cambia de cargo y deja sus areas anteriores (se confirma antes).
+    if (u.nivel && u.nivel !== nivel && !window.confirm(
+      `${u.nombre} es ${ETIQUETA[u.nivel]} de ${u.areas.join(', ') || 'ninguna área'}.\n\n`
+      + `Si continúa, pasará a ser ${ETIQUETA[nivel]} de ${area} y dejará de ser ${ETIQUETA[u.nivel]} de sus áreas actuales. ¿Continuar?`)) {
+      return false;
+    }
     const areas = [...new Set([...(u.nivel === nivel ? u.areas : []), area])];
-    if (u.nivel && u.nivel !== nivel) return false;
     return guardar(u, { roles: rolesCon(u.roles, nivel), areas }, `${u.nombre} es ahora ${ETIQUETA[nivel]} de ${area}.`);
   };
 
