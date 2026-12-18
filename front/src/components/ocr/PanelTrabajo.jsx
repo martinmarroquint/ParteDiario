@@ -371,7 +371,7 @@ const PanelTrabajo = ({
   const puedeBandeja = true;
   // Solicitar un cambio no modifica el rol: lo aprueban los jefes.
   // El admin cambia el rol directamente; el lector solo consulta.
-  const puedeSolicitarCambio = !esAdmin && !esVisualizador;
+  const puedeSolicitarCambio = !esAdmin && (!esVisualizador || user?.puedeSolicitar === true);
   const puedeDescansoMedico = !areaEsConsulta;
   const puedeVacaciones = (esAdmin || esJefe) && !esVisualizador && !areaEsConsulta;
 

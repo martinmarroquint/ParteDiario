@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { CheckCircle2, Inbox, X } from 'lucide-react';
 import Login from '../components/ocr/auth/Login';
+import { normalizarUsuario } from '../components/ocr/sesionRol';
 import Diferido, { diferido, precargar } from '../components/ui/Diferido';
 // Carga diferida: cada dispositivo descarga solo SU vista (movil o PC) y cada
 // modal se descarga al abrirlo por primera vez.
@@ -61,21 +62,13 @@ const getStoredSession = () => {
     const userData = localStorage.getItem('ocr_user_data');
     const session = sessionStorage.getItem(STORAGE_SESION);
     if (!token || !userData) return null;
-    const user = JSON.parse(userData);
-    if (!user || !user.nombre) return null;
+    const guardado = JSON.parse(userData);
+    if (!guardado || !guardado.nombre) return null;
+    const user = guardado.roles && guardado.roles.length ? normalizarUsuario(guardado) : guardado;
     // Asegurar que los campos 'rol' y 'rol_principal' existan
-    if (user.roles && user.roles.length) {
-      const rolMap = { 0: 'usuario', 1: 'jefe_area', 2: 'jefe_departamento', 3: 'jefe_division', 4: 'admin', 5: 'tramite_documentario', 6: 'visualizador' };
-      // El visualizador (6) no debe tapar un rol de jefe si convive con el.
-      // Direccion (7) tampoco cuenta: ve el rol como visualizador y solo firma.
-      const rolesEfectivos = user.roles.filter(r => r !== 6 && r !== 7);
-      const maxRol = rolesEfectivos.length ? Math.max(...rolesEfectivos) : (user.roles.includes(6) || user.roles.includes(7) ? 6 : 0);
-      // Recalcular SIEMPRE desde `roles`: un rol cacheado viejo no debe mandar
-      // (es la causa de que un visualizador viera la vista de "usuario"/todo).
-      user.rol = rolMap[maxRol] || 'usuario';
-      user.rol_principal = maxRol;
-      if (!Array.isArray(user.areas)) user.areas = user.area ? [user.area] : [];
-    }
+    // El rol se recalcula SIEMPRE desde `roles` (normalizarUsuario): un rol
+    // cacheado viejo no debe mandar.
+    if (!Array.isArray(user.areas)) user.areas = user.area ? [user.area] : [];
     const sessionData = session ? JSON.parse(session) : null;
     return { user, sessionData };
   } catch {
@@ -102,7 +95,7 @@ const PanelOCRContent = () => {
   );
   const [responsable, setResponsable] = useState(initialSession?.user?.nombre || '');
   const [esAdmin, setEsAdmin] = useState(initialSession?.user?.rol === 'admin');
-  const [esTramite, setEsTramite] = useState(initialSession?.user?.rol === 'tramite_documentario');
+  const [esTramite, setEsTramite] = useState(!!initialSession?.user?.esTramite || initialSession?.user?.rol === 'tramite_documentario');
   const [esVisualizador, setEsVisualizador] = useState(initialSession?.user?.rol === 'visualizador');
   const [areas, setAreas] = useState([]);
   const [todoElPersonal, setTodoElPersonal] = useState([]);
@@ -164,22 +157,18 @@ const PanelOCRContent = () => {
       try {
         const result = await apiClient.get('/users/me', {}, { _skipAuthRedirect: true });
         if (result && result.roles) {
-      const rolMap = { 0: 'usuario', 1: 'jefe_area', 2: 'jefe_departamento', 3: 'jefe_division', 4: 'admin', 5: 'tramite_documentario', 6: 'visualizador' };
-          const rolesEfectivos = (result.roles || []).filter(r => r !== 6);
-          const maxRol = rolesEfectivos.length ? Math.max(...rolesEfectivos) : 6;
-          const freshUser = {
+          const freshUser = normalizarUsuario({
             ...result,
-            rol: rolMap[maxRol] || 'usuario',
-            rol_principal: maxRol,
-            area: result.areas?.[0] || result.area || '',
             requiereCambio: result.requiere_cambio_password || false,
-          };
+          });
+          const maxRol = freshUser.rol_principal;
           localStorage.setItem('ocr_user_data', JSON.stringify(freshUser));
           setUser(freshUser);
           setIsAdmin(maxRol === 4);
           setIsJefe([1, 2, 3].includes(maxRol));
           setIsUsuario(maxRol === 0);
           setEsVisualizador(maxRol === 6);
+          setEsTramite(!!freshUser.esTramite);
           // Cargar turnos dinámicos desde BD sheet (sesión restaurada)
           initTurnosDinamicos();
         }
@@ -249,7 +238,7 @@ const PanelOCRContent = () => {
   // ============================================================
   useEffect(() => {
     if (!isAuthenticated || !user) return;
-    const userAreas = user?.areas || (user?.area ? [user.area] : []);
+    const userAreas = user?.areas_propias || user?.areas || (user?.area ? [user.area] : []);
     if (userAreas.length === 0) return;
 
     const contarMesaPartes = async () => {
@@ -326,42 +315,22 @@ const PanelOCRContent = () => {
         if (result.success) {
           const userData = result.usuario || result.user;
 
-          // Mapear rol principal a string para compatibilidad
-          const rolMap = {
-            0: 'usuario',
-            1: 'jefe_area',
-            2: 'jefe_departamento',
-            3: 'jefe_division',
-            4: 'admin',
-            5: 'tramite_documentario',
-            6: 'visualizador'
-          };
-
-          const rolString = rolMap[userData.rol_principal] || 'usuario';
-
-          const rolesEfectivos = (userData.roles || []).filter(r => r !== 6);
-          const maxRol = userData.rol_principal || (rolesEfectivos.length ? Math.max(...rolesEfectivos) : 6);
-          const normalizedUser = {
-            ...userData,
-            rol: rolString,
-            rol_principal: maxRol,
-            area: userData.areas?.[0] || userData.area || '',
-            areas: userData.areas || (userData.area ? [userData.area] : []),
-            requiereCambio: false
-          };
+          // Rol de la vista calculado desde `roles` (incluye la potestad de lectura).
+          const normalizedUser = normalizarUsuario({ ...userData, requiereCambio: false });
+          const rp = normalizedUser.rol_principal;
 
           setUser(normalizedUser);
           setIsAuthenticated(true);
-          setIsAdmin(userData.rol_principal === 4);
-          setIsJefe([1, 2, 3].includes(userData.rol_principal));
-          setIsUsuario(userData.rol_principal === 0);
+          setIsAdmin(rp === 4);
+          setIsJefe([1, 2, 3].includes(rp));
+          setIsUsuario(rp === 0);
           setResponsable(userData.nombre);
-          setEsAdmin(userData.rol_principal === 4);
-          setEsTramite(userData.rol_principal === 5);
-          setEsVisualizador(userData.rol_principal === 6);
+          setEsAdmin(rp === 4);
+          setEsTramite(!!normalizedUser.esTramite);
+          setEsVisualizador(rp === 6);
 
-          if (userData.areas && userData.areas.length > 0) {
-            setAreaSeleccionada(userData.areas[0]);
+          if (normalizedUser.areas.length > 0) {
+            setAreaSeleccionada(normalizedUser.areas[0]);
           }
 
           // GUARDAR en localStorage para persistir recarga

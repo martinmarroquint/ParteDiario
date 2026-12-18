@@ -36,9 +36,14 @@ const ROLES_DISPONIBLES = [
 ];
 
 // Roles que trabajan con una lista de areas asignadas.
-const ROLES_CON_AREAS = ['jefe_area', 'jefe_departamento', 'jefe_division', 'visualizador'];
-// Roles que pueden tener, ademas, areas de SOLO CONSULTA (ver sin editar ni aprobar).
+const ROLES_CON_AREAS = ['jefe_area', 'jefe_departamento', 'jefe_division'];
 const ROLES_JEFE = ['jefe_area', 'jefe_departamento', 'jefe_division'];
+// Roles que pueden tener la potestad "ver otras areas (solo lectura)".
+// Jefes: se guarda en areas_consulta. Usuario base / tramite: ademas llevan la
+// marca 6 junto a su rol (vacio = todas las areas). Ya no es un rol aparte.
+const ROLES_POTESTAD_LECTURA = ['usuario', 'tramite_documentario', ...ROLES_JEFE];
+// "Visualizador" queda solo para mostrar cuentas antiguas; no se elige.
+const ROLES_ELEGIBLES = ROLES_DISPONIBLES.filter(r => r.value !== 'visualizador');
 
 const DESCRIPCION_ROL = {
   admin: 'Control total del sistema',
@@ -101,6 +106,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
     area: '',
     areas: [],  // Areas que gestiona (para jefe_area/depto/division)
     areasConsulta: [],  // Areas que solo puede ver (sin editar ni aprobar)
+    verOtras: false,    // Potestad: ver otras areas en solo lectura
     activo: true
   });
   const [mostrarPassword, setMostrarPassword] = useState(false);
@@ -161,6 +167,8 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
         const rolRaw = (u.roles && u.roles.length > 0) ? String(u.roles[0]) : '0';
         const primerRol = rolRaw.split(',')[0].trim();
         const rolStr = ROL_NUM_A_STRING[primerRol] || primerRol || 'usuario';
+        const rolesNum = String((u.roles || []).join(',')).split(',').map(r => Number(String(r).trim())).filter(n => !Number.isNaN(n));
+        const consultaU = Array.isArray(u.areas_consulta) ? u.areas_consulta : [];
 
         return {
           id: String(u.id),
@@ -170,6 +178,10 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
           password_hash: '',  // Never exposed by backend
           salt: '',           // Never exposed by backend
           rol: rolStr,
+          roles: rolesNum,
+          // Potestad de lectura: marca 6 junto a un rol base, o jefe con areas de consulta.
+          verOtras: (rolesNum.includes(6) && rolStr !== 'visualizador' && rolStr !== 'direccion')
+            || (ROLES_JEFE.includes(rolStr) && consultaU.length > 0),
           areas: Array.isArray(u.areas) ? u.areas : [],
           areas_consulta: Array.isArray(u.areas_consulta) ? u.areas_consulta : [],
           area: Array.isArray(u.areas) ? u.areas.join(',') : (u.areas || ''),
@@ -393,6 +405,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
       area: empleado.area,
       areas: [empleado.area],  // Default: solo su area
       areasConsulta: [],
+      verOtras: false,
       activo: true
     });
     setModalUsuario({ empleado, accion: 'crear' });
@@ -417,14 +430,19 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
       } catch { areasArr = []; }
     }
     
+    const consultaArr = Array.isArray(user.areas_consulta) ? [...user.areas_consulta] : [];
+    // Un visualizador antiguo se muestra como Usuario Base con la potestad
+    // encendida: sus areas pasan a ser las de consulta (vacio = todas).
+    const eraVisualizador = user.rol === 'visualizador';
     setFormData({
       nombre: empleado.nombre,
       usuario: user.usuario,
       password: '',
-      rol: user.rol,
+      rol: eraVisualizador ? 'usuario' : user.rol,
       area: empleado.area,
-      areas: areasArr,
-      areasConsulta: Array.isArray(user.areas_consulta) ? [...user.areas_consulta] : [],
+      areas: eraVisualizador ? [empleado.area].filter(Boolean) : areasArr,
+      areasConsulta: eraVisualizador ? areasArr : consultaArr,
+      verOtras: eraVisualizador || !!user.verOtras,
       activo: user.activo
     });
     setBusquedaConsulta('');
@@ -450,6 +468,10 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
         errors.areas = 'Selecciona al menos un area que gestione';
       }
     }
+    if (formData.verOtras && ROLES_JEFE.includes(formData.rol)
+      && !(formData.areasConsulta || []).filter(a => !(formData.areas || []).includes(a)).length) {
+      errors.consulta = 'Marca al menos un área para ver, o apaga el interruptor';
+    }
     setErroresForm(errors);
     return Object.keys(errors).length === 0;
   };
@@ -464,10 +486,14 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
       // Mapear rol string a numerico para el backend
       const ROL_MAP = { admin: 4, tramite_documentario: 5, jefe_division: 3, jefe_departamento: 2, jefe_area: 1, visualizador: 6, direccion: 7, usuario: 0 };
       const rolNumerico = ROL_MAP[formData.rol] || 0;
-      // Solo los jefes llevan areas de consulta, y nunca una que ya gestionan.
-      const areasConsulta = ROLES_JEFE.includes(formData.rol)
-        ? (formData.areasConsulta || []).filter(a => !(formData.areas || []).includes(a))
+      // Potestad "ver otras areas": areas de consulta (nunca una que ya gestiona).
+      const conPotestad = formData.verOtras && ROLES_POTESTAD_LECTURA.includes(formData.rol);
+      const areasConsulta = conPotestad
+        ? (formData.areasConsulta || []).filter(a => !ROLES_JEFE.includes(formData.rol) || !(formData.areas || []).includes(a))
         : [];
+      // Usuario base / tramite: la marca 6 activa la vista de lectura (sin
+      // areas marcadas = todas). Los jefes ya tienen esa vista.
+      const roles = conPotestad && !ROLES_JEFE.includes(formData.rol) ? [rolNumerico, 6] : [rolNumerico];
 
       if (modalUsuario.accion === 'crear') {
         const payload = {
@@ -477,8 +503,9 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
           correo: '',
           grado: modalUsuario.empleado?.grado || '',
           dni: formData.usuario,
-          roles: [rolNumerico],
-          areas: formData.areas || [],
+          roles,
+          // Direccion y admin ven todas las areas: no llevan areas propias.
+          areas: ['direccion', 'admin'].includes(formData.rol) ? [] : (formData.areas || []),
           areas_consulta: areasConsulta,
         };
 
@@ -496,8 +523,8 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
         const payload = {
           nombre: formData.nombre,
           correo: '',
-          roles: [rolNumerico],
-          areas: formData.areas || [],
+          roles,
+          areas: ['direccion', 'admin'].includes(formData.rol) ? [] : (formData.areas || []),
           areas_consulta: areasConsulta,
           activo: formData.activo,
         };
@@ -871,7 +898,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                             <>
                               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                                 <span className="px-2 py-1 rounded-lg bg-slate-100 text-[12px] font-mono font-semibold text-slate-700">{item.usuario.usuario}</span>
-                                <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol)}</span>
+                                <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol)}</span>{item.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}
                                 <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${item.usuario.activo ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>{item.usuario.activo ? 'Activo' : 'Inactivo'}</span>
                                 {areasU && areasU.length > 0 && <span className="text-[11px] text-slate-500 truncate max-w-full">Gestiona: {areasU.join(', ')}</span>}
                               </div>
@@ -939,7 +966,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className={`w-2 h-2 rounded-full flex-shrink-0 ${item.usuario.activo ? 'bg-emerald-500' : 'bg-red-400'}`} />
                                     <span className="text-[13px] font-mono font-semibold text-slate-700">{item.usuario.usuario}</span>
-                                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol).replace(' (solo lectura)', '')}</span>
+                                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol).replace(' (solo lectura)', '')}</span>{item.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}
                                     {!item.usuario.activo && <span className="text-[11px] font-bold text-red-600">Desactivado</span>}
                                   </div>
                                 ) : <span className="text-[12px] text-slate-400">{item.estado === 'BAJA' ? '—' : 'Sin acceso'}</span>}
@@ -1021,7 +1048,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className={`w-2.5 h-2.5 rounded-full ${fichaItem.usuario.activo ? 'bg-emerald-500' : 'bg-red-400'}`} />
                     <span className="text-[15px] font-mono font-bold text-slate-900">{fichaItem.usuario.usuario}</span>
-                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(fichaItem.usuario.rol)}`}>{getRolLabel(fichaItem.usuario.rol)}</span>
+                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(fichaItem.usuario.rol)}`}>{getRolLabel(fichaItem.usuario.rol)}</span>{fichaItem.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}
                     <span className={`text-[12px] font-bold ${fichaItem.usuario.activo ? 'text-emerald-700' : 'text-red-600'}`}>{fichaItem.usuario.activo ? 'Activo' : 'Desactivado'}</span>
                   </div>
                   {(() => {
@@ -1134,7 +1161,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
             <fieldset>
               <legend className={claseLabel}>Rol <span className="text-red-500">*</span></legend>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {ROLES_DISPONIBLES.map(rol => {
+                {ROLES_ELEGIBLES.map(rol => {
                   const activo = formData.rol === rol.value;
                   return (
                     <label key={rol.value}
@@ -1224,20 +1251,48 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
               </div>
             )}
 
-            {/* Areas de consulta (jefes): ver otras areas sin editarlas ni aprobar */}
-            {ROLES_JEFE.includes(formData.rol) && (() => {
+            {/* Direccion: ve todas las areas por su cargo (no se elige) */}
+            {formData.rol === 'direccion' && (
+              <div className="flex items-start gap-3 p-3 rounded-xl border border-sky-300 bg-sky-50/60">
+                <Eye className="w-5 h-5 text-sky-600 flex-shrink-0 mt-0.5" />
+                <span className="min-w-0">
+                  <span className="block text-[14px] font-bold text-slate-800">Ve todas las áreas</span>
+                  <span className="block text-[12px] text-slate-500">Por su cargo ve el rol de todas las áreas en solo lectura y firma las solicitudes de cualquier área. No hace falta marcar nada.</span>
+                </span>
+              </div>
+            )}
+
+            {/* Potestad: ver otras areas en solo lectura (cualquier rol salvo admin / Direccion) */}
+            {ROLES_POTESTAD_LECTURA.includes(formData.rol) && (
+              <label className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition ${formData.verOtras ? 'border-sky-400 bg-sky-50/60' : 'border-slate-200 bg-white'}`}>
+                <input type="checkbox" checked={!!formData.verOtras} className="sr-only"
+                  onChange={e => { setFormData({ ...formData, verOtras: e.target.checked }); setBusquedaConsulta(''); }} />
+                <span className={`relative w-12 h-7 rounded-full transition-colors flex-shrink-0 ${formData.verOtras ? 'bg-sky-500' : 'bg-slate-300'}`}>
+                  <span className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow transition-all ${formData.verOtras ? 'left-[22px]' : 'left-0.5'}`} />
+                </span>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-[14px] font-bold text-slate-800"><Eye className="w-4 h-4 text-sky-600" /> Puede ver otras áreas</span>
+                  <span className="block text-[12px] text-slate-500">Solo lectura: ve el rol de las áreas que marques, sin editarlas ni aprobar. Conserva su rol actual.</span>
+                </span>
+              </label>
+            )}
+            {ROLES_POTESTAD_LECTURA.includes(formData.rol) && formData.verOtras && (() => {
               const consulta = formData.areasConsulta || [];
-              const opciones = areasDisponibles.filter(a => !formData.areas.includes(a));
+              const esJefeForm = ROLES_JEFE.includes(formData.rol);
+              const opciones = esJefeForm ? areasDisponibles.filter(a => !formData.areas.includes(a)) : areasDisponibles;
               const visibles = opciones.filter(a => !busquedaConsulta || a.toLowerCase().includes(busquedaConsulta.toLowerCase()));
               return (
                 <div>
                   <p className={claseLabel}>
-                    Áreas de consulta (solo ver)
+                    Áreas que puede ver
                     <span className="normal-case font-semibold text-slate-400 tracking-normal"> · {consulta.length} elegida{consulta.length !== 1 ? 's' : ''}</span>
                   </p>
-                  <p className="text-[12px] text-slate-500 mb-2">
-                    Puede ver el rol y los reportes de estas áreas, pero no editarlas ni aprobar sus cambios.
-                  </p>
+                  {!esJefeForm && consulta.length === 0 && (
+                    <p className="text-[13px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-2">
+                      Sin áreas marcadas: verá <strong>todas las áreas</strong> en solo lectura.
+                    </p>
+                  )}
+                  {erroresForm.consulta && <p className="text-[13px] text-red-600 mb-2">{erroresForm.consulta}</p>}
                   <div className="relative mb-2">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                     <input type="search" value={busquedaConsulta} onChange={e => setBusquedaConsulta(e.target.value)} placeholder="Buscar área" className={`${claseInput} pl-10 bg-slate-50`} />
@@ -1257,9 +1312,9 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                       );
                     })}
                   </div>
-                  {consulta.filter(a => !formData.areas.includes(a)).length > 0 && (
+                  {consulta.filter(a => !esJefeForm || !formData.areas.includes(a)).length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {consulta.filter(a => !formData.areas.includes(a)).map(area => (
+                      {consulta.filter(a => !esJefeForm || !formData.areas.includes(a)).map(area => (
                         <span key={area} className="pl-2.5 pr-1 h-8 bg-sky-100 text-sky-800 rounded-full text-[12px] font-bold flex items-center gap-1">
                           {area}
                           <button type="button" onClick={() => setFormData({ ...formData, areasConsulta: consulta.filter(a => a !== area) })} aria-label={`Quitar ${area}`}

@@ -508,7 +508,9 @@ const ModalSolicitudCambioTurno = ({
   const pestanas = esAdmin ? [...PESTANAS, PESTANA_TODAS] : PESTANAS;
   const actual = (tab === 'TODAS' && !esAdmin ? [] : grupos[tab]) || [];
   const soloLectura = tab === 'TODAS';
-  const puedeSolicitar = !esAdmin && userRol !== 6;
+  // El lector puro solo consulta; con la potestad de "ver otras areas" sobre
+  // su rol de usuario sigue pidiendo sus cambios.
+  const puedeSolicitar = !esAdmin && (userRol !== 6 || storedUser?.puedeSolicitar === true);
 
   return (
     <ModalBase

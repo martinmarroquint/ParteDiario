@@ -630,7 +630,10 @@ class SolicitudService:
                 "El administrador modifica el rol directamente desde el panel; "
                 "no necesita registrar una solicitud."
             )
-        if any(r == 6 for r in (user.roles or [])) and not any(r in (0, 1, 2, 3) for r in user.roles):
+        # Solo lectura = SOLO visualizador / Direccion. La potestad "ver otras
+        # areas" (6 junto al rol de la persona) no le quita pedir sus cambios.
+        roles_u = user.roles or []
+        if roles_u and all(r in (6, 7) for r in roles_u):
             raise ValueError("Un usuario de solo lectura no puede registrar solicitudes")
 
         await self._validar_sin_duplicados(data)
