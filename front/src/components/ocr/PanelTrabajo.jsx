@@ -372,7 +372,9 @@ const PanelTrabajo = ({
   // Solicitar un cambio no modifica el rol: lo aprueban los jefes.
   // El admin cambia el rol directamente; el lector solo consulta.
   const puedeSolicitarCambio = !esAdmin && (!esVisualizador || user?.puedeSolicitar === true);
-  const puedeDescansoMedico = !areaEsConsulta;
+  // Direccion solo visualiza: tampoco registra descansos medicos.
+  const esDireccion = (user?.roles || []).map(Number).includes(7);
+  const puedeDescansoMedico = !areaEsConsulta && !esDireccion;
   const puedeVacaciones = (esAdmin || esJefe) && !esVisualizador && !areaEsConsulta;
 
   // El visualizador siempre ve el rol como "abierto" (solo consulta): asi

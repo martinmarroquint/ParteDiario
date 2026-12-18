@@ -25,7 +25,7 @@ from typing import Optional, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app.middleware.auth import get_current_user
+from app.middleware.auth import get_current_user, es_solo_direccion
 from app.models.user import User
 from app.services.sheets_service import GoogleSheetsService
 from app.utils.hojas import es_hoja_mes
@@ -73,6 +73,9 @@ def _es_descanso(valor: Any) -> bool:
 
 def _acciones_permitidas(user: User) -> set[str]:
     roles = set(user.roles or [])
+    # Direccion solo visualiza: no escribe en el rol (ni descanso medico).
+    if es_solo_direccion(user):
+        return {"obtenerHeartbeat"}
     if 4 in roles:
         return _ACCIONES_ADMIN
     if 3 in roles:

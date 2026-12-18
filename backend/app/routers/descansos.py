@@ -9,7 +9,7 @@ from app.models.descanso import (
 )
 from app.services.descanso_service import DescansoService
 from app.services.sheets_service import GoogleSheetsService
-from app.middleware.auth import get_current_user, require_jefe_or_admin
+from app.middleware.auth import get_current_user, require_jefe_or_admin, es_solo_direccion
 from app.models.user import User
 from app.services.meses_anio import leer_meses_del_anio
 from app.services.reporte_descansos import calcular_descansos
@@ -92,6 +92,8 @@ async def registrar_descanso(
     current_user: User = Depends(get_current_user)
 ):
     """Register a medical rest (any authenticated user, incluido el visor)."""
+    if es_solo_direccion(current_user):
+        raise HTTPException(status_code=403, detail="Dirección solo visualiza: no registra descansos médicos")
     try:
         descanso = await descanso_service.registrar_descanso(current_user.id, data)
         return DescansoMedicoResponse(descanso=descanso)
@@ -111,6 +113,8 @@ async def registrar_descanso_en_rol(
     autenticado, incluido el visor). Si algo falla, devuelve el error en vez
     de dar por registrado lo que no se guardo.
     """
+    if es_solo_direccion(current_user):
+        raise HTTPException(status_code=403, detail="Dirección solo visualiza: no registra descansos médicos")
     try:
         return await descanso_service.registrar_en_rol(
             data, responsable=current_user.nombre or f"user {current_user.id}"

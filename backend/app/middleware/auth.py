@@ -109,6 +109,13 @@ async def require_jefe_or_admin(current_user: User = Depends(get_current_user)) 
     return current_user
 
 
+def es_solo_direccion(user) -> bool:
+    """Direccion sin otro cargo operativo: solo visualiza el rol y firma
+    solicitudes; no modifica nada (ni descansos medicos)."""
+    roles = set(user.roles or [])
+    return 7 in roles and not (roles & {0, 1, 2, 3, 4, 5})
+
+
 async def require_escritura(current_user: User = Depends(get_current_user)) -> User:
     """Dependency for endpoints that WRITE data.
 
