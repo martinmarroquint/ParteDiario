@@ -12,6 +12,7 @@ import {
   leerEstadosDelMes, areaBloqueadaEn,
   ordenarPersonalPorGrado, esPersonalCivil, soloHojasMes, guardarHojaPreferida,
   hojaDelMesActual, nombreHoja, mesDeHoja, anioDeHoja, codigoATexto,
+  esSinServicio,
 } from './constantes';
 import Encabezado from './Encabezado';
 import TablaRol from './TablaRol';
@@ -306,7 +307,11 @@ const PanelTrabajo = ({
   }, [todasLasAreas, esVisualizador, areasVisibles]);
 
   // Personal filtrado según rol y área seleccionada
-  const personalFiltradoPorRol = useMemo(() => {
+  const personalFiltradoPorRol = useMemo(() => filtrarPorRol().filter(p => !esSinServicio(p.area)),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [esAdmin, esVisualizador, esJefe, esUsuario, personal, areaSeleccionadaAdmin, areaSeleccionadaJefe, areaAsignada, user, vistaPropia, areasVisibles]);
+  // Dado de baja / liberado (SIN_SERVICIO): no aparece en ningun rol.
+  function filtrarPorRol() {
     if (esAdmin) {
       // Admin: si areaSeleccionadaAdmin es 'TODAS' o null, mostrar todo
       if (!areaSeleccionadaAdmin || areaSeleccionadaAdmin === 'TODAS') {
@@ -333,7 +338,7 @@ const PanelTrabajo = ({
       return personal.filter(p => (p.nombre || '').toLowerCase().trim() === nombreUser);
     }
     return personal;
-  }, [esAdmin, esVisualizador, esJefe, esUsuario, personal, areaSeleccionadaAdmin, areaSeleccionadaJefe, areaAsignada, user, vistaPropia, areasVisibles]);
+  }
 
   const personalFiltrado = useMemo(() => {
     // Si no hay busqueda, devolver directamente (ya esta ordenado)
@@ -374,10 +379,9 @@ const PanelTrabajo = ({
   // Solicitar un cambio no modifica el rol: lo aprueban los jefes.
   // El admin cambia el rol directamente; el lector solo consulta.
   const puedeSolicitarCambio = !esAdmin && (!esVisualizador || user?.puedeSolicitar === true);
-  // Descanso medico: cualquier usuario lo registra (el backend lo permite a
-  // todos), aunque este viendo un area de consulta. Solo Direccion sin cargo
-  // operativo no registra (solo visualiza).
-  const puedeDescansoMedico = !esSoloDireccion(user);
+  // Descanso medico: solo jefes (y Direccion en modo gestion) y el admin.
+  // Usuarios y lectores no lo registran.
+  const puedeDescansoMedico = (esAdmin || esJefe) && !esVisualizador && !esSoloDireccion(user);
   const puedeVacaciones = (esAdmin || esJefe) && !esVisualizador && !areaEsConsulta;
 
   // El visualizador siempre ve el rol como "abierto" (solo consulta): asi
@@ -1761,7 +1765,7 @@ const PanelTrabajo = ({
           userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
           userAreas={user?.areas || []}
           personal={personal}
-          companeros={todoElPersonal}
+          companeros={todoElPersonal.filter(p => !esSinServicio(p.area))}
           turnosMap={turnos}
           turnosTexto={turnosTexto}
         />

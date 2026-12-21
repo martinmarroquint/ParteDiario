@@ -37,6 +37,7 @@ import {
   ordenarPersonalPorGrado, esPersonalCivil, soloHojasMes, hojaInicialParaArea,
   hojaDelMesActual, nombreHoja, parseHoja, aniosDeHojas, mesesDeAnio,
   hojaVecina, codigoATexto,
+  esSinServicio,
 } from './constantes';
 import { colaGuardado } from './services/colaGuardado';
 import { useGuardadoVisible } from './services/useGuardadoVisible';
@@ -211,8 +212,8 @@ const MobileRolView = ({
   const [mostrarSaldo, setMostrarSaldo] = useState(false);
   const [mostrarDescansos, setMostrarDescansos] = useState(false);
   const [mostrarRancho, setMostrarRancho] = useState(false);
-  // Descanso medico: todos lo registran, salvo Direccion sin cargo operativo.
-  const puedeDescansoMedico = !esSoloDireccion(user);
+  // Descanso medico: solo jefes (y Direccion en modo gestion) y el admin.
+  const puedeDescansoMedico = (esAdmin || esJefe) && !esVisualizador && !esSoloDireccion(user);
   const [mostrarCambios, setMostrarCambios] = useState(false);
   const [mostrarBorrador, setMostrarBorrador] = useState(false);
   const [confirmarIncompleto, avisoIncompleto] = useConfirmarRolIncompleto();
@@ -503,15 +504,17 @@ const MobileRolView = ({
       const asignadas = [...(user?.areas || []), ...(esVisualizador ? (user?.areas_consulta || []) : [])].filter(Boolean).map(a => a.trim().toUpperCase());
       const filtrados = todos.filter((emp) => {
         const af = emp.area;
+        // Dado de baja / liberado (SIN_SERVICIO): no aparece en ningun rol.
+        if (esSinServicio(af)) return false;
         if (esAdmin) return true;
         if (esVisualizador) {
           // Lector: sus areas asignadas (sin areas = todo) + su propia fila.
-          return (asignadas.length === 0 || asignadas.includes(af.toUpperCase()) || af === 'SIN_SERVICIO')
+          return (asignadas.length === 0 || asignadas.includes(af.toUpperCase()))
             || esFilaPropia(emp, user);
         }
-        if (esJefe) return af === areaAsignada || af === 'SIN_SERVICIO' || esFilaPropia(emp, user);
+        if (esJefe) return af === areaAsignada || esFilaPropia(emp, user);
         if (esUsuario && user) return esFilaPropia(emp, user); // DNI primero, luego nombre
-        return af === areaAsignada || af === 'SIN_SERVICIO';
+        return af === areaAsignada;
       });
 
       // Verificar si el área está bloqueada
@@ -1484,7 +1487,7 @@ const MobileRolView = ({
             userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
             userAreas={user?.areas || []}
             personal={personal}
-            companeros={todoElPersonal}
+            companeros={todoElPersonal.filter(p => !esSinServicio(p.area))}
             turnosMap={turnos}
             turnosTexto={turnosTexto}
           />
@@ -1726,10 +1729,10 @@ const MobileRolView = ({
               </>
             ) : (
               <>
-                <button onClick={() => setModalDescansoAbierto(true)}
+                {puedeDescansoMedico && <button onClick={() => setModalDescansoAbierto(true)}
                   className="flex-1 h-12 rounded-2xl bg-sky-50 text-sky-700 text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
                   <Stethoscope className="w-4 h-4" /> Descanso
-                </button>
+                </button>}
                 {/* Admin: valida solicitudes (bandeja). Los demas: solicitan. */}
                 <button onClick={() => { setVistaInicialSolicitud(esAdmin ? 'lista' : 'registro'); setModalSolicitudAbierto(true); }}
                   className="relative flex-1 h-12 rounded-2xl bg-slate-100 text-slate-700 text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
@@ -1849,7 +1852,7 @@ const MobileRolView = ({
           userRol={user?.rol_principal ?? (user?.roles?.length ? Math.max(...user.roles) : 0)}
           userAreas={user?.areas || []}
           personal={personal}
-          companeros={todoElPersonal}
+          companeros={todoElPersonal.filter(p => !esSinServicio(p.area))}
           turnosMap={turnos}
           turnosTexto={turnosTexto}
         />

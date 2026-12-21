@@ -56,6 +56,8 @@ export function listaRancho(filas, dia) {
   (filas || []).forEach((f) => {
     if (!f) return;
     const grado = f[1] ?? '';
+    // Dado de baja (SIN_SERVICIO): no va en el rancho aunque su fila guarde turnos.
+    if (String(f[3] ?? '').trim().toUpperCase().split(' ').join('_') === 'SIN_SERVICIO') return;
     const turno = f[colDia] ?? '';
     if (!SET_TURNOS.has(turno)) return;
     if (SET_EXCLUIDOS.has(grado)) return;

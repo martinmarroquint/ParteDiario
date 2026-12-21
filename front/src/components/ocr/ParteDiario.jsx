@@ -10,7 +10,7 @@ import '../../utils/polyfillPdf';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { X, Calendar, ChevronLeft, ChevronRight, Loader2, AlertTriangle, FileDown } from 'lucide-react';
 import { PDFDownloadLink, Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
-import { COLOR_PRIMARIO, TURNO_MAP, MESES, obtenerCodigoArea, ANIOS, readSheet, nombreHoja, getSheetMetadata, soloHojasMes, aniosDeHojas, mesesDeAnio } from './constantes';
+import { esSinServicio, COLOR_PRIMARIO, TURNO_MAP, MESES, obtenerCodigoArea, ANIOS, readSheet, nombreHoja, getSheetMetadata, soloHojasMes, aniosDeHojas, mesesDeAnio } from './constantes';
 import { ahoraLima } from '../../utils/fechaLima';
 
 // ============================================
@@ -305,6 +305,7 @@ const ParteDiario = ({ isOpen, onClose, todasLasAreas }) => {
       const todos = []; const tObj = {};
       for (let i = 1; i < rows.length; i++) {
         const cols = rows[i]; if (!cols || cols.length < 3) continue;
+        if (esSinServicio(cols[3])) continue; // dado de baja: no figura en el parte
         const emp = { id: i, fila: i + 1, dni: (cols[0]||'').trim(), grado: (cols[1]||'').trim(), nombre: (cols[2]||'').trim(), area: (cols[3]||'').trim(), celular: (cols[4]||'').trim() };
         todos.push(emp);
         const te = {};

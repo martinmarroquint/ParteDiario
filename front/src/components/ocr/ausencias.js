@@ -2,7 +2,7 @@
 // Vacaciones y descanso medico: se deducen del turno de cada dia en el rol.
 // Vacaciones incluye "PERMISO A CUENTA DE VACACIONES" (igual que el parte diario).
 
-import { valorACodigo } from './constantes';
+import { valorACodigo, esSinServicio } from './constantes';
 
 export const TIPOS_AUSENCIA = [
   { k: 'VAC', label: 'Vacaciones', codigos: ['V', 'PCV'], color: '#FF0000', suave: 'bg-red-50 text-red-700 border-red-200' },
@@ -55,6 +55,7 @@ const claveArea = (a) => String(a || '').trim().toUpperCase();
  *  - usuario comun: ninguna (null => no se muestra el modulo)
  */
 export const personalAusenciasVisible = (personal = [], { esAdmin = false, esJefe = false, esVisualizador = false, user = null } = {}) => {
+  personal = personal.filter(p => !esSinServicio(p.area));
   if (esAdmin) return personal;
   if (!esJefe && !esVisualizador) return null;
   const mias = new Set([...(user?.areas || []), ...(user?.areas_consulta || [])].map(claveArea).filter(Boolean));

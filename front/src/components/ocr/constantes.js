@@ -110,6 +110,13 @@ TURNOS.forEach(t => { NOMBRE_A_CODIGO[t.nombre] = t.codigo; });
 // variante (p. ej. 'CUMPLEAÑOS 🥳' frente a 'CUMPLEAÑOS 🥳🥳🥳🥳').
 const NOMBRES_RESPALDO = Object.fromEntries(TURNOS_BASE.map(t => [t.nombre, t.codigo]));
 
+/**
+ * Persona dada de baja o liberada de su area: en la hoja del mes figura con
+ * area SIN_SERVICIO. No debe aparecer en ningun rol, parte ni listado.
+ */
+export const esSinServicio = (area) =>
+  String(area || '').trim().toUpperCase().split(' ').join('_') === 'SIN_SERVICIO';
+
 /** Texto de una celda de la hoja ("MAÑANA", "M", "🎂 CUMPLEAÑOS") -> codigo del turno. */
 export const valorACodigo = (valor) => {
   const val = String(valor || '').trim();

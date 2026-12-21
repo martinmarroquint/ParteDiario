@@ -27,7 +27,7 @@ const ModalSolicitudCambioTurno = diferido(() => import('../components/ocr/Modal
 const PanelAdminUsuariosOCR = diferido(() => import('../components/ocr/admin/PanelAdminUsuariosOCR'));
 const MesaDePartes = diferido(() => import('../components/mesapartes/MesaDePartes'));
 const GuidedTour = diferido(() => import('../components/ocr/tour/GuidedTour'));
-import { DEFAULT_GOOGLE_CONFIG, hojaDelMesActual, nombreHoja, mesActual as mesActualFn, anioActual as anioActualFn, initTurnosDinamicos, postToAppsScript, readSheet, getSheetMetadata } from '../components/ocr/constantes';
+import { DEFAULT_GOOGLE_CONFIG, hojaDelMesActual, nombreHoja, mesActual as mesActualFn, anioActual as anioActualFn, initTurnosDinamicos, postToAppsScript, readSheet, getSheetMetadata, esSinServicio } from '../components/ocr/constantes';
 import { apiClient } from '../components/ocr/services/apiClient';
 import { authService } from '../components/ocr/services/authService';
 import { shouldShowTour, resetTour } from '../components/ocr/tour/TourSteps';
@@ -483,7 +483,7 @@ const PanelOCRContent = () => {
           id: i + 1, fila: i + 2,
           dni: (r[0] || '').trim(), grado: (r[1] || '').trim(),
           nombre: (r[2] || '').trim(), area: (r[3] || '').trim()
-        })));
+        })).filter(p => !esSinServicio(p.area)));  // dados de baja: fuera de los listados
 
         const medicos = rows.slice(1)
           .filter(r => r[4] === 'TRUE' || r[4] === true)
