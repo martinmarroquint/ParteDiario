@@ -280,7 +280,6 @@ const Encabezado = ({
   onTrasladarSeleccionados = null,
   onRegistrarDescanso,
   onExoneracion = null,           // jefes y admin: registrar exoneracion de esfuerzo fisico
-  onReporteExoneraciones = null,  // jefes, admin y lectores: reporte anual
   onAbrirAdminUsuarios = null,
   onAbrirMesaPartes = null,
   esVisualizador = false,
@@ -772,10 +771,6 @@ const Encabezado = ({
               onExoneracion && {
                 id: 'exoneracion', texto: 'Exoneración de esfuerzo físico', detalle: 'Registrar inicio y término',
                 icono: ShieldAlert, color: 'bg-amber-50 text-amber-700', onClick: onExoneracion,
-              },
-              onReporteExoneraciones && {
-                id: 'reporte-exo', texto: 'Exoneraciones del año', detalle: 'Cuántas y cuántos días por persona',
-                icono: ShieldAlert, color: 'bg-amber-50 text-amber-700', onClick: onReporteExoneraciones,
               },
               {
                 id: 'parte', texto: 'Parte diario', detalle: 'Quién está de turno hoy',

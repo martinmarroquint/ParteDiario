@@ -4,7 +4,7 @@
 // Abre el parte diario o el reporte de vacaciones/descansos del mes.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ShieldCheck, ChevronRight, ChevronDown, Umbrella, CalendarCheck, Stethoscope, GitCompare, BarChart3 } from 'lucide-react';
+import { ShieldCheck, ChevronRight, ChevronDown, Umbrella, CalendarCheck, Stethoscope, GitCompare, BarChart3, ShieldAlert } from 'lucide-react';
 import { personasDeGuardia, ETIQUETA_GUARDIA } from './guardia';
 import { ausentesDelDia, TIPOS_AUSENCIA } from './ausencias';
 import Diferido, { diferido } from '../ui/Diferido';
@@ -15,6 +15,7 @@ const ModalAusencias = diferido(() => import('./ModalAusencias'));
 const ModalSaldoVacaciones = diferido(() => import('./SaldoVacaciones'));
 const ModalReporteDescansos = diferido(() => import('./ReporteDescansos'));
 const ModalReporteCambios = diferido(() => import('./ReporteCambios'));
+const ModalReporteExoneraciones = diferido(() => import('./ReporteExoneraciones'));
 
 // Desplegable con los reportes anuales (antes eran tres botones sueltos que
 // ocupaban casi toda la franja).
@@ -63,6 +64,7 @@ const FranjaGuardiaWeb = ({ personal = [], personalAusencias = null, verTodasAre
   const [saldoAbierto, setSaldoAbierto] = useState(false);
   const [descansosAbierto, setDescansosAbierto] = useState(false);
   const [cambiosAbierto, setCambiosAbierto] = useState(false);
+  const [exoAbierto, setExoAbierto] = useState(false);
 
   // Rueda del mouse sobre los nombres de la guardia: desplaza de lado.
   // Solo intercepta mientras queda recorrido; en el borde la rueda vuelve a
@@ -161,12 +163,16 @@ const FranjaGuardiaWeb = ({ personal = [], personalAusencias = null, verTodasAre
           { id: 'saldo', icono: CalendarCheck, texto: `Vacaciones ${anio}`, detalle: 'Saldo anual: 30 días por persona', onClick: () => setSaldoAbierto(true) },
           ...(puedeReportes ? [
             { id: 'descansos', icono: Stethoscope, texto: `Descansos médicos ${anio}`, detalle: 'Días y episodios por persona', onClick: () => setDescansosAbierto(true) },
+            { id: 'exoneraciones', icono: ShieldAlert, texto: `Exoneraciones ${anio}`, detalle: 'Esfuerzo físico: veces y días por persona', onClick: () => setExoAbierto(true) },
             { id: 'cambios', icono: GitCompare, texto: `Cambios de turno ${anio}`, detalle: 'Cambios aprobados por persona', onClick: () => setCambiosAbierto(true) },
           ] : []),
         ]} />}
       </div>
       <Diferido abierto={cambiosAbierto}>
         <ModalReporteCambios isOpen={cambiosAbierto} onClose={() => setCambiosAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />
+      </Diferido>
+      <Diferido abierto={exoAbierto}>
+        <ModalReporteExoneraciones isOpen={exoAbierto} onClose={() => setExoAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />
       </Diferido>
       <Diferido abierto={descansosAbierto}>
         <ModalReporteDescansos isOpen={descansosAbierto} onClose={() => setDescansosAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />

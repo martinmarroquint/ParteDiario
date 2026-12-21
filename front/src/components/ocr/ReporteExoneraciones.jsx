@@ -22,9 +22,9 @@ const diasEnAnio = (e, anio) => {
   return Math.round((Date.UTC(a2, m2 - 1, d2) - Date.UTC(a1, m1 - 1, d1)) / 86400000) + 1;
 };
 
-const ReporteExoneraciones = ({ isOpen, onClose, anio }) => {
+const ReporteExoneraciones = ({ isOpen, onClose, anio, areaInicial = '' }) => {
   const { exoneraciones } = useExoneraciones(isOpen ? anio : null);
-  const [area, setArea] = useState('TODAS');
+  const [area, setArea] = useState(areaInicial && areaInicial !== 'TODAS' ? areaInicial : 'TODAS');
   const [q, setQ] = useState('');
   const [abierta, setAbierta] = useState(null);
 
@@ -43,7 +43,7 @@ const ReporteExoneraciones = ({ isOpen, onClose, anio }) => {
     return [...mapa.values()].sort((a, b) => b.dias - a.dias || a.nombre.localeCompare(b.nombre));
   }, [exoneraciones, anio]);
 
-  const areas = useMemo(() => [...new Set(personas.map(p => p.area).filter(Boolean))].sort(), [personas]);
+  const areas = useMemo(() => [...new Set([...personas.map(p => p.area), area !== 'TODAS' ? area : ''].filter(Boolean))].sort(), [personas, area]);
   const filtradas = personas.filter(p =>
     (area === 'TODAS' || p.area === area) &&
     (!q.trim() || normNombre(p.nombre).includes(normNombre(q))));
