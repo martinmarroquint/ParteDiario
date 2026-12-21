@@ -12,6 +12,7 @@ import { X, Calendar, ChevronLeft, ChevronRight, Loader2, AlertTriangle, FileDow
 import { PDFDownloadLink, Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
 import { esSinServicio, COLOR_PRIMARIO, TURNO_MAP, MESES, obtenerCodigoArea, ANIOS, readSheet, nombreHoja, getSheetMetadata, soloHojasMes, aniosDeHojas, mesesDeAnio } from './constantes';
 import { ahoraLima } from '../../utils/fechaLima';
+import { useExoneraciones, exoneracionesEnFecha, esDePersona, fechaISO } from './services/exoneraciones';
 
 // ============================================
 // TIPOS DE GRADO PARA RESUMEN
@@ -105,7 +106,7 @@ const pdfStyles = StyleSheet.create({
 // ============================================
 // DOCUMENTO PDF
 // ============================================
-const ParteDiarioPDF = ({ personal, turnos, diaSeleccionado, fechaFormateada }) => {
+const ParteDiarioPDF = ({ personal, turnos, diaSeleccionado, fechaFormateada, exonerados = new Set() }) => {
   const resumen = useMemo(() => {
     const categorias = { OFICIALES_ARMAS: 0, OFICIALES_SERVICIOS: 0, SUBOFICIALES_ARMAS: 0, SUBOFICIALES_SERVICIOS: 0, CIVIL: 0 };
     const descansos = { OFICIALES_ARMAS: 0, OFICIALES_SERVICIOS: 0, SUBOFICIALES_ARMAS: 0, SUBOFICIALES_SERVICIOS: 0, CIVIL: 0 };
@@ -201,7 +202,7 @@ const ParteDiarioPDF = ({ personal, turnos, diaSeleccionado, fechaFormateada }) 
                 <View style={pdfStyles.cellNum}><Text>{idx + 1}</Text></View>
                 <View style={pdfStyles.cellCodigo}><Text>{codigoArea || '-'}</Text></View>
                 <View style={pdfStyles.cellGrado}><Text style={esDescanso ? pdfStyles.descanso : {}}>{emp.grado || '-'}</Text></View>
-                <View style={pdfStyles.cellNombre}><Text style={esDescanso ? pdfStyles.descanso : {}}>{emp.nombre || '-'}</Text></View>
+                <View style={pdfStyles.cellNombre}><Text style={esDescanso ? pdfStyles.descanso : {}}>{emp.nombre || '-'}{exonerados.has(emp.id) ? ' (EXON. ESF. FÍS.)' : ''}</Text></View>
                 <View style={pdfStyles.cellArea}><Text>{emp.area || '-'}</Text></View>
                 <View style={pdfStyles.cellTurno}><Text style={esDescanso ? pdfStyles.descanso : {}}>{nombreTurno || '-'}</Text></View>
                 <View style={pdfStyles.cellEntrada}><Text>{horario.entrada || '-'}</Text></View>
@@ -253,7 +254,10 @@ const ORDEN_AREA = {
 const TURNOS_DESCANSO = [
   "FRANCO", "VACACIONES", "DESCANSO MEDICO", "PERMISO A CUENTA DE VACACIONES",
   "REFERIDO A LIMA", "ADAPTACION A LA VIDA CIVIL", "LICENCIA DE GRAVIDEZ",
-  "SOMETIDO A LEY", "EXTERNO", "RETEN"
+  "SOMETIDO A LEY", "EXTERNO", "RETEN",
+  // Licencias y ausencias: textos exactos de BD (LEGF va sin la D en BD).
+  "LICENCIA POR ENFERMEDA GRAVE DE FAMILIAR", "LICENCIA POR FALLECIMIENTO DE CONYUGUE",
+  "LICENCIA POR PATERNIDAD", "HOSPITALIZADO", "COMISION",
 ];
 
 const HORARIOS_TURNO = {
@@ -326,6 +330,13 @@ const ParteDiario = ({ isOpen, onClose, todasLasAreas }) => {
 
   useEffect(() => { if (isOpen) cargarDatos(); }, [isOpen, cargarDatos]);
 
+  // Exonerados de esfuerzo fisico en el dia del parte (no cambia el turno).
+  const { exoneraciones } = useExoneraciones(isOpen ? anioSeleccionado : null);
+  const exonerados = useMemo(() => {
+    const delDia = exoneracionesEnFecha(exoneraciones, fechaISO(anioSeleccionado, mesSeleccionado, diaSeleccionado));
+    return new Set(personal.filter(p => delDia.some(e => esDePersona(e, p))).map(p => p.id));
+  }, [exoneraciones, personal, anioSeleccionado, mesSeleccionado, diaSeleccionado]);
+
   const personalOrdenado = useMemo(() => {
     let f = personal;
     if (areaFiltro !== 'TODAS') f = f.filter(e => e.area === areaFiltro);
@@ -358,7 +369,7 @@ const ParteDiario = ({ isOpen, onClose, todasLasAreas }) => {
   }, [diaSeleccionado,mesSeleccionado,anioSeleccionado]);
 
   if (!isOpen) return null;
-  const propsPDF = { personal:personalOrdenado, turnos, diaSeleccionado, fechaFormateada };
+  const propsPDF = { personal:personalOrdenado, turnos, diaSeleccionado, fechaFormateada, exonerados };
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[300] p-2">
@@ -453,7 +464,10 @@ const ParteDiario = ({ isOpen, onClose, todasLasAreas }) => {
                           <td className="border border-gray-300 px-1 py-1 text-center">{idx+1}</td>
                           <td className="border border-gray-300 px-1 py-1 text-center text-gray-500 text-[10px]">{cod||'-'}</td>
                           <td className={`border border-gray-300 px-2 py-1 font-medium ${ed?'text-red-600':''}`}>{emp.grado||'-'}</td>
-                          <td className={`border border-gray-300 px-2 py-1 ${ed?'text-red-600':''}`}>{emp.nombre||'-'}</td>
+                          <td className={`border border-gray-300 px-2 py-1 ${ed?'text-red-600':''}`}>
+                            {emp.nombre||'-'}
+                            {exonerados.has(emp.id) && <span className="ml-1.5 px-1 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200" title="Exonerado de esfuerzo físico">EXO</span>}
+                          </td>
                           <td className="border border-gray-300 px-2 py-1 text-[10px]">{emp.area||'-'}</td>
                           <td className={`border border-gray-300 px-2 py-1 text-center font-semibold ${ed?'text-red-600':''}`}>{nt||'-'}</td>
                           <td className="border border-gray-300 px-1 py-1 text-center">{h.entrada||'-'}</td>

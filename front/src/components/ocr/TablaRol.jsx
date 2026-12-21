@@ -8,6 +8,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Square, CheckSquare, Clock, MoreHorizontal, ArrowRightLeft } from 'lucide-react';
 import { DIAS_SEMANA, TURNO_MAP, MESES } from './constantes';
+import { COLOR_EXONERACION, textoExoneracion } from './services/exoneraciones';
 
 const FILAS_POR_PAGINA = 20;
 
@@ -176,7 +177,8 @@ const TablaRol = ({
   onTrasladar, onCeldaClick, onCeldaKeyDown, onLimpiarColumna,
   calcularComputo, onCambioTurno, mostrarAreaEnFila = false, trasladados = {},
   mesSeleccionado, anioSeleccionado, areaAsignada, responsable,
-  celdasModificadas = new Set()
+  celdasModificadas = new Set(),
+  diasExonerados = null,   // Map(emp.id -> Map(dia -> exoneracion)): punto ambar
 }) => {
   const [hoveredCell, setHoveredCell] = useState(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
@@ -349,9 +351,15 @@ const TablaRol = ({
                         return (
                           <div className="flex items-center gap-1 min-w-0">
                             <div className="min-w-0 flex-1">
-                              <TooltipPremium text={emp.nombre} className="block truncate font-semibold text-gray-700">
-                                {emp.nombre}
-                              </TooltipPremium>
+                              <div className="flex items-center gap-1 min-w-0">
+                                <TooltipPremium text={emp.nombre} className="block truncate font-semibold text-gray-700">
+                                  {emp.nombre}
+                                </TooltipPremium>
+                                {diasExonerados?.has(emp.id) && (
+                                  <span className="flex-shrink-0 px-1 rounded text-[9px] font-bold leading-[14px] bg-amber-50 text-amber-700 border border-amber-200"
+                                    title={textoExoneracion([...diasExonerados.get(emp.id).values()][0])}>EXO</span>
+                                )}
+                              </div>
                               {(mostrarAreaEnFila || trasladado) && (
                                 <div className="flex items-center gap-1 min-w-0 leading-tight">
                                   {trasladado ? (
@@ -382,6 +390,7 @@ const TablaRol = ({
                       const fecha = new Date(anioSeleccionado, mesSeleccionado - 1, dia);
                       const esFinDeSemana = fecha.getDay() === 0 || fecha.getDay() === 6;
                       const infoMod = celdasModificadas.get(`${emp.id}-${dia}`);
+                      const exo = diasExonerados?.get(emp.id)?.get(dia);
 
                       return (
                         <td 
@@ -400,6 +409,10 @@ const TablaRol = ({
                           {infoMod && (
                             <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-emerald-500 rounded-full shadow-[0_0_3px_rgba(16,185,129,0.6)]" />
                           )}
+                          {exo && (
+                            <span className="absolute bottom-0.5 left-0.5 w-1.5 h-1.5 rounded-full pointer-events-none z-[1] ring-1 ring-white"
+                              style={{ backgroundColor: COLOR_EXONERACION }} aria-hidden="true" />
+                          )}
                           <button 
                             data-celda={`${emp.id}-${dia}`}
                             onClick={() => onCeldaClick && onCeldaClick(emp.id, dia)}
@@ -415,7 +428,8 @@ const TablaRol = ({
                               backgroundColor: turno ? t?.color : 'transparent', 
                               color: turno ? t?.texto : '#D1D5DB' 
                             }}
-                            title={turno ? `${t?.nombre} (${t?.horas}h) - Dia ${dia} | Tecla: ${t?.codigo}` : `Dia ${dia}`}
+                            title={`${turno ? `${t?.nombre} (${t?.horas}h) - Dia ${dia} | Tecla: ${t?.codigo}` : `Dia ${dia}`}${exo ? `
+● ${textoExoneracion(exo)}` : ''}`}
                           >
                             {turno || '-'}
                           </button>

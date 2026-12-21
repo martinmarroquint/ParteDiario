@@ -27,6 +27,7 @@ from app.routers import (
     migration,
     rol_servicio,
     personal,
+    exoneraciones,
 )
 
 # Configure logging
@@ -117,6 +118,7 @@ app.include_router(sheets_proxy.router, prefix="/api/v1")
 app.include_router(migration.router, prefix="/api/v1")
 app.include_router(rol_servicio.router, prefix="/api/v1")
 app.include_router(personal.router, prefix="/api/v1")
+app.include_router(exoneraciones.router, prefix="/api/v1")
 
 
 @app.api_route("/", methods=["GET", "HEAD"], tags=["Root"])

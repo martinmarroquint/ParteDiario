@@ -12,7 +12,7 @@ import {
   Search, X, Save, CheckCircle2, AlertTriangle, User, Loader2, Shield, FileText, Inbox,
   History, RefreshCw, XCircle, Trash2, ArrowLeft, Repeat, Stethoscope, LayoutGrid,
   ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer, Info, Lock, Eye, Pencil,
-  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck, Wand2, GitCompare, UtensilsCrossed
+  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck, Wand2, GitCompare, UtensilsCrossed, ShieldAlert
 } from 'lucide-react';
 import {
   SEMANA, slotsSemana as calcularSlotsSemana, semanaInicial, semanaDelDia, totalSemanasMes, rangoSemana,
@@ -55,6 +55,7 @@ import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import Diferido, { diferido } from '../ui/Diferido';
 import { esSoloDireccion } from './sesionRol';
+import { useExoneraciones, diasExoneradosDelMes } from './services/exoneraciones';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ImpresionRol = diferido(() => import('./ImpresionRol'));
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
@@ -73,6 +74,8 @@ const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
 const ModalHistorial = diferido(() => import('./ModalHistorial'));
 const ModalTrasladoArea = diferido(() => import('./ModalTrasladoArea'));
 const ModalRancho = diferido(() => import('./ModalRancho'));
+const ModalExoneracion = diferido(() => import('./ModalExoneracion'));
+const ReporteExoneraciones = diferido(() => import('./ReporteExoneraciones'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
 // Secciones del menu, en este orden.
@@ -212,6 +215,8 @@ const MobileRolView = ({
   const [mostrarSaldo, setMostrarSaldo] = useState(false);
   const [mostrarDescansos, setMostrarDescansos] = useState(false);
   const [mostrarRancho, setMostrarRancho] = useState(false);
+  const [mostrarExoneracion, setMostrarExoneracion] = useState(false);
+  const [mostrarReporteExo, setMostrarReporteExo] = useState(false);
   // Descanso medico: solo jefes (y Direccion en modo gestion) y el admin.
   const puedeDescansoMedico = (esAdmin || esJefe) && !esVisualizador && !esSoloDireccion(user);
   const [mostrarCambios, setMostrarCambios] = useState(false);
@@ -296,6 +301,11 @@ const MobileRolView = ({
   // "NOVIEMBRE" (2026) o "ENERO 2027": la pestana depende del mes Y del anio.
   const hojaSeleccionada = useMemo(() => nombreHoja(mesSeleccionado, anioSeleccionado) || hojaDelMesActual(), [mesSeleccionado, anioSeleccionado]);
   const totalDiasMes = useMemo(() => new Date(anioSeleccionado, mesSeleccionado, 0).getDate(), [mesSeleccionado, anioSeleccionado]);
+  // Exoneraciones de esfuerzo fisico: punto ambar en los dias exonerados.
+  const { exoneraciones } = useExoneraciones(anioSeleccionado);
+  const diasExonerados = useMemo(
+    () => diasExoneradosDelMes(personal, exoneraciones, anioSeleccionado, mesSeleccionado),
+    [personal, exoneraciones, anioSeleccionado, mesSeleccionado]);
   // Navegacion: solo anios y meses que tienen pestana en el libro.
   const aniosNavMovil = hojasDisponibles.length ? aniosDeHojas(hojasDisponibles) : ANIOS;
 
@@ -1269,6 +1279,8 @@ const MobileRolView = ({
     { icono: Inbox, grupo: 'Día a día', texto: esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes', badge: pendingSolicitudesCount, onClick: () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); } },
     { icono: ClipboardList, grupo: 'Día a día', texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
     puedeDescansoMedico && { icono: Stethoscope, grupo: 'Día a día', texto: 'Registrar descanso médico', onClick: () => setModalDescansoAbierto(true) },
+    puedeDescansoMedico && { icono: ShieldAlert, grupo: 'Día a día', texto: 'Exoneración de esfuerzo físico', onClick: () => setMostrarExoneracion(true) },
+    (esAdmin || esJefe || esVisualizador) && { icono: ShieldAlert, grupo: 'Reportes del año', texto: `Exoneraciones ${anioSeleccionado}`, onClick: () => setMostrarReporteExo(true) },
     esAdmin && !esVisualizador && { icono: UtensilsCrossed, grupo: 'Día a día', texto: 'Rancho del día (Excel)', onClick: () => setMostrarRancho(true) },
     !!personalAusencias && { icono: Umbrella, grupo: 'Día a día', texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
     !esUsuario && { icono: CalendarCheck, grupo: 'Reportes del año', texto: `Vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
@@ -1443,6 +1455,7 @@ const MobileRolView = ({
             navigateMonth(dx < 0 ? 1 : -1);
           }}>
             <VistaMiRol emp={emp} turnosEmp={turnos[emp.id] || {}} anio={anioSeleccionado} mes={mesSeleccionado} celdasModificadas={celdasModificadas}
+              diasExo={diasExonerados.get(emp.id) || null}
               saldo={(
                 <Diferido fallback={null}>
                   <TarjetaMiSaldo anio={anioSeleccionado} usuario={user} incrustada />
@@ -1642,6 +1655,7 @@ const MobileRolView = ({
                   onKey={handleKeyDownCelda}
                   onCambio={handleAbrirModalCambio}
                   onTrasladar={esAdmin ? abrirTraslado : null}
+                  diasExo={diasExonerados.get(emp.id) || null}
                 />
               );
             })}
@@ -1872,6 +1886,13 @@ const MobileRolView = ({
 
       <Diferido abierto={mostrarRancho}>
         <ModalRancho onClose={() => setMostrarRancho(false)} />
+      </Diferido>
+      <Diferido abierto={mostrarExoneracion}>
+        <ModalExoneracion isOpen={mostrarExoneracion} onClose={() => setMostrarExoneracion(false)}
+          personal={personal} anio={anioSeleccionado} onSuccess={mostrarToast} />
+      </Diferido>
+      <Diferido abierto={mostrarReporteExo}>
+        <ReporteExoneraciones isOpen={mostrarReporteExo} onClose={() => setMostrarReporteExo(false)} anio={anioSeleccionado} />
       </Diferido>
 
       <ModalFrancosInvalidos

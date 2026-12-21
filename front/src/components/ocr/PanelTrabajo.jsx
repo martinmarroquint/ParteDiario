@@ -34,12 +34,15 @@ import { useGuardadoVisible } from './services/useGuardadoVisible';
 import { escucharCambios } from './services/tiempoReal';
 import Diferido, { diferido } from '../ui/Diferido';
 import { esSoloDireccion } from './sesionRol';
+import { useExoneraciones, diasExoneradosDelMes } from './services/exoneraciones';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ModalVistaPrevia = diferido(() => import('./ModalVistaPrevia'));
 const ImpresionRol = diferido(() => import('./ImpresionRol'));
 const PanelControlAdmin = diferido(() => import('./PanelControlAdmin'));
 const ModalSolicitudCambioTurno = diferido(() => import('./ModalSolicitudCambioTurno'));
 const ModalDescansoMedico = diferido(() => import('./ModalDescansoMedico'));
+const ModalExoneracion = diferido(() => import('./ModalExoneracion'));
+const ReporteExoneraciones = diferido(() => import('./ReporteExoneraciones'));
 const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
 const ModalHistorial = diferido(() => import('./ModalHistorial'));
 const ModalBorradorRol = diferido(() => import('./BorradorRol'));
@@ -228,6 +231,8 @@ const PanelTrabajo = ({
 
   const [modalCambioAbierto, setModalCambioAbierto] = useState(false);
   const [modalDescansoAbierto, setModalDescansoAbierto] = useState(false);
+  const [modalExoneracionAbierto, setModalExoneracionAbierto] = useState(false);
+  const [reporteExoAbierto, setReporteExoAbierto] = useState(false);
   const [modalVacacionesAbierto, setModalVacacionesAbierto] = useState(false);
   const [modalSolicitudAbierto, setModalSolicitudAbierto] = useState(false);
   // 'lista' = bandeja/mis solicitudes; 'registro' = formulario de nuevo cambio.
@@ -339,6 +344,12 @@ const PanelTrabajo = ({
     }
     return personal;
   }
+
+  // Exoneraciones de esfuerzo fisico: punto ambar en los dias exonerados.
+  const { exoneraciones } = useExoneraciones(anioSeleccionado);
+  const diasExonerados = useMemo(
+    () => diasExoneradosDelMes(personal, exoneraciones, anioSeleccionado, mesSeleccionado),
+    [personal, exoneraciones, anioSeleccionado, mesSeleccionado]);
 
   const personalFiltrado = useMemo(() => {
     // Si no hay busqueda, devolver directamente (ya esta ordenado)
@@ -1546,6 +1557,8 @@ const PanelTrabajo = ({
         onTrasladarSeleccionados={puedeEditar ? () => abrirTraslado(personalFiltrado.filter(p => seleccionados.has(p.id))) : null}
         onAplicarPatronRotativo={puedeEditar ? aplicarPatronRotativo : null}
         onRegistrarDescanso={() => setModalDescansoAbierto(true)}
+        onExoneracion={puedeDescansoMedico ? () => setModalExoneracionAbierto(true) : null}
+        onReporteExoneraciones={(esAdmin || esJefe || esVisualizador) ? () => setReporteExoAbierto(true) : null}
         onRegistrarVacaciones={puedeVacaciones ? () => setModalVacacionesAbierto(true) : null}
         // Nuevas props para roles
         esJefe={esJefe}
@@ -1666,6 +1679,7 @@ const PanelTrabajo = ({
             francosInvalidos={francosInvalidos}
             idsConFrancosInvalidos={idsConFrancosInvalidos}
             celdasModificadas={celdasModificadas}
+            diasExonerados={diasExonerados}
             esUsuario={esUsuario}
             user={user}
             soloLectura={!puedeEditar}
@@ -1745,6 +1759,15 @@ const PanelTrabajo = ({
       </Diferido>
       <Diferido abierto={modalDescansoAbierto}>
         <ModalDescansoMedico isOpen={modalDescansoAbierto} onClose={() => setModalDescansoAbierto(false)} personal={personal} medicos={medicos} config={config} onGuardarDescanso={guardarDescansoMedico} onSuccess={mostrarToast} />
+      </Diferido>
+      <Diferido abierto={modalExoneracionAbierto}>
+        <ModalExoneracion isOpen={modalExoneracionAbierto} onClose={() => setModalExoneracionAbierto(false)}
+          personal={esAdmin ? personal.filter(p => !esSinServicio(p.area)) : personalFiltradoPorRol}
+          anio={anioSeleccionado}
+          onSuccess={(mensaje, tipo) => mostrarToast({ tipo, titulo: 'Exoneración', mensaje })} />
+      </Diferido>
+      <Diferido abierto={reporteExoAbierto}>
+        <ReporteExoneraciones isOpen={reporteExoAbierto} onClose={() => setReporteExoAbierto(false)} anio={anioSeleccionado} />
       </Diferido>
       <ModalRegistroVacaciones isOpen={modalVacacionesAbierto} onClose={() => setModalVacacionesAbierto(false)} personal={personal} config={config} onGuardarVacaciones={guardarVacaciones} onSuccess={mostrarToast} />
       <Diferido abierto={modalHistorialAbierto}>

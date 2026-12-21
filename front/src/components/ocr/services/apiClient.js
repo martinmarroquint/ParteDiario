@@ -570,6 +570,22 @@ class ApiClient {
     return this.get('/solicitudes/reporte-cambios', { anio });
   }
 
+  // ============================================
+  // EXONERACIONES DE ESFUERZO FISICO (indicador; no cambia el rol)
+  // ============================================
+
+  async getExoneraciones(anio) {
+    return this.get('/exoneraciones', anio ? { anio } : {});
+  }
+
+  async crearExoneracion(data) {
+    return this.post('/exoneraciones', data);
+  }
+
+  async anularExoneracion(id) {
+    return this.put(`/exoneraciones/${encodeURIComponent(id)}/anular`, {});
+  }
+
   /** Descansos medicos del anio por persona (solo jefes y administrador). */
   async getReporteDescansos(anio) {
     return this.get('/descansos/reporte-anual', { anio });

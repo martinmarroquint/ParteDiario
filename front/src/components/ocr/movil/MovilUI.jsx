@@ -10,6 +10,7 @@ import { TURNO_MAP, TURNOS, MESES, COLOR_PRIMARIO, iniciales } from '../constant
 import { SEMANA, celdasMes, fechaLarga } from './calendario';
 import { ETIQUETA_GUARDIA } from '../guardia';
 import { ahoraLima } from '../../../utils/fechaLima';
+import { COLOR_EXONERACION, textoExoneracion } from '../services/exoneraciones';
 
 // Vibracion corta al tocar (Android). En iOS no existe y no pasa nada.
 export const vibrar = () => { try { navigator.vibrate?.(8); } catch { /* noop */ } };
@@ -172,6 +173,7 @@ export const CabeceraSemana = ({ slots, semana, totalSemanas, rango, onPrev, onN
 export const FilaEmpleado = React.memo(function FilaEmpleado({
   emp, turnosEmp, slots, celdasModificadas, seleccionado, francosInvalidos,
   rolHabilitado, esAdmin, onToggle, onDia, onKey, onCambio, onTrasladar = null,
+  diasExo = null,   // Map(dia -> exoneracion de esfuerzo fisico): punto ambar
 }) {
   let horasSemana = 0;
   slots.forEach(s => { if (!s.fuera) { const t = TURNO_MAP[turnosEmp?.[s.dia] || '']; if (t?.horas) horasSemana += t.horas; } });
@@ -188,7 +190,10 @@ export const FilaEmpleado = React.memo(function FilaEmpleado({
           {seleccionado ? <Check className="w-4 h-4" strokeWidth={3} /> : iniciales(emp.nombre)}
         </button>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-bold text-slate-900 truncate leading-tight">{emp.nombre}</p>
+          <p className="text-[13px] font-bold text-slate-900 truncate leading-tight">
+            {emp.nombre}
+            {diasExo?.size > 0 && <span className="ml-1.5 px-1 rounded text-[9px] font-bold align-middle bg-amber-50 text-amber-700 border border-amber-200" title={textoExoneracion([...diasExo.values()][0])}>EXO</span>}
+          </p>
           <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
             {emp.grado}{esAdmin && emp.area ? <> · <span className="text-slate-400">{emp.area}</span></> : null}
           </p>
@@ -212,6 +217,7 @@ export const FilaEmpleado = React.memo(function FilaEmpleado({
           const codigo = turnosEmp?.[s.dia] || '';
           const turno = TURNO_MAP[codigo];
           const infoMod = celdasModificadas.get(`${emp.id}-${s.dia}`);
+          const exo = diasExo?.get(s.dia);
           return (
             <button
               key={s.fecha}
@@ -226,6 +232,7 @@ export const FilaEmpleado = React.memo(function FilaEmpleado({
                 ${turno ? 'shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)]' : s.esFinDeSemana ? 'bg-rose-50/40 border border-slate-100 text-slate-300' : 'bg-white border border-slate-200/70 text-slate-300'}
                 ${rolHabilitado ? 'active:brightness-90' : ''}`}>
               {infoMod && <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${infoMod.tipo === 'solicitud' ? 'bg-sky-500' : 'bg-emerald-500'} ring-2 ring-white/70`} />}
+              {exo && <span className="absolute bottom-1 left-1 w-1.5 h-1.5 rounded-full ring-2 ring-white/70" style={{ backgroundColor: COLOR_EXONERACION }} aria-hidden="true" />}
               <span className={turno ? tamCodigo(codigo) : 'text-[13px] font-medium'}>{codigo || '·'}</span>
             </button>
           );
@@ -292,7 +299,7 @@ export const PaletaTurnos = ({ abierto, onClose, turnoActivo, onElegir }) => {
 // ============================================
 // VISTA "MI ROL" (una sola persona)
 // ============================================
-export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, compacto = false, saldo = null, children = null }) => {
+export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, compacto = false, saldo = null, children = null, diasExo = null }) => {
   const celdas = useMemo(() => celdasMes(anio, mes), [anio, mes]);
   const hoy = ahoraLima();
   const esMesActual = hoy.getMonth() + 1 === mes && hoy.getFullYear() === anio;
@@ -313,6 +320,7 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
   const codSel = turnosEmp[diaSel] || '';
   const tSel = TURNO_MAP[codSel];
   const modSel = celdasModificadas?.get(`${emp.id}-${diaSel}`);
+  const exoSel = diasExo?.get(diaSel);
 
   return (
     <div className={compacto ? 'space-y-3 max-w-md w-full mx-auto' : 'flex-1 overflow-y-auto px-4 pt-4 pb-28 space-y-3 max-w-md w-full mx-auto'}>
@@ -341,6 +349,7 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
             const t = TURNO_MAP[cod];
             const sel = diaSel === c.dia;
             const mod = celdasModificadas?.get(`${emp.id}-${c.dia}`);
+            const exo = diasExo?.get(c.dia);
             return (
               <button key={c.dia} onClick={() => setDiaSel(c.dia)} aria-label={`${fechaLarga(anio, mes, c.dia)}: ${t?.nombre || 'sin turno'}`}
                 className={`relative h-[46px] rounded-xl flex flex-col items-center justify-center transition-[filter] active:brightness-95
@@ -348,6 +357,7 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
                   ${c.pasado && !sel ? 'opacity-55' : ''}`}
                 style={{ backgroundColor: t ? t.color : (c.esFinDeSemana ? '#fff5f5' : '#f8fafc') }}>
                 {mod && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-sky-500" />}
+                {exo && <span className="absolute bottom-1 left-1 w-1.5 h-1.5 rounded-full" style={{ backgroundColor: COLOR_EXONERACION }} aria-hidden="true" />}
                 <span className={`text-[11px] leading-none ${c.esHoy ? 'font-extrabold text-emerald-600' : `font-semibold ${t ? '' : c.esFinDeSemana ? 'text-rose-400' : 'text-slate-400'}`}`} style={t && !c.esHoy ? { color: t.texto, opacity: 0.75 } : undefined}>{c.dia}</span>
                 {c.esHoy && <span className="absolute bottom-1 w-1 h-1 rounded-full bg-emerald-500" />}
                 <span className={`font-extrabold leading-tight mt-0.5 ${cod ? tamCodigo(cod) : 'text-[11px] text-slate-300'}`} style={t ? { color: t.texto } : undefined}>{cod || '·'}</span>
@@ -362,6 +372,7 @@ export const VistaMiRol = ({ emp, turnosEmp = {}, anio, mes, celdasModificadas, 
           <div className="min-w-0">
             <p className="text-xs font-semibold text-slate-500 capitalize">{fechaLarga(anio, mes, diaSel)}</p>
             <p className="text-sm font-bold text-slate-900 truncate">{tSel ? tSel.nombre : 'Sin turno asignado'}{tSel?.horas ? <span className="font-medium text-slate-500"> · {tSel.horas} h</span> : null}</p>
+            {exoSel && <p className="text-[11px] text-amber-700 mt-0.5">● {textoExoneracion(exoSel)}</p>}
             {modSel && <p className="text-[11px] text-sky-700 mt-0.5">Modificado: {modSel.turnoAnterior || modSel.valorAnterior || 'vacío'} → {modSel.turnoNuevo || modSel.valorNuevo || 'vacío'}</p>}
           </div>
         </div>
