@@ -9,7 +9,7 @@ Hoja EXONERACIONES (se crea sola):
   A id | B dni | C grado | D nombre | E area | F desde (YYYY-MM-DD)
   G hasta (YYYY-MM-DD, incluido) | H dias | I documento | J observaciones
   K estado (VIGENTE/ANULADA) | L registrado_por | M registrado_en
-  N anulado_por | O anulado_en
+  N anulado_por | O anulado_en | P medico | Q medico_especialidad
 """
 import logging
 import unicodedata
@@ -26,7 +26,7 @@ HOJA_EXONERACIONES = "EXONERACIONES"
 EXONERACIONES_HEADER = [
     "id", "dni", "grado", "nombre", "area", "desde", "hasta", "dias",
     "documento", "observaciones", "estado", "registrado_por", "registrado_en",
-    "anulado_por", "anulado_en",
+    "anulado_por", "anulado_en", "medico", "medico_especialidad",
 ]
 VIGENTE = "VIGENTE"
 ANULADA = "ANULADA"
@@ -59,6 +59,7 @@ def _a_dict(row: list) -> dict:
         "estado": (v(10) or VIGENTE).upper(),
         "registrado_por": v(11), "registrado_en": v(12),
         "anulado_por": v(13), "anulado_en": v(14),
+        "medico": v(15), "medico_especialidad": v(16),
     }
 
 
@@ -103,6 +104,9 @@ class ExoneracionService:
         nombre = str(data.get("nombre") or "").strip()
         if not nombre:
             raise ValueError("Seleccione al personal")
+        medico = str(data.get("medico") or "").strip()
+        if not medico:
+            raise ValueError("Seleccione el médico que otorga la exoneración")
         if not puede_gestionar(user, area):
             raise PermissionError("Solo el jefe del área o el administrador registra exoneraciones")
         desde, hasta = _fecha(data.get("desde")), _fecha(data.get("hasta"))
@@ -130,6 +134,8 @@ class ExoneracionService:
             "registrado_en": ahora_lima_iso(),
             "anulado_por": "",
             "anulado_en": "",
+            "medico": medico[:200],
+            "medico_especialidad": str(data.get("medico_especialidad") or "").strip()[:100],
         }
         await self.sheets.asegurar_hoja(HOJA_EXONERACIONES, EXONERACIONES_HEADER)
         await self.sheets.append_row(HOJA_EXONERACIONES, [str(nueva[k]) for k in EXONERACIONES_HEADER])

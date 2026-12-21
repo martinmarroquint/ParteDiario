@@ -16,6 +16,7 @@ const ModalSaldoVacaciones = diferido(() => import('./SaldoVacaciones'));
 const ModalReporteDescansos = diferido(() => import('./ReporteDescansos'));
 const ModalReporteCambios = diferido(() => import('./ReporteCambios'));
 const ModalReporteExoneraciones = diferido(() => import('./ReporteExoneraciones'));
+const ModalReporteMedicos = diferido(() => import('./ReporteMedicos'));
 
 // Desplegable con los reportes anuales (antes eran tres botones sueltos que
 // ocupaban casi toda la franja).
@@ -65,6 +66,7 @@ const FranjaGuardiaWeb = ({ personal = [], personalAusencias = null, verTodasAre
   const [descansosAbierto, setDescansosAbierto] = useState(false);
   const [cambiosAbierto, setCambiosAbierto] = useState(false);
   const [exoAbierto, setExoAbierto] = useState(false);
+  const [medicosAbierto, setMedicosAbierto] = useState(false);
 
   // Rueda del mouse sobre los nombres de la guardia: desplaza de lado.
   // Solo intercepta mientras queda recorrido; en el borde la rueda vuelve a
@@ -164,12 +166,16 @@ const FranjaGuardiaWeb = ({ personal = [], personalAusencias = null, verTodasAre
           ...(puedeReportes ? [
             { id: 'descansos', icono: Stethoscope, texto: `Descansos médicos ${anio}`, detalle: 'Días y episodios por persona', onClick: () => setDescansosAbierto(true) },
             { id: 'exoneraciones', icono: ShieldAlert, texto: `Exoneraciones ${anio}`, detalle: 'Esfuerzo físico: veces y días por persona', onClick: () => setExoAbierto(true) },
+            { id: 'medicos', icono: Stethoscope, texto: `Médicos ${anio}`, detalle: 'Ranking: descansos y exoneraciones otorgados', onClick: () => setMedicosAbierto(true) },
             { id: 'cambios', icono: GitCompare, texto: `Cambios de turno ${anio}`, detalle: 'Cambios aprobados por persona', onClick: () => setCambiosAbierto(true) },
           ] : []),
         ]} />}
       </div>
       <Diferido abierto={cambiosAbierto}>
         <ModalReporteCambios isOpen={cambiosAbierto} onClose={() => setCambiosAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />
+      </Diferido>
+      <Diferido abierto={medicosAbierto}>
+        <ModalReporteMedicos isOpen={medicosAbierto} onClose={() => setMedicosAbierto(false)} anio={Number(anio)} />
       </Diferido>
       <Diferido abierto={exoAbierto}>
         <ModalReporteExoneraciones isOpen={exoAbierto} onClose={() => setExoAbierto(false)} anio={Number(anio)} areaInicial={areaInicial} />

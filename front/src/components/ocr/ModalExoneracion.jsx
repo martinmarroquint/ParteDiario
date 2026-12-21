@@ -6,7 +6,7 @@
 // ============================================================
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ShieldAlert, Search, Loader2, AlertTriangle, X, Check, Trash2 } from 'lucide-react';
+import { ShieldAlert, Search, Loader2, AlertTriangle, X, Check, Trash2, Stethoscope } from 'lucide-react';
 import ModalBase, { claseLabel, claseInput, claseBotonPrimario, claseBotonSecundario, COLOR_MODAL } from '../ui/ModalBase';
 import { ahoraLima } from '../../utils/fechaLima';
 import { apiClient } from './services/apiClient';
@@ -21,9 +21,13 @@ const diasEntre = (a, b) => {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000) + 1;
 };
 
-const ModalExoneracion = ({ isOpen, onClose, personal = [], anio, onSuccess, personaInicial = null }) => {
+const nombreMedico = (m) => m?.medico_nombre || m?.nombre || '';
+
+const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, onSuccess, personaInicial = null }) => {
   const [busqueda, setBusqueda] = useState('');
   const [persona, setPersona] = useState(null);
+  const [busquedaMedico, setBusquedaMedico] = useState('');
+  const [medico, setMedico] = useState(null);
   const [desde, setDesde] = useState(hoyISO);
   const [dias, setDias] = useState(DIAS_EXONERACION_DEFECTO);
   const [documento, setDocumento] = useState('');
@@ -38,6 +42,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], anio, onSuccess, per
     if (!isOpen) return;
     setBusqueda(''); setPersona(personaInicial); setDesde(hoyISO()); setDias(DIAS_EXONERACION_DEFECTO);
     setDocumento(''); setObservaciones(''); setError(null);
+    setMedico(null); setBusquedaMedico('');
   }, [isOpen, personaInicial]);
 
   const diasNum = Math.max(1, Math.min(366, Number(dias) || 1));
@@ -51,6 +56,12 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], anio, onSuccess, per
     ).slice(0, 8);
   }, [personal, busqueda]);
 
+  const sugerenciasMedico = useMemo(() => {
+    const t = busquedaMedico.trim().toUpperCase();
+    if (!t) return [];
+    return medicos.filter(m => nombreMedico(m).toUpperCase().includes(t)).slice(0, 8);
+  }, [medicos, busquedaMedico]);
+
   // Solo las del personal que esta cuenta ve en esta vista.
   const lista = useMemo(() => exoneraciones
     .filter(e => personal.some(p => esDePersona(e, p)))
@@ -62,6 +73,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], anio, onSuccess, per
 
   const guardar = async () => {
     if (!persona) { setError('Seleccione al personal'); return; }
+    if (!medico) { setError('Seleccione el médico que otorga la exoneración'); return; }
     if (!desde) { setError('Indique la fecha de inicio'); return; }
     setGuardando(true); setError(null);
     try {
@@ -69,11 +81,13 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], anio, onSuccess, per
         dni: persona.dni || '', grado: persona.grado || '', nombre: persona.nombre,
         area: persona.area || '', desde, hasta,
         documento: documento.trim(), observaciones: observaciones.trim(),
+        medico: nombreMedico(medico), medico_especialidad: medico.especialidad || '',
       });
       notificarCambioExoneraciones();
       recargar();
       onSuccess?.(`Exoneración registrada: ${persona.nombre} del ${fechaCorta(desde)} al ${fechaCorta(hasta)}`, 'success');
       setPersona(null); setBusqueda(''); setDocumento(''); setObservaciones('');
+      setMedico(null); setBusquedaMedico('');
     } catch (e) {
       setError(e?.message || 'No se pudo registrar la exoneración');
     } finally {
@@ -111,7 +125,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], anio, onSuccess, per
       pie={(
         <div className="flex gap-2">
           <button type="button" onClick={onClose} disabled={guardando} className={`${claseBotonSecundario} flex-1 sm:flex-none sm:ml-auto`}>Cerrar</button>
-          <button type="button" onClick={guardar} disabled={guardando || !persona}
+          <button type="button" onClick={guardar} disabled={guardando || !persona || !medico}
             className={`${claseBotonPrimario} flex-[2] sm:flex-none`} style={{ backgroundColor: COLOR_MODAL }}>
             {guardando ? <><Loader2 className="w-4 h-4 animate-spin" /> Guardando...</> : <><Check className="w-4 h-4" /> Registrar</>}
           </button>
@@ -143,6 +157,40 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], anio, onSuccess, per
                       className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 border-b border-slate-100 last:border-0">
                       <span className="block text-sm font-semibold text-slate-800 truncate">{p.nombre}</span>
                       <span className="block text-xs text-slate-500 truncate">{[p.grado, p.area].filter(Boolean).join(' · ')}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Medico que otorga la exoneracion */}
+        <div>
+          <label className={claseLabel} htmlFor="exo-medico">Médico que la otorga</label>
+          {medico ? (
+            <div className="flex items-center gap-2 p-3 rounded-xl border border-sky-200 bg-sky-50">
+              <Stethoscope className="w-4 h-4 text-sky-600 flex-shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-slate-800 truncate">{nombreMedico(medico)}</p>
+                <p className="text-xs text-slate-500 truncate">{[medico.grado, medico.especialidad].filter(Boolean).join(' · ')}</p>
+              </div>
+              <button type="button" onClick={() => setMedico(null)} aria-label="Cambiar médico"
+                className="w-9 h-9 grid place-items-center rounded-lg text-slate-500 hover:bg-white"><X className="w-4 h-4" /></button>
+            </div>
+          ) : (
+            <div className="relative">
+              <Stethoscope className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+              <input id="exo-medico" value={busquedaMedico} onChange={e => setBusquedaMedico(e.target.value)}
+                placeholder={medicos.length ? 'Buscar médico…' : 'No hay médicos cargados en el sistema'} autoComplete="off"
+                className={`${claseInput} pl-10`} />
+              {sugerenciasMedico.length > 0 && (
+                <div className="absolute z-10 mt-1 w-full bg-white rounded-xl border border-slate-200 shadow-lg overflow-hidden">
+                  {sugerenciasMedico.map(m => (
+                    <button key={m.id || m.medico_dni} type="button" onClick={() => { setMedico(m); setBusquedaMedico(''); }}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 border-b border-slate-100 last:border-0">
+                      <span className="block text-sm font-semibold text-slate-800 truncate">{nombreMedico(m)}</span>
+                      <span className="block text-xs text-slate-500 truncate">{[m.grado, m.especialidad].filter(Boolean).join(' · ')}</span>
                     </button>
                   ))}
                 </div>
@@ -212,7 +260,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], anio, onSuccess, per
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-slate-800 truncate">{e.nombre}</p>
                     <p className="text-xs text-slate-500 truncate">
-                      {fechaCorta(e.desde)} al {fechaCorta(e.hasta)} · {e.dias} días{e.documento ? ` · ${e.documento}` : ''}
+                      {fechaCorta(e.desde)} al {fechaCorta(e.hasta)} · {e.dias} días{e.medico ? ` · Dr(a). ${e.medico}` : ''}{e.documento ? ` · ${e.documento}` : ''}
                     </p>
                   </div>
                   {e.vigente && <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 flex-shrink-0">Vigente</span>}

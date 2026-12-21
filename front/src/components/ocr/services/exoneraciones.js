@@ -70,7 +70,7 @@ export const diasExoneradosDelMes = (personal, exos, anio, mes) => {
 
 /** Texto corto para el tooltip de una celda. */
 export const textoExoneracion = (e) =>
-  e ? `Exonerado de esfuerzo físico del ${fechaCorta(e.desde)} al ${fechaCorta(e.hasta)}${e.documento ? ` · ${e.documento}` : ''}` : '';
+  e ? `Exonerado de esfuerzo físico del ${fechaCorta(e.desde)} al ${fechaCorta(e.hasta)}${e.medico ? ` · Dr(a). ${e.medico}` : ''}${e.documento ? ` · ${e.documento}` : ''}` : '';
 
 // Cache por anio compartida entre vistas (evita pedir lo mismo varias veces).
 const cache = new Map();          // anio -> { ts, datos }

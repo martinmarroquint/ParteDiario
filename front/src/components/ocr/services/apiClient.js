@@ -582,6 +582,11 @@ class ApiClient {
     return this.post('/exoneraciones', data);
   }
 
+  /** Medicos ordenados por descansos medicos y exoneraciones otorgados en el anio. */
+  async getRankingMedicos(anio) {
+    return this.get('/exoneraciones/ranking-medicos', { anio });
+  }
+
   async anularExoneracion(id) {
     return this.put(`/exoneraciones/${encodeURIComponent(id)}/anular`, {});
   }

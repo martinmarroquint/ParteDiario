@@ -76,6 +76,7 @@ const ModalTrasladoArea = diferido(() => import('./ModalTrasladoArea'));
 const ModalRancho = diferido(() => import('./ModalRancho'));
 const ModalExoneracion = diferido(() => import('./ModalExoneracion'));
 const ReporteExoneraciones = diferido(() => import('./ReporteExoneraciones'));
+const ReporteMedicos = diferido(() => import('./ReporteMedicos'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
 // Secciones del menu, en este orden.
@@ -217,6 +218,7 @@ const MobileRolView = ({
   const [mostrarRancho, setMostrarRancho] = useState(false);
   const [mostrarExoneracion, setMostrarExoneracion] = useState(false);
   const [mostrarReporteExo, setMostrarReporteExo] = useState(false);
+  const [mostrarRankingMedicos, setMostrarRankingMedicos] = useState(false);
   // Descanso medico: solo jefes (y Direccion en modo gestion) y el admin.
   const puedeDescansoMedico = (esAdmin || esJefe) && !esVisualizador && !esSoloDireccion(user);
   const [mostrarCambios, setMostrarCambios] = useState(false);
@@ -1290,6 +1292,7 @@ const MobileRolView = ({
     (esAdmin || esJefe) && !esVisualizador && { icono: GitCompare, grupo: 'Reportes del año', texto: `Cambios de turno ${anioSeleccionado}`, onClick: () => setMostrarCambios(true) },
     (esAdmin || esJefe) && !esVisualizador && { icono: Stethoscope, grupo: 'Reportes del año', texto: `Descansos médicos ${anioSeleccionado}`, onClick: () => setMostrarDescansos(true) },
     (esAdmin || esJefe) && !esVisualizador && { icono: ShieldAlert, grupo: 'Reportes del año', texto: `Exoneraciones ${anioSeleccionado}`, onClick: () => setMostrarReporteExo(true) },
+    (esAdmin || esJefe) && !esVisualizador && { icono: Stethoscope, grupo: 'Reportes del año', texto: `Médicos ${anioSeleccionado} (ranking)`, onClick: () => setMostrarRankingMedicos(true) },
     !esUsuario && { icono: Calculator, grupo: 'Rol del mes', texto: 'Calculadora de turnos (con vacaciones)', onClick: () => setCalculadoraAbierta(true) },
     { icono: Printer, grupo: 'Rol del mes', texto: 'Imprimir rol', onClick: () => setMostrarImpresion(true) },
     { icono: RefreshCw, grupo: 'Cuenta', texto: 'Recargar datos', onClick: () => { cargadoRef.current = false; cargarDatos(); } },
@@ -1888,8 +1891,11 @@ const MobileRolView = ({
         <ModalRancho onClose={() => setMostrarRancho(false)} />
       </Diferido>
       <Diferido abierto={mostrarExoneracion}>
-        <ModalExoneracion isOpen={mostrarExoneracion} onClose={() => setMostrarExoneracion(false)}
+        <ModalExoneracion isOpen={mostrarExoneracion} onClose={() => setMostrarExoneracion(false)} medicos={medicos}
           personal={personal} anio={anioSeleccionado} onSuccess={mostrarToast} />
+      </Diferido>
+      <Diferido abierto={mostrarRankingMedicos}>
+        <ReporteMedicos isOpen={mostrarRankingMedicos} onClose={() => setMostrarRankingMedicos(false)} anio={anioSeleccionado} />
       </Diferido>
       <Diferido abierto={mostrarReporteExo}>
         <ReporteExoneraciones isOpen={mostrarReporteExo} onClose={() => setMostrarReporteExo(false)} anio={anioSeleccionado} />

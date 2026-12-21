@@ -1758,7 +1758,7 @@ const PanelTrabajo = ({
         <ModalDescansoMedico isOpen={modalDescansoAbierto} onClose={() => setModalDescansoAbierto(false)} personal={personal} medicos={medicos} config={config} onGuardarDescanso={guardarDescansoMedico} onSuccess={mostrarToast} />
       </Diferido>
       <Diferido abierto={modalExoneracionAbierto}>
-        <ModalExoneracion isOpen={modalExoneracionAbierto} onClose={() => setModalExoneracionAbierto(false)}
+        <ModalExoneracion isOpen={modalExoneracionAbierto} onClose={() => setModalExoneracionAbierto(false)} medicos={medicos}
           personal={esAdmin ? personal.filter(p => !esSinServicio(p.area)) : personalFiltradoPorRol}
           anio={anioSeleccionado}
           onSuccess={(mensaje, tipo) => mostrarToast({ tipo, titulo: 'Exoneración', mensaje })} />
