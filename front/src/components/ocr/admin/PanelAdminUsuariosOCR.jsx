@@ -107,6 +107,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
     areas: [],  // Areas que gestiona (para jefe_area/depto/division)
     areasConsulta: [],  // Areas que solo puede ver (sin editar ni aprobar)
     verOtras: false,    // Potestad: ver otras areas en solo lectura
+    areaDireccion: '',  // Direccion: area cuyo rol edita (la suya)
     activo: true
   });
   const [mostrarPassword, setMostrarPassword] = useState(false);
@@ -179,6 +180,8 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
           salt: '',           // Never exposed by backend
           rol: rolStr,
           roles: rolesNum,
+          // Direccion que ademas edita el rol de su area (rol 1 + esa area).
+          areaDireccion: rolStr === 'direccion' && rolesNum.some(r => r >= 1 && r <= 3) ? ((u.areas || [])[0] || '') : '',
           // Potestad de lectura: marca 6 junto a un rol base, o jefe con areas de consulta.
           verOtras: (rolesNum.includes(6) && rolStr !== 'visualizador' && rolStr !== 'direccion')
             || (ROLES_JEFE.includes(rolStr) && consultaU.length > 0),
@@ -443,6 +446,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
       areas: eraVisualizador ? [empleado.area].filter(Boolean) : areasArr,
       areasConsulta: eraVisualizador ? areasArr : consultaArr,
       verOtras: eraVisualizador || !!user.verOtras,
+      areaDireccion: user.areaDireccion || '',
       activo: user.activo
     });
     setBusquedaConsulta('');
@@ -493,7 +497,12 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
         : [];
       // Usuario base / tramite: la marca 6 activa la vista de lectura (sin
       // areas marcadas = todas). Los jefes ya tienen esa vista.
-      const roles = conPotestad && !ROLES_JEFE.includes(formData.rol) ? [rolNumerico, 6] : [rolNumerico];
+      // Direccion con area propia: ademas es jefe de esa area (edita solo su rol).
+      const dirConArea = formData.rol === 'direccion' && !!formData.areaDireccion;
+      const roles = dirConArea ? [rolNumerico, 1]
+        : (conPotestad && !ROLES_JEFE.includes(formData.rol) ? [rolNumerico, 6] : [rolNumerico]);
+      const areasGuardar = dirConArea ? [formData.areaDireccion]
+        : (['direccion', 'admin'].includes(formData.rol) ? [] : (formData.areas || []));
 
       if (modalUsuario.accion === 'crear') {
         const payload = {
@@ -504,8 +513,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
           grado: modalUsuario.empleado?.grado || '',
           dni: formData.usuario,
           roles,
-          // Direccion y admin ven todas las areas: no llevan areas propias.
-          areas: ['direccion', 'admin'].includes(formData.rol) ? [] : (formData.areas || []),
+          areas: areasGuardar,
           areas_consulta: areasConsulta,
         };
 
@@ -524,7 +532,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
           nombre: formData.nombre,
           correo: '',
           roles,
-          areas: ['direccion', 'admin'].includes(formData.rol) ? [] : (formData.areas || []),
+          areas: areasGuardar,
           areas_consulta: areasConsulta,
           activo: formData.activo,
         };
@@ -1169,7 +1177,10 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                       <input type="radio" name="adm-rol" value={rol.value} checked={activo} className="sr-only"
                         onChange={() => setFormData(rol.value === 'usuario'
                           ? { ...formData, rol: rol.value, areas: [formData.area] }
-                          : { ...formData, rol: rol.value })} />
+                          : rol.value === 'direccion'
+                            // Propone el area de la persona como la que edita.
+                            ? { ...formData, rol: rol.value, areaDireccion: formData.areaDireccion || formData.area || '' }
+                            : { ...formData, rol: rol.value })} />
                       <span className={`w-5 h-5 rounded-full border-2 grid place-items-center flex-shrink-0 ${activo ? 'border-emerald-600' : 'border-slate-300'}`}>
                         {activo && <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />}
                       </span>
@@ -1259,6 +1270,18 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                   <span className="block text-[14px] font-bold text-slate-800">Ve todas las áreas</span>
                   <span className="block text-[12px] text-slate-500">Por su cargo ve el rol de todas las áreas en solo lectura y firma las solicitudes de cualquier área. No hace falta marcar nada.</span>
                 </span>
+              </div>
+            )}
+            {formData.rol === 'direccion' && (
+              <div>
+                <label htmlFor="adm-area-direccion" className={claseLabel}>Área cuyo rol edita (la de Dirección)</label>
+                <select id="adm-area-direccion" value={formData.areaDireccion || ''}
+                  onChange={e => setFormData({ ...formData, areaDireccion: e.target.value })}
+                  className={claseInput}>
+                  <option value="">Ninguna (solo visualiza)</option>
+                  {areasDisponibles.map(a => <option key={a} value={a}>{a}</option>)}
+                </select>
+                <p className="text-[12px] text-slate-500 mt-1">Solo puede editar el rol de servicio de esta área. Las demás las ve en solo lectura.</p>
               </div>
             )}
 

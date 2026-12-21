@@ -284,6 +284,7 @@ const Encabezado = ({
   esVisualizador = false,
   vistaPropia = false,
   onVistaChange = null,
+  modoDireccion = null,
   mostrarVistaSelector = false,
   onAbrirCambiarPassword = null,
   onRestartTour = null,
@@ -328,6 +329,8 @@ const Encabezado = ({
   const opcionesAreaJefe = [
     ...(onVistaChange ? [{ value: '__MI_ROL__', label: 'Mi rol' }] : []),
     ...areasJefeUnicas.map(area => ({ value: area, label: area })),
+    // Direccion editando su area: volver a ver todas en lectura.
+    ...(modoDireccion?.gestion ? [{ value: '__DIR_LECTURA__', label: 'Ver todas las áreas (lectura)' }] : []),
   ];
 
   const [mostrarDias, setMostrarDias] = useState(false);
@@ -515,6 +518,7 @@ const Encabezado = ({
               <SelectPersonalizado 
                 value={vistaPropia ? '__MI_ROL__' : (areaSeleccionadaJefe || areaAsignada)} 
                 onChange={(v) => {
+                  if (v === '__DIR_LECTURA__') { modoDireccion?.onCambiar(false); return; }
                   if (v === '__MI_ROL__') { onVistaChange?.(true); return; }
                   onVistaChange?.(false);
                   onAreaChangeJefe?.(v);
@@ -530,16 +534,36 @@ const Encabezado = ({
           {/* Selector de Vista - al costado IZQUIERDO del mes */}
           {mostrarVistaSelector && onVistaChange && (
             <div className="flex-shrink-0">
-              <SelectPersonalizado
-                value={vistaPropia ? 'propia' : 'area'}
-                onChange={(v) => onVistaChange(v === 'propia')}
-                opciones={[
-                  { value: 'area', label: areaAsignada && areaAsignada !== 'TODAS' ? areaAsignada : 'Todas las areas' },
-                  { value: 'propia', label: 'Mi rol' },
-                ]}
-                placeholder="Vista"
-                disabled={cargando || guardando}
-              />
+              {(() => {
+                // Lector (Direccion / "ver otras areas"): cada area por separado,
+                // como el admin, mas "Mi rol".
+                const actual = areaAsignada || 'TODAS';
+                const porArea = onAreaChangeAdmin && areasDisponiblesAdmin.length
+                  ? areasDisponiblesAdmin
+                  : [actual];
+                const opciones = [
+                  ...porArea.map(a => ({ value: a, label: a === 'TODAS' ? 'Todas las áreas' : a })),
+                  { value: '__propia', label: 'Mi rol' },
+                  // Direccion: pasar a editar el rol de su area.
+                  ...(modoDireccion && !modoDireccion.gestion
+                    ? [{ value: '__dir_gestion', label: `Editar rol de ${modoDireccion.area}` }] : []),
+                ];
+                return (
+                  <SelectPersonalizado
+                    value={vistaPropia ? '__propia' : actual}
+                    onChange={(v) => {
+                      if (v === '__dir_gestion') { modoDireccion?.onCambiar(true); return; }
+                      if (v === '__propia') { onVistaChange(true); return; }
+                      onVistaChange(false);
+                      if (onAreaChangeAdmin && v !== actual) onAreaChangeAdmin(v);
+                    }}
+                    opciones={opciones}
+                    placeholder="Vista"
+                    disabled={cargando || guardando}
+                    conBusqueda={opciones.length > 6}
+                  />
+                );
+              })()}
             </div>
           )}
 

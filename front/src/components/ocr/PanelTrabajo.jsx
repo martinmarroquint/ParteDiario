@@ -32,6 +32,7 @@ import { colaGuardado } from './services/colaGuardado';
 import { useGuardadoVisible } from './services/useGuardadoVisible';
 import { escucharCambios } from './services/tiempoReal';
 import Diferido, { diferido } from '../ui/Diferido';
+import { esSoloDireccion } from './sesionRol';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ModalVistaPrevia = diferido(() => import('./ModalVistaPrevia'));
 const ImpresionRol = diferido(() => import('./ImpresionRol'));
@@ -111,6 +112,7 @@ const PanelTrabajo = ({
   esJefe = false,
   esUsuario = false,
   user = null,
+  modoDireccion = null,
   pendingSolicitudesCount = 0,
   pendingMesaPartesCount = 0
 }) => {
@@ -372,9 +374,10 @@ const PanelTrabajo = ({
   // Solicitar un cambio no modifica el rol: lo aprueban los jefes.
   // El admin cambia el rol directamente; el lector solo consulta.
   const puedeSolicitarCambio = !esAdmin && (!esVisualizador || user?.puedeSolicitar === true);
-  // Direccion solo visualiza: tampoco registra descansos medicos.
-  const esDireccion = (user?.roles || []).map(Number).includes(7);
-  const puedeDescansoMedico = !areaEsConsulta && !esDireccion;
+  // Descanso medico: cualquier usuario lo registra (el backend lo permite a
+  // todos), aunque este viendo un area de consulta. Solo Direccion sin cargo
+  // operativo no registra (solo visualiza).
+  const puedeDescansoMedico = !esSoloDireccion(user);
   const puedeVacaciones = (esAdmin || esJefe) && !esVisualizador && !areaEsConsulta;
 
   // El visualizador siempre ve el rol como "abierto" (solo consulta): asi
@@ -1467,6 +1470,7 @@ const PanelTrabajo = ({
         esVisualizador={esVisualizador}
         vistaPropia={vistaPropia}
         onVistaChange={setVistaPropia}
+        modoDireccion={modoDireccion}
         mostrarVistaSelector={esVisualizador}
         areaAsignada={(esAdmin || esVisualizador) ? areaSeleccionadaAdmin : (esJefe ? areaSeleccionadaJefe : areaAsignada)}
         responsable={responsable}
@@ -1495,7 +1499,7 @@ const PanelTrabajo = ({
         areasDisponiblesJefe={areasDisponiblesSelector}
         // Selector de área para admin
         areaSeleccionadaAdmin={areaSeleccionadaAdmin}
-        onAreaChangeAdmin={esAdmin ? handleAreaChangeAdmin : null}
+        onAreaChangeAdmin={(esAdmin || esVisualizador) ? handleAreaChangeAdmin : null}
         areasDisponiblesAdmin={areasSelectorAdmin}
         hojaSeleccionada={hojaSeleccionada}
         hojasDisponibles={hojasDisponibles}

@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { CheckCircle2, Inbox, X } from 'lucide-react';
 import Login from '../components/ocr/auth/Login';
-import { normalizarUsuario } from '../components/ocr/sesionRol';
+import { normalizarUsuario, vistaGestionDireccion } from '../components/ocr/sesionRol';
 import Diferido, { diferido, precargar } from '../components/ui/Diferido';
 // Carga diferida: cada dispositivo descarga solo SU vista (movil o PC) y cada
 // modal se descarga al abrirlo por primera vez.
@@ -98,6 +98,14 @@ const PanelOCRContent = () => {
   const [esTramite, setEsTramite] = useState(!!initialSession?.user?.esTramite || initialSession?.user?.rol === 'tramite_documentario');
   const [esVisualizador, setEsVisualizador] = useState(initialSession?.user?.rol === 'visualizador');
   const [areas, setAreas] = useState([]);
+  // Direccion: "gestion" = edita el rol de su area; si no, ve todas en lectura.
+  const [modoGestionDir, setModoGestionDir] = useState(() => {
+    try { return sessionStorage.getItem('ocr_modo_direccion') === 'gestion'; } catch { return false; }
+  });
+  const cambiarModoDireccion = useCallback((gestion) => {
+    setModoGestionDir(gestion);
+    try { sessionStorage.setItem('ocr_modo_direccion', gestion ? 'gestion' : 'lectura'); } catch { /* noop */ }
+  }, []);
   const [todoElPersonal, setTodoElPersonal] = useState([]);
   const [hojasDisponibles, setHojasDisponibles] = useState([]);
   const [mostrarDescansoMedico, setMostrarDescansoMedico] = useState(false);
@@ -804,19 +812,31 @@ const PanelOCRContent = () => {
   // RENDERIZADO CONDICIONAL CON useMemo PARA EVITAR REMONTES
   // ============================================================
   const panelContent = useMemo(() => {
+    // Direccion con area propia: puede pasar a editar SOLO el rol de esa area.
+    const gestionDir = !!(user?.esDireccion && user.area_direccion && modoGestionDir);
+    const userVista = gestionDir ? vistaGestionDireccion(user) : user;
+    const modoDireccion = user?.esDireccion && user.area_direccion
+      ? { gestion: gestionDir, area: user.area_direccion, onCambiar: cambiarModoDireccion }
+      : null;
+    const vistaKey = gestionDir ? 'dir-gestion' : 'normal';
+    const flags = gestionDir
+      ? { area: user.area_direccion, visual: false, jefe: true, usuario: false }
+      : { area: areaSeleccionada, visual: esVisualizador, jefe: isJefe, usuario: isUsuario };
     if (isMobile) {
       return (
         <MobileRolView
-          areaAsignada={areaSeleccionada}
+          key={vistaKey}
+          modoDireccion={modoDireccion}
+          areaAsignada={flags.area}
           responsable={responsable}
           esAdmin={esAdmin}
-          esVisualizador={esVisualizador}
+          esVisualizador={flags.visual}
           onSalir={handleSalir}
           onAbrirCambiosTurno={abrirCambiosTurno}
           todasLasAreas={areas.filter(a => a !== 'TODAS')}
-          esJefe={isJefe}
-          esUsuario={isUsuario}
-          user={user}
+          esJefe={flags.jefe}
+          esUsuario={flags.usuario}
+          user={userVista}
           medicos={medicosSistema}
           pendingSolicitudesCount={pendingSolicitudesCount}
           pendingMesaPartesCount={pendingMesaPartesCount}
@@ -827,10 +847,12 @@ const PanelOCRContent = () => {
     }
     return (
       <PanelTrabajo
-        areaAsignada={areaSeleccionada}
+        key={vistaKey}
+        modoDireccion={modoDireccion}
+        areaAsignada={flags.area}
         responsable={responsable}
         esAdmin={esAdmin}
-        esVisualizador={esVisualizador}
+        esVisualizador={flags.visual}
         esTramite={esTramite}
         onSalir={handleSalir}
         todasLasAreas={areas.filter(a => a !== 'TODAS')}
@@ -839,9 +861,9 @@ const PanelOCRContent = () => {
         onAbrirAdminUsuarios={abrirAdminUsuarios}
         onAbrirMesaPartes={abrirMesaPartes}
         onRestartTour={handleRestartTour}
-        esJefe={isJefe}
-        esUsuario={isUsuario}
-        user={user}
+        esJefe={flags.jefe}
+        esUsuario={flags.usuario}
+        user={userVista}
         pendingSolicitudesCount={pendingSolicitudesCount}
         pendingMesaPartesCount={pendingMesaPartesCount}
       />
@@ -865,6 +887,8 @@ const PanelOCRContent = () => {
     abrirAdminUsuarios,
     abrirMesaPartes,
     handleRestartTour,
+    modoGestionDir,
+    cambiarModoDireccion,
   ]);
 
   // ============================================================

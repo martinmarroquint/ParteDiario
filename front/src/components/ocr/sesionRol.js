@@ -15,6 +15,28 @@ const ROL_TEXTO = {
   4: 'admin', 5: 'tramite_documentario', 6: 'visualizador',
 };
 
+// Direccion sin cargo operativo (mismo criterio que es_solo_direccion del
+// backend): solo visualiza y firma; no registra descansos medicos.
+export const esSoloDireccion = (u) => {
+  const roles = (u?.roles || []).map(Number);
+  return roles.includes(7) && !roles.some(r => r >= 0 && r <= 5);
+};
+
+// Direccion en "modo gestion": jefe de su propia area (edita solo esa).
+export const vistaGestionDireccion = (u) => {
+  if (!u?.esDireccion || !u.area_direccion) return u;
+  const jefe = (u.roles || []).filter(r => r >= 1 && r <= 3);
+  return {
+    ...u,
+    rol: 'jefe_area',
+    rol_principal: jefe.length ? Math.max(...jefe) : 1,
+    areas: [u.area_direccion],
+    areas_consulta: [],
+    area: u.area_direccion,
+    puedeSolicitar: true,
+  };
+};
+
 export const normalizarUsuario = (u) => {
   if (!u) return u;
   const roles = (Array.isArray(u.roles) ? u.roles : []).map(Number);
@@ -25,16 +47,20 @@ export const normalizarUsuario = (u) => {
   const consulta = Array.isArray(u.areas_consulta) ? u.areas_consulta : [];
   const base = { ...u, roles, areas, areas_consulta: consulta, puedeSolicitar: efectivos.length > 0 && max !== 4 };
 
-  // Direccion decide por todas las areas: siempre ve todas (solo lectura),
-  // aunque la cuenta tenga guardada un area de antes.
-  if (roles.includes(7) && !efectivos.length) {
+  // Direccion ve todas las areas (solo lectura) y firma. Si ademas tiene el
+  // cargo de jefe de SU area (rol 1 + esa area), edita el rol de esa area
+  // cambiando a "modo gestion" (ver vistaGestionDireccion).
+  if (roles.includes(7) && efectivos.every(r => r >= 1 && r <= 3)) {
+    const propias = u.areas_propias || areas;
     return {
       ...base,
       rol: 'visualizador',
       rol_principal: 6,
       esTramite: false,
-      area_propia: u.area_propia || areas[0] || u.area || '',
-      areas_propias: u.areas_propias || areas,
+      esDireccion: true,
+      area_direccion: efectivos.length ? (u.area_direccion || propias[0] || '') : '',
+      area_propia: u.area_propia || propias[0] || u.area || '',
+      areas_propias: propias,
       areas: [],
       areas_consulta: [],
       area: '',

@@ -11,8 +11,8 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import {
   Search, X, Save, CheckCircle2, AlertTriangle, User, Loader2, Shield, FileText, Inbox,
   History, RefreshCw, XCircle, Trash2, ArrowLeft, Repeat, Stethoscope, LayoutGrid,
-  ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer, Info, Lock, Eye,
-  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck, Wand2, GitCompare
+  ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer, Info, Lock, Eye, Pencil,
+  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck, Wand2, GitCompare, UtensilsCrossed
 } from 'lucide-react';
 import {
   SEMANA, slotsSemana as calcularSlotsSemana, semanaInicial, semanaDelDia, totalSemanasMes, rangoSemana,
@@ -53,6 +53,7 @@ import PantallaCarga from '../ui/PantallaCarga';
 import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import Diferido, { diferido } from '../ui/Diferido';
+import { esSoloDireccion } from './sesionRol';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ImpresionRol = diferido(() => import('./ImpresionRol'));
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
@@ -70,10 +71,11 @@ const ModalDescansoMedico = diferido(() => import('./ModalDescansoMedico'));
 const ModalCambioTurno = diferido(() => import('./ModalCambioTurno'));
 const ModalHistorial = diferido(() => import('./ModalHistorial'));
 const ModalTrasladoArea = diferido(() => import('./ModalTrasladoArea'));
+const ModalRancho = diferido(() => import('./ModalRancho'));
 
 const STORAGE_ESTADOS = 'ocr_estados_areas';
 // Secciones del menu, en este orden.
-const GRUPOS_MENU = ['Día a día', 'Rol del mes', 'Reportes del año', 'Administración', 'Cuenta'];
+const GRUPOS_MENU = ['Dirección', 'Día a día', 'Rol del mes', 'Reportes del año', 'Administración', 'Cuenta'];
 const STORAGE_FILTRO_AREA = 'ocr_movil_filtro_area';
 const STORAGE_SESION = 'ocr_sesion_activa';
 
@@ -123,7 +125,8 @@ const MobileRolView = ({
   pendingSolicitudesCount = 0,
   pendingMesaPartesCount = 0,
   onAbrirMesaPartes = null,
-  esTramite = false
+  esTramite = false,
+  modoDireccion = null,
 }) => {
   // Rol efectivo derivado de `roles`, no solo del flag de sesion.
   const esVisualizador = esVisualizadorProp || (
@@ -207,6 +210,9 @@ const MobileRolView = ({
   const [mostrarAusencias, setMostrarAusencias] = useState(false);
   const [mostrarSaldo, setMostrarSaldo] = useState(false);
   const [mostrarDescansos, setMostrarDescansos] = useState(false);
+  const [mostrarRancho, setMostrarRancho] = useState(false);
+  // Descanso medico: todos lo registran, salvo Direccion sin cargo operativo.
+  const puedeDescansoMedico = !esSoloDireccion(user);
   const [mostrarCambios, setMostrarCambios] = useState(false);
   const [mostrarBorrador, setMostrarBorrador] = useState(false);
   const [confirmarIncompleto, avisoIncompleto] = useConfirmarRolIncompleto();
@@ -739,7 +745,7 @@ const MobileRolView = ({
   const personalFiltrado = useMemo(() => {
     let r = personal;
     // Admin: ve todo el personal; el filtro por area evita una lista enorme.
-    if (esAdmin && filtroArea && filtroArea !== 'TODAS') {
+    if ((esAdmin || (esVisualizador && !vistaPropia)) && filtroArea && filtroArea !== 'TODAS') {
       const fa = filtroArea.trim().toUpperCase();
       r = r.filter(p => String(p.area || '').trim().toUpperCase() === fa);
     }
@@ -1250,12 +1256,17 @@ const MobileRolView = ({
   const IconoGuardado = indicadorGuardado.icono;
 
   const accionesMenu = [
+    modoDireccion && (modoDireccion.gestion
+      ? { icono: Eye, grupo: 'Dirección', texto: 'Ver todas las áreas (solo lectura)', onClick: () => { setMenuAbierto(false); modoDireccion.onCambiar(false); } }
+      : { icono: Pencil, grupo: 'Dirección', texto: `Editar rol de ${modoDireccion.area}`, onClick: () => { setMenuAbierto(false); modoDireccion.onCambiar(true); } }),
     esAdmin && { icono: Shield, grupo: 'Administración', texto: 'Control de areas (abrir / cerrar rol)', onClick: () => setMostrarPanelAdmin(true) },
     esAdmin && { icono: History, grupo: 'Administración', texto: 'Historial de cambios', onClick: handleAbrirHistorial },
     esAdmin && { icono: UserCog, grupo: 'Administración', texto: 'Administrar usuarios', onClick: () => setMostrarAdminUsuarios(true) },
     (esAdmin || esTramite) && onAbrirMesaPartes && { icono: FileText, grupo: 'Administración', texto: 'Mesa de Partes', badge: pendingMesaPartesCount, onClick: onAbrirMesaPartes },
     { icono: Inbox, grupo: 'Día a día', texto: esAdmin || esJefe ? 'Bandeja de solicitudes' : 'Mis solicitudes', badge: pendingSolicitudesCount, onClick: () => { setVistaInicialSolicitud('lista'); setModalSolicitudAbierto(true); } },
     { icono: ClipboardList, grupo: 'Día a día', texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
+    puedeDescansoMedico && { icono: Stethoscope, grupo: 'Día a día', texto: 'Registrar descanso médico', onClick: () => setModalDescansoAbierto(true) },
+    esAdmin && !esVisualizador && { icono: UtensilsCrossed, grupo: 'Día a día', texto: 'Rancho del día (Excel)', onClick: () => setMostrarRancho(true) },
     !!personalAusencias && { icono: Umbrella, grupo: 'Día a día', texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
     !esUsuario && { icono: CalendarCheck, grupo: 'Reportes del año', texto: `Vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
     (esAdmin || esJefe) && !esVisualizador && rolHabilitado && { icono: Wand2, grupo: 'Rol del mes', texto: 'Borrador del mes (sugerido)', onClick: () => {
@@ -1359,7 +1370,7 @@ const MobileRolView = ({
         <CalculadoraTurnos abierta={calculadoraAbierta} onCerrar={() => setCalculadoraAbierta(false)}
           diasMesSugerido={totalDiasMes} clasePanel="bottom-24" />
       </Diferido>
-      {esAdmin && (
+      {(esAdmin || esVisualizador) && (
         <SelectorArea
           abierto={selectorAreaAbierto} onClose={() => setSelectorAreaAbierto(false)}
           areas={areasConConteo} valor={filtroArea} total={personal.length}
@@ -1442,11 +1453,17 @@ const MobileRolView = ({
         </Diferido>
 
         <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 safe-area-bottom">
-          <div className="max-w-md mx-auto px-4 py-3">
+          <div className="max-w-md mx-auto px-4 py-3 flex gap-2">
+            {puedeDescansoMedico && (
+              <button onClick={() => setModalDescansoAbierto(true)}
+                className="h-12 px-4 rounded-2xl bg-sky-50 text-sky-700 text-[14px] font-bold flex items-center justify-center gap-1.5 flex-shrink-0 active:scale-95 transition">
+                <Stethoscope className="w-5 h-5" /> Descanso
+              </button>
+            )}
             <button onClick={() => { setVistaInicialSolicitud('registro'); setModalSolicitudAbierto(true); }}
-              className="w-full h-12 text-white rounded-2xl text-[15px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition shadow-lg shadow-emerald-900/10"
+              className="flex-1 min-w-0 h-12 text-white rounded-2xl text-[15px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition shadow-lg shadow-emerald-900/10"
               style={{ backgroundColor: COLOR_PRIMARIO }}>
-              <ArrowRightLeft className="w-5 h-5" /> Solicitar cambio de turno
+              <ArrowRightLeft className="w-5 h-5 flex-shrink-0" /> <span className="truncate">Solicitar cambio de turno</span>
             </button>
           </div>
         </div>
@@ -1479,6 +1496,17 @@ const MobileRolView = ({
             personal={personalFiltrado} turnos={turnos} responsable={responsable} totalDiasMes={totalDiasMes}
           />
         </Diferido>
+        <Diferido abierto={modalDescansoAbierto}>
+          <ModalDescansoMedico
+            isOpen={modalDescansoAbierto}
+            onClose={() => setModalDescansoAbierto(false)}
+            personal={personal}
+            medicos={medicos}
+            config={config}
+            onGuardarDescanso={guardarDescansoMedico}
+            onSuccess={(t) => mostrarToast(t?.titulo ? `${t.titulo}: ${t.mensaje}` : String(t?.mensaje || t || ''), t?.tipo || 'success')}
+          />
+        </Diferido>
         <ModalCambiarPassword
           isOpen={mostrarCambiarPassword} onClose={() => setMostrarCambiarPassword(false)}
           onCambiarPassword={handleCambiarPassword} usuarioNombre={responsable}
@@ -1492,7 +1520,9 @@ const MobileRolView = ({
   // ============================================
   const tituloArea = esAdmin
     ? (filtroArea === 'TODAS' ? 'Todas las áreas' : filtroArea)
-    : (esVisualizador && !(user?.areas || []).filter(Boolean).length ? 'Todas las áreas' : areaAsignada);
+    : esVisualizador
+      ? (filtroArea && filtroArea !== 'TODAS' ? filtroArea : (!(user?.areas || []).filter(Boolean).length ? 'Todas las áreas' : areaAsignada))
+      : areaAsignada;
   const estadoRol = esVisualizador
     ? <><Eye className="w-3 h-3" /> Solo lectura</>
     : rolHabilitado ? <><span className="w-1.5 h-1.5 rounded-full bg-emerald-300" /> Rol abierto</> : <><Lock className="w-3 h-3" /> Rol cerrado</>;
@@ -1546,7 +1576,7 @@ const MobileRolView = ({
           />
           {busqueda && <button onClick={() => setBusqueda('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 grid place-items-center text-slate-400" aria-label="Limpiar busqueda"><X className="w-4 h-4" /></button>}
         </div>
-        {esAdmin && areasConConteo.length > 0 && (
+        {(esAdmin || esVisualizador) && areasConConteo.length > 1 && (
           <button onClick={() => setSelectorAreaAbierto(true)} aria-label="Filtrar por area"
             className={`h-11 min-w-0 max-w-[42%] pl-3 pr-2 rounded-xl border flex items-center gap-1 text-[13px] font-bold ${filtroArea !== 'TODAS' ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-700'}`}>
             <span className="truncate">{filtroArea === 'TODAS' ? 'Áreas' : filtroArea}</span>
@@ -1835,6 +1865,10 @@ const MobileRolView = ({
           onGuardarDescanso={guardarDescansoMedico}
           onSuccess={(t) => mostrarToast(t?.titulo ? `${t.titulo}: ${t.mensaje}` : String(t?.mensaje || t || ''), t?.tipo || 'success')}
         />
+      </Diferido>
+
+      <Diferido abierto={mostrarRancho}>
+        <ModalRancho onClose={() => setMostrarRancho(false)} />
       </Diferido>
 
       <ModalFrancosInvalidos
