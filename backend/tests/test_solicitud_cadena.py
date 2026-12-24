@@ -291,6 +291,20 @@ async def main():
     await svc_r._resincronizar_cadena(s_r)
     check("no retrocede a un nivel ya aprobado", [p["user_id"] for p in s_r.cadena], [2, 3, 5, 0])
 
+    # Lectura fallida (Google no responde, sin respaldo): error, NUNCA una
+    # bandeja vacia que el jefe leeria como "nada por resolver".
+    async def lanza(coro):
+        try:
+            await coro
+            return False
+        except RuntimeError:
+            return True
+    svc_f = SolicitudService(FakeSheets(antes))  # la hoja de solicitudes devuelve []
+    check("lectura fallida: mis solicitudes lanza", await lanza(svc_f.get_solicitudes_propias(1)), True)
+    check("lectura fallida: revisadas lanza", await lanza(svc_f.get_revisadas(1)), True)
+    svc_u = SolicitudService(FakeSheets([]))  # tampoco se pudo leer USUARIOS_OCR
+    check("usuarios ilegibles: bandeja lanza", await lanza(svc_u.get_bandeja(1)), True)
+
     fallos = RESULTADOS.count(False)
     print(f"\nRESULTADO: {len(RESULTADOS) - fallos}/{len(RESULTADOS)} pruebas OK")
     return 0 if fallos == 0 else 1

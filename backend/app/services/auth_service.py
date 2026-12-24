@@ -159,8 +159,8 @@ class AuthService:
         # Determine primary role. El visualizador (6) NO debe tapar un rol de
         # jefe: un usuario [2, 6] sigue siendo jefe de departamento.
         # Direccion (7) tampoco: ve como visualizador y solo firma su paso.
-        roles_efectivos = ([r for r in user.roles if r not in (6, 7)]
-                           or [r for r in user.roles if r != 7])
+        roles_efectivos = ([r for r in user.roles if r not in (6, 7, 8)]
+                           or [r for r in user.roles if r not in (7, 8)])
         rol_principal = max(roles_efectivos) if roles_efectivos else (6 if 7 in user.roles else 0)
         
         token_data = {
@@ -271,8 +271,8 @@ class AuthService:
                 detail="Usuario no válido"
             )
         
-        roles_efectivos = ([r for r in user.roles if r not in (6, 7)]
-                           or [r for r in user.roles if r != 7])
+        roles_efectivos = ([r for r in user.roles if r not in (6, 7, 8)]
+                           or [r for r in user.roles if r not in (7, 8)])
         rol_principal = max(roles_efectivos) if roles_efectivos else (6 if 7 in user.roles else 0)
         
         new_token_data = {

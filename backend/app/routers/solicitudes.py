@@ -47,26 +47,30 @@ def _user_max_role(user: User) -> int:
 # Endpoints
 # ============================================
 
+async def _lista(consulta, que: str, user_id: int) -> SolicitudListResponse:
+    """Listado de solicitudes. Si la lectura falla responde 503, NUNCA una
+    lista vacia: el front no podria distinguirla de "no hay nada" y la
+    bandeja le decia al jefe que no tenia pendientes."""
+    try:
+        solicitudes = await consulta
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        logger.exception(f"Error getting {que} for user {user_id}: {e}")
+        raise HTTPException(status_code=503, detail="No se pudieron cargar las solicitudes. Intente de nuevo.")
+    return SolicitudListResponse(solicitudes=solicitudes, total=len(solicitudes))
+
+
 @router.get("", response_model=SolicitudListResponse)
 async def get_mis_solicitudes(current_user: User = Depends(get_current_user)):
     """Get solicitudes created by the current user."""
-    try:
-        solicitudes = await solicitud_service.get_solicitudes_propias(current_user.id)
-        return SolicitudListResponse(solicitudes=solicitudes, total=len(solicitudes))
-    except Exception as e:
-        logger.exception(f"Error getting mis solicitudes for user {current_user.id}: {e}")
-        return SolicitudListResponse(solicitudes=[], total=0)
+    return await _lista(solicitud_service.get_solicitudes_propias(current_user.id), "mis solicitudes", current_user.id)
 
 
 @router.get("/bandeja", response_model=SolicitudListResponse)
 async def get_bandeja(current_user: User = Depends(get_current_user)):
     """Get solicitudes the user can act on (permission-filtered inbox)."""
-    try:
-        solicitudes = await solicitud_service.get_bandeja(current_user.id)
-        return SolicitudListResponse(solicitudes=solicitudes, total=len(solicitudes))
-    except Exception as e:
-        logger.exception(f"Error getting bandeja for user {current_user.id}: {e}")
-        return SolicitudListResponse(solicitudes=[], total=0)
+    return await _lista(solicitud_service.get_bandeja(current_user.id), "bandeja", current_user.id)
 
 
 @router.get("/estadisticas", response_model=SolicitudStats)
@@ -84,12 +88,7 @@ async def get_estadisticas(current_user: User = Depends(get_current_user)):
 @router.get("/revisadas", response_model=SolicitudListResponse)
 async def get_revisadas(current_user: User = Depends(get_current_user)):
     """Solicitudes en las que el usuario ya actuo (para ver su resultado)."""
-    try:
-        solicitudes = await solicitud_service.get_revisadas(current_user.id)
-        return SolicitudListResponse(solicitudes=solicitudes, total=len(solicitudes))
-    except Exception as e:
-        logger.exception(f"Error getting revisadas for user {current_user.id}: {e}")
-        return SolicitudListResponse(solicitudes=[], total=0)
+    return await _lista(solicitud_service.get_revisadas(current_user.id), "revisadas", current_user.id)
 
 
 # ============================================

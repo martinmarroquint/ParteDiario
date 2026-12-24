@@ -710,7 +710,7 @@ class SolicitudService:
 
     async def get_solicitudes_propias(self, user_id: int) -> list[Solicitud]:
         """Get solicitudes where the user is the requester."""
-        rows = await self.sheets.get_range(HOJA_SOLICITUDES)
+        rows = await self._leer_solicitudes()
         result = []
         for row in rows[1:] if rows else []:
             if len(row) <= COL_SOLICITANTE_ID:
@@ -732,12 +732,10 @@ class SolicitudService:
         """
         user = await self.user_service.get_user_by_id(user_id)
         if not user:
-            return []
+            # Ya paso la autenticacion: si no aparece, fallo la lectura de usuarios.
+            raise RuntimeError("No se pudo leer la lista de usuarios. Intente de nuevo en unos segundos.")
 
-        # Asegura que la hoja exista (auto-reparable) antes de leerla.
-        await self.sheets.asegurar_hoja(HOJA_SOLICITUDES, SOLICITUDES_HEADER)
-
-        rows = await self.sheets.get_range(HOJA_SOLICITUDES)
+        rows = await self._leer_solicitudes()
         suplencias = await self.suplencias.vigentes_por_titular()
         result = []
 
@@ -758,10 +756,21 @@ class SolicitudService:
         result.sort(key=self._orden, reverse=True)
         return result
 
+    async def _leer_solicitudes(self) -> list[list]:
+        """Filas de la hoja de solicitudes. La hoja siempre tiene cabecera, asi
+        que una lectura vacia es un fallo de Google: se lanza RuntimeError en vez
+        de devolver [] (la bandeja decia "nada por resolver" y el jefe creia que
+        no tenia pendientes)."""
+        await self.sheets.asegurar_hoja(HOJA_SOLICITUDES, SOLICITUDES_HEADER)
+        rows = await self.sheets.get_range(HOJA_SOLICITUDES)
+        if not rows:
+            raise RuntimeError("No se pudieron leer las solicitudes. Intente de nuevo en unos segundos.")
+        return rows
+
     async def get_revisadas(self, user_id: int) -> list[Solicitud]:
         """Solicitudes en las que este usuario ya actuo (aprobo, rechazo o dio
         conformidad): el jefe ve que paso con lo que valido."""
-        rows = await self.sheets.get_range(HOJA_SOLICITUDES)
+        rows = await self._leer_solicitudes()
         result = []
         for row in rows[1:] if rows else []:
             sol = self._row_seguro(row)
