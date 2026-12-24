@@ -24,6 +24,19 @@ const ROL_TEXTO = {
   4: 'admin', 5: 'tramite_documentario', 6: 'visualizador',
 };
 
+// Rol de una cuenta segun TODOS sus codigos, sin depender del orden en que la
+// hoja los guarde ("8,0", "2,7"...). Mismo orden de prioridad que la sesion.
+export const rolDeRoles = (lista) => {
+  const roles = (lista || []).map(Number);
+  if (roles.includes(4)) return 'admin';
+  if (roles.includes(7)) return 'direccion';
+  const jefe = Math.max(0, ...roles.filter(r => r >= 1 && r <= 3));
+  if (jefe) return ROL_TEXTO[jefe];
+  if (roles.includes(5)) return 'tramite_documentario';
+  if (roles.includes(6) && !roles.includes(0)) return 'visualizador';
+  return 'usuario';
+};
+
 // Direccion sin cargo operativo (mismo criterio que es_solo_direccion del
 // backend): solo visualiza y firma; no registra descansos medicos.
 export const esSoloDireccion = (u) => {
@@ -51,7 +64,10 @@ export const normalizarUsuario = (u) => {
   const roles = (Array.isArray(u.roles) ? u.roles : []).map(Number);
   const efectivos = roles.filter(r => r !== 6 && r !== 7 && r !== ROL_RANCHO);
   const lector = roles.includes(6) || roles.includes(7);
-  const max = efectivos.length ? Math.max(...efectivos) : (lector ? 6 : 0);
+  // Un cargo de mando (jefe/admin) gana sobre Tramite (5): si no, un jefe que
+  // tambien es de Tramite no veria su bandeja y trabaria la cadena.
+  const mando = efectivos.filter(r => r >= 1 && r <= 4);
+  const max = mando.length ? Math.max(...mando) : (efectivos.length ? Math.max(...efectivos) : (lector ? 6 : 0));
   const areas = Array.isArray(u.areas) ? u.areas : (u.area ? [u.area] : []);
   const consulta = Array.isArray(u.areas_consulta) ? u.areas_consulta : [];
   const base = { ...u, roles, areas, areas_consulta: consulta, puedeSolicitar: efectivos.length > 0 && max !== 4 };
@@ -95,7 +111,7 @@ export const normalizarUsuario = (u) => {
     ...base,
     rol: ROL_TEXTO[max] || 'usuario',
     rol_principal: max,
-    esTramite: max === 5,
+    esTramite: efectivos.includes(5),
     area: areas[0] || u.area || '',
   };
 };

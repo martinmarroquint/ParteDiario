@@ -49,6 +49,9 @@ const AsignarJefe = ({ area, usuarios, onAsignar, onCancelar, guardando }) => {
   }, [todos, q]);
   const describir = (u) => {
     if (!u.activo) return 'Usuario desactivado: actívelo en "Personal y accesos" para asignarlo';
+    // Direccion solo edita SU area (rol 1 + esa area), y se configura alla: una
+    // jefatura dada aqui se perdia al editarlo en "Personal y accesos".
+    if (u.roles.includes(7)) return 'Dirección: su área propia se asigna en "Personal y accesos"';
     if (u.nivel) return `${ETIQUETA[u.nivel]} de ${u.areas.join(', ') || 'ninguna área'}${u.nivel !== nivel ? ' · cambiará de cargo' : ''}`;
     return u.roles.includes(7) ? 'Dirección' : 'Sin jefatura';
   };
@@ -81,7 +84,7 @@ const AsignarJefe = ({ area, usuarios, onAsignar, onCancelar, guardando }) => {
           <ul className="mt-1 max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-lg bg-white border border-slate-200">
             {candidatos.map(u => (
               <li key={u.user_id}>
-                <button type="button" disabled={!u.activo} onClick={() => setElegido(u)}
+                <button type="button" disabled={!u.activo || u.roles.includes(7)} onClick={() => setElegido(u)}
                   className="w-full px-3 py-2 text-left hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
                   <span className="block text-[13px] font-semibold text-slate-800 truncate">{u.nombre}{u.usuario ? <span className="font-normal text-slate-400"> · {u.usuario}</span> : null}</span>
                   <span className={`block text-[11px] truncate ${u.nivel && u.nivel !== nivel ? 'text-amber-700' : 'text-slate-500'}`}>{describir(u)}</span>

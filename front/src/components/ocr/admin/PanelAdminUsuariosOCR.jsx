@@ -10,7 +10,7 @@ import {
   UserCog, Eye, EyeOff, MapPin, Pencil, UserMinus, RotateCcw, CalendarPlus,
   Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown, Network, UtensilsCrossed,
 } from 'lucide-react';
-import { ROL_RANCHO } from '../sesionRol';
+import { ROL_RANCHO, rolDeRoles } from '../sesionRol';
 import { normDni, mismoDni } from '../services/rolMes';
 import PanelEncargados from './PanelEncargados';
 import PanelConductoRegular from './PanelConductoRegular';
@@ -57,22 +57,6 @@ const DESCRIPCION_ROL = {
   usuario: 'Ve su propio rol y pide cambios',
 };
 
-// Mapeo numérico→string: el backend guarda "1","2","3","4","5","0" en columna G
-const ROL_NUM_A_STRING = {
-  '4': 'admin', 'administrador': 'admin',
-  '5': 'tramite_documentario', 'tramite': 'tramite_documentario',
-  '3': 'jefe_division', 'division': 'jefe_division',
-  '2': 'jefe_departamento', 'departamento': 'jefe_departamento', 'depto': 'jefe_departamento',
-  '1': 'jefe_area', 'area': 'jefe_area',
-  '6': 'visualizador', 'visor': 'visualizador', 'lector': 'visualizador',
-  'viewer': 'visualizador', 'solo_lectura': 'visualizador',
-  '7': 'direccion', 'dirección': 'direccion', 'director': 'direccion',
-  '0': 'usuario', 'user': 'usuario',
-};
-const ROL_STRING_A_NUM = {};
-Object.entries(ROL_NUM_A_STRING).forEach(([num, str]) => {
-  if (str && !ROL_STRING_A_NUM[str]) ROL_STRING_A_NUM[str] = num;
-});
 // ============================================================
 
 const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
@@ -167,10 +151,8 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
 
       // Mapear usuarios al formato esperado por el panel
       const usuariosList = usuariosListRaw.map((u) => {
-        const rolRaw = (u.roles && u.roles.length > 0) ? String(u.roles[0]) : '0';
-        const primerRol = rolRaw.split(',')[0].trim();
-        const rolStr = ROL_NUM_A_STRING[primerRol] || primerRol || 'usuario';
         const rolesNum = String((u.roles || []).join(',')).split(',').map(r => Number(String(r).trim())).filter(n => !Number.isNaN(n));
+        const rolStr = rolDeRoles(rolesNum);
         const consultaU = Array.isArray(u.areas_consulta) ? u.areas_consulta : [];
 
         return {
