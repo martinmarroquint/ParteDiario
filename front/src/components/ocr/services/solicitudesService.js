@@ -36,7 +36,35 @@ export const TIPOS_CAMBIO = [
   { value: 'OTRO', label: 'Otro' },
 ];
 
+// ---- Novedades y urgencia (mismas reglas para el contador y la bandeja) ----
+
+/** Clave del ultimo momento en que el usuario abrio la bandeja. */
+export const claveVistas = (user) => `ocr_solicitudes_vistas_${user?.id || user?.usuario || 'anon'}`;
+
+/** True si OTRO (jefe, compañero o el sistema al vencer) actuo despues de `vistoMs`. */
+export const tieneNovedad = (s, vistoMs, miId) => (Array.isArray(s?.historial) ? s.historial : []).some(h => {
+  const ms = h?.fecha ? new Date(h.fecha).getTime() : 0;
+  return ms > vistoMs && Number(h?.aprobador_id) !== Number(miId);
+});
+
+/** True si el usuario es uno de los trabajadores cuyos turnos cambian. */
+export const soyParticipante = (s, dni) => !!dni && (s?.participantes || [])
+  .some(p => String(p?.dni || '').trim() === String(dni).trim());
+
+/**
+ * Dias que quedan para decidir. El backend la cierra cuando llega el primer
+ * dia del cambio: 0 = hoy es el ultimo dia. null si no hay dias.
+ */
+export const diasParaVencer = (s, hoy) => {
+  const dias = (s?.participantes || []).flatMap(p => (p.cambios || []).map(c => Number(c.dia))).filter(Boolean);
+  if (!dias.length || !s.mes || !s.anio) return null;
+  const primero = new Date(Number(s.anio), Number(s.mes) - 1, Math.min(...dias));
+  const base = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  return Math.round((primero - base) / 86400000) - 1;
+};
+
 export const solicitudesService = {
+  getRevisadas: () => apiClient.getRevisadasSolicitudes(),
   // All methods delegate directly to apiClient and let errors propagate
   // The calling component handles errors (like mesa_de_partes does)
   getMisSolicitudes: () => apiClient.getSolicitudes(),

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { COLOR_PRIMARIO, MESES, TURNO_MAP } from './constantes';
 import { apiClient } from './services/apiClient';
-import { ESTADOS, ESTADOS_META } from './services/solicitudesService';
+import { ESTADOS, ESTADOS_META, claveVistas, tieneNovedad, diasParaVencer } from './services/solicitudesService';
 import SolicitudesCambioTurno from './SolicitudesCambioTurno';
 import ModalBase, { claseBotonPrimario, claseBotonSecundario } from '../ui/ModalBase';
 import { ahoraLima } from '../../utils/fechaLima';
@@ -118,6 +118,13 @@ const ChipTurno = ({ codigo }) => {
   );
 };
 
+/** Plazo para decidir: el backend la cierra al llegar el primer dia del cambio. */
+const ChipVence = ({ dias }) => {
+  if (dias === null || dias === undefined || dias > 3) return null;
+  const texto = dias <= 0 ? 'Vence hoy' : dias === 1 ? 'Vence mañana' : `Vence en ${dias} días`;
+  return <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${dias <= 1 ? 'bg-red-100 text-red-700' : 'bg-orange-50 text-orange-700'}`}>{texto}</span>;
+};
+
 const formatearFecha = (iso) => {
   if (!iso) return '';
   const f = new Date(iso);
@@ -147,12 +154,16 @@ const Tarjeta = ({ s, abierta, observacion, setObservacion, clave, setClave, pro
           {s.tipo_cambio?.includes('INTERCAMBIO') ? <Handshake className="w-5 h-5" /> : <Calendar className="w-5 h-5" />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] sm:text-[13px] font-bold text-slate-900 leading-tight truncate">{resumen}</p>
+          <p className="flex items-center gap-1.5 text-[14px] sm:text-[13px] font-bold text-slate-900 leading-tight min-w-0">
+            {s._nuevo && <span className="flex-shrink-0 rounded bg-sky-600 px-1.5 py-px text-[10px] font-extrabold uppercase tracking-wide text-white">Nuevo</span>}
+            <span className="truncate">{resumen}</span>
+          </p>
           <p className="text-[12px] text-slate-500 truncate mt-0.5">
             {dias.length ? `Día${dias.length > 1 ? 's' : ''} ${dias.join(', ')} · ` : ''}{MESES[(s.mes || 1) - 1]} {s.anio}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1 flex-shrink-0">
+          {s.estado === ESTADOS.PENDIENTE && <ChipVence dias={s._vence} />}
           {s._puedeActuar && !soloLectura
             ? <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Te toca</span>
             : <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${meta.cls}`}>{meta.etiqueta}</span>}
@@ -369,6 +380,9 @@ const ModalSolicitudCambioTurno = ({
   const [clave, setClave] = useState(''); // contraseña de firma (no se guarda)
   const [procesando, setProcesando] = useState(false);
   const procesandoRef = useRef(false);
+  const [fallaBandeja, setFallaBandeja] = useState(false);
+  // Ultima vez que abrio la bandeja (antes de marcar todo como visto ahora).
+  const vistoRef = useRef(Infinity);
 
   const cargar = async ({ elegirPestana = false } = {}) => {
     setCargando(true);
@@ -383,20 +397,31 @@ const ModalSolicitudCambioTurno = ({
       const val = (r) => (r.status === 'fulfilled' ? (r.value?.solicitudes || []) : []);
       const bandeja = val(rB), mias = val(rM), revisadas = val(rR);
       setTodas([...val(rT)].sort((a, b) => String(b.creado_en || b.fecha_solicitud).localeCompare(String(a.creado_en || a.fecha_solicitud))));
-      if (rB.status === 'rejected' && rM.status === 'rejected') {
+      setFallaBandeja(rB.status === 'rejected');
+      if (rB.status === 'rejected' || rM.status === 'rejected') {
         const msg = rB.reason?.message || rM.reason?.message || '';
-        setError(/expirada|Sesi/i.test(msg) ? 'Sesión expirada. Refresque la página para volver a iniciar sesión.' : 'No se pudieron cargar las solicitudes. Intente de nuevo.');
+        // Si falla "Te toca" se avisa siempre: antes decia "No tienes nada por
+        // resolver" y el jefe creia que no tenia pendientes.
+        setError(/expirada|Sesi/i.test(msg) ? 'Sesión expirada. Refresque la página para volver a iniciar sesión.'
+          : rB.status === 'rejected' ? 'No se pudo cargar lo que le toca resolver. Pulse actualizar (arriba a la derecha).'
+            : 'No se pudieron cargar sus solicitudes. Pulse actualizar (arriba a la derecha).');
       }
       const idsBandeja = new Set(bandeja.map(s => s.id));
       const idsMias = new Set(mias.map(s => s.id));
       const porId = new Map();
       [...bandeja, ...mias, ...revisadas].forEach(s => { if (!porId.has(s.id)) porId.set(s.id, s); });
       const yo = storedUser?.id;
+      const hoy = ahoraLima();
+      const visto = vistoRef.current;
       const tagged = [...porId.values()].map(s => {
         const { paso } = pasoActual(s);
         const puede = s.estado === ESTADOS.PENDIENTE && idsBandeja.has(s.id);
+        const creadaMs = new Date(s.creado_en || s.fecha_solicitud || 0).getTime();
         return {
           ...s,
+          // Lo que cambio desde la ultima vez que abrio la bandeja.
+          _nuevo: tieneNovedad(s, visto, yo) || (puede && creadaMs > visto),
+          _vence: s.estado === ESTADOS.PENDIENTE ? diasParaVencer(s, hoy) : null,
           _esMia: idsMias.has(s.id),
           _puedeActuar: puede,
           _comoEncargado: puede && paso && paso.user_id && yo && Number(paso.user_id) !== Number(yo) && paso.nivel !== 4,
@@ -417,6 +442,10 @@ const ModalSolicitudCambioTurno = ({
       setVista(vistaInicial);
       setExpandida(null); setObservacion(''); setError(''); setAviso('');
       storedUserRef.current = null;
+      try {
+        const raw = localStorage.getItem(claveVistas(storedUser));
+        vistoRef.current = raw ? new Date(raw).getTime() : Infinity;
+      } catch { vistoRef.current = Infinity; }
       cargar({ elegirPestana: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -497,7 +526,8 @@ const ModalSolicitudCambioTurno = ({
   };
 
   const grupos = {
-    TOCA: lista.filter(s => s._puedeActuar),
+    // Lo que vence antes, primero: una solicitud vieja al fondo se cerraba sola por plazo.
+    TOCA: lista.filter(s => s._puedeActuar).sort((a, b) => (a._vence ?? 999) - (b._vence ?? 999)),
     [ESTADOS.PENDIENTE]: lista.filter(s => s.estado === ESTADOS.PENDIENTE && !s._puedeActuar),
     [ESTADOS.APROBADO]: lista.filter(s => s.estado === ESTADOS.APROBADO),
     [ESTADOS.DESAPROBADO]: lista.filter(s => s.estado === ESTADOS.DESAPROBADO),
@@ -571,8 +601,8 @@ const ModalSolicitudCambioTurno = ({
         ) : actual.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-14 text-center">
             <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 grid place-items-center mb-3"><Inbox className="h-7 w-7 text-slate-300" /></div>
-            <p className="text-[14px] font-bold text-slate-700">{tab === 'TOCA' ? 'No tienes nada por resolver' : 'Sin solicitudes'}</p>
-            {tab === 'TOCA' && <p className="text-[13px] text-slate-500 mt-1">Aquí aparecen las solicitudes que esperan tu validación.</p>}
+            <p className="text-[14px] font-bold text-slate-700">{tab === 'TOCA' ? (fallaBandeja ? 'No se pudo comprobar' : 'No tienes nada por resolver') : 'Sin solicitudes'}</p>
+            {tab === 'TOCA' && <p className="text-[13px] text-slate-500 mt-1">{fallaBandeja ? 'Pulse actualizar para volver a intentarlo.' : 'Aquí aparecen las solicitudes que esperan tu validación.'}</p>}
           </div>
         ) : (
           <>

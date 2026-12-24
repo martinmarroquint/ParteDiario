@@ -34,7 +34,7 @@ import { shouldShowTour, resetTour } from '../components/ocr/tour/TourSteps';
 import PantallaCarga from '../components/ui/PantallaCarga';
 import { descansosService } from '../components/ocr/services/descansosService';
 import { vacacionesService } from '../components/ocr/services/vacacionesService';
-import { solicitudesService } from '../components/ocr/services/solicitudesService';
+import { solicitudesService, claveVistas as claveVistasDe, tieneNovedad, soyParticipante } from '../components/ocr/services/solicitudesService';
 import { invalidateTurnosCache } from '../components/ocr/services/turnosService';
 import { colaGuardado } from '../components/ocr/services/colaGuardado';
 
@@ -684,31 +684,40 @@ const PanelOCRContent = () => {
   const porResolverRef = useRef(0);
   const contadorPrevioRef = useRef(null);
   const [avisoSolicitudes, setAvisoSolicitudes] = useState(null);
-  const claveVistas = `ocr_solicitudes_vistas_${user?.id || user?.usuario || 'anon'}`;
+  const claveVistas = claveVistasDe(user);
+  const respuestasRef = useRef(0);
 
   const refrescarContadorSolicitudes = useCallback(async () => {
     if (!user) return;
     try {
-      const bandeja = await solicitudesService.getBandeja().catch(() => null);
-      const listaBandeja = bandeja?.solicitudes || bandeja?.data || [];
-      const porResolver = listaBandeja.filter(s => s.estado === 'PENDIENTE').length;
-      porResolverRef.current = porResolver;
+      // Una lectura fallida NO cuenta como "0": antes el numero se borraba con
+      // cualquier corte y, al volver, el aviso emergente saltaba de nuevo.
+      const [rB, rM, rR] = await Promise.allSettled([
+        solicitudesService.getBandeja(),
+        isAdmin ? null : solicitudesService.getMisSolicitudes(),
+        isAdmin ? null : solicitudesService.getRevisadas(),
+      ]);
+      const val = (r) => r.value?.solicitudes || r.value?.data || [];
+      let porResolver = porResolverRef.current;
+      if (rB.status === 'fulfilled') {
+        porResolver = val(rB).filter(s => s.estado === 'PENDIENTE').length;
+        porResolverRef.current = porResolver;
+      }
 
-      let respuestas = 0;
-      if (!isAdmin) {
-        const result = await solicitudesService.getMisSolicitudes().catch(() => null);
-        const lista = result?.solicitudes || result?.data || [];
+      let respuestas = respuestasRef.current;
+      if (!isAdmin && rM.status === 'fulfilled') {
         // Primera vez: arrancar desde ahora para no marcar como "nuevas" las
         // respuestas historicas que el usuario ya conocia.
         const vistoRaw = localStorage.getItem(claveVistas);
         if (!vistoRaw) localStorage.setItem(claveVistas, new Date().toISOString());
         const vistoMs = vistoRaw ? new Date(vistoRaw).getTime() : Date.now();
-        const miId = Number(user?.id);
-        respuestas = lista.filter(s => (Array.isArray(s.historial) ? s.historial : []).some(h => {
-          const ms = h?.fecha ? new Date(h.fecha).getTime() : 0;
-          // Solo lo que hizo OTRO (jefe, companero o el sistema al vencer).
-          return ms > vistoMs && Number(h?.aprobador_id) !== miId;
-        })).length;
+        // Mis solicitudes + los intercambios donde soy el compañero (antes este
+        // nunca se enteraba de si el jefe aprobaba o denegaba).
+        const comoCompanero = rR.status === 'fulfilled' ? val(rR).filter(s => soyParticipante(s, user?.dni || user?.usuario)) : [];
+        const ids = new Set();
+        [...val(rM), ...comoCompanero].forEach(s => { if (tieneNovedad(s, vistoMs, user?.id)) ids.add(s.id); });
+        respuestas = ids.size;
+        respuestasRef.current = respuestas;
       }
 
       const total = porResolver + respuestas;
@@ -758,6 +767,7 @@ const PanelOCRContent = () => {
   useEffect(() => {
     const marcarVistas = () => {
       localStorage.setItem(claveVistas, new Date().toISOString());
+      respuestasRef.current = 0;
       setPendingSolicitudesCount(porResolverRef.current);
       contadorPrevioRef.current = porResolverRef.current;
       setAvisoSolicitudes(null);
