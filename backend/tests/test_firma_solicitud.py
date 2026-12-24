@@ -126,20 +126,27 @@ async def main():
 
     print("\n=== firma de los jefes (contraseña) ===")
     try:
-        await svc.aprobar_solicitud("sol00001", 2, SolicitudApprove(observaciones="ok"))
+        await svc.aprobar_solicitud("sol00001", 2, SolicitudApprove(observaciones="Conforme"))
         check("sin contraseña: rechaza", "paso", "error")
     except ValueError as e:
         check("sin contraseña: rechaza", "contraseña" in str(e).lower(), True)
     try:
-        await svc.aprobar_solicitud("sol00001", 2, SolicitudApprove(password="mala"))
+        await svc.aprobar_solicitud("sol00001", 2, SolicitudApprove(password="mala", observaciones="Conforme"))
         check("clave incorrecta: rechaza", "paso", "error")
     except ValueError:
         check("clave incorrecta: rechaza", True, True)
     check("clave incorrecta: no registra nada", len(sol.historial), 0)
+    try:
+        await svc.aprobar_solicitud("sol00001", 2, SolicitudApprove(password="clave-ok", observaciones="  "))
+        check("aprobar sin pormenores: rechaza", "paso", "error")
+    except ValueError as e:
+        check("aprobar sin pormenores: rechaza", "pormenores" in str(e), True)
+    check("sin pormenores: no registra nada", len(sol.historial), 0)
 
-    await svc.aprobar_solicitud("sol00001", 2, SolicitudApprove(password="clave-ok"), {"ip": "10.0.0.2", "agente": "test"})
+    await svc.aprobar_solicitud("sol00001", 2, SolicitudApprove(password="clave-ok", observaciones="Conforme"), {"ip": "10.0.0.2", "agente": "test"})
     f1 = sol.historial[-1]["firma"]
     check("jefe firmo con contraseña", f1["metodo"], "contraseña")
+    check("los pormenores quedan en el historial", sol.historial[-1]["observaciones"], "Conforme")
     check("cargo del firmante", f1["cargo"], "Jefe de Área")
     check("primera firma sin anterior", f1["hash_anterior"], "")
     check("codigo de 10 caracteres", len(f1["codigo"]), 10)
@@ -149,7 +156,7 @@ async def main():
     check("un visualizador comun NO firma Direccion", svc._puede_actuar(sol, usuarios[3]), False)
     check("el admin NO se salta Direccion", svc._puede_actuar(sol, usuarios[9]), False)
     check("el usuario Direccion SI", svc._puede_actuar(sol, usuarios[5]), True)
-    await svc.aprobar_solicitud("sol00001", 5, SolicitudApprove(password="clave-ok"))
+    await svc.aprobar_solicitud("sol00001", 5, SolicitudApprove(password="clave-ok", observaciones="Autorizado"))
     f2 = sol.historial[-1]["firma"]
     check("Direccion firma con contraseña", (f2["metodo"], f2["cargo"]), ("contraseña", "Dirección"))
     check("firma encadenada a la anterior", f2["hash_anterior"], f1["sello"])
@@ -160,7 +167,7 @@ async def main():
     sol_adm = nueva([{"nombre": "JEFE", "nivel": 1, "user_id": 2}, {"nombre": "Administrador", "nivel": 4, "user_id": 0}])
     sol_adm.historial.append({"accion": "APROBADO", "aprobador_id": 2, "nivel": 1, "fecha": "2026-01-01T00:00:00-05:00"})
     svc.get_solicitud = lambda _id: _devolver(sol_adm)
-    await svc.aprobar_solicitud("sol00001", 9, SolicitudApprove())
+    await svc.aprobar_solicitud("sol00001", 9, SolicitudApprove(observaciones="Registrado"))
     ult = sol_adm.historial[-1]
     check("admin registra con su sesion", (ult["firma"]["metodo"], ult.get("registro")), ("sesion", True))
     check("solicitud aprobada por el admin", sol_adm.estado, "APROBADO")

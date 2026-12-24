@@ -213,6 +213,7 @@ class SolicitudService:
 
         jefes = []
         hay_direccion = False
+        nombres_direccion: list[str] = []
         area_norm = _norm(area)
         for row in rows[1:]:  # skip header
             if len(row) < 8:
@@ -231,6 +232,7 @@ class SolicitudService:
                 )
                 if activo_d not in ("FALSE", "0", "NO") and not es_solicitante:
                     hay_direccion = True
+                    nombres_direccion.append(nombre)
 
             areas_raw = row[7] if len(row) > 7 else "[]"
             try:
@@ -266,7 +268,11 @@ class SolicitudService:
 
         # Direccion: UN paso (lo firma cualquiera con el cargo), despues de los jefes.
         if hay_direccion:
-            cadena.append({"nombre": "Dirección", "nivel": NIVEL_DIRECCION, "user_id": 0})
+            # Con el nombre real de quien(es) tienen el cargo: antes se guardaba
+            # solo "Dirección" y la bandeja no podia decir quien la firma.
+            # user_id 0: firma CUALQUIERA de ellos (el paso no es de una persona).
+            nombre_dir = " / ".join(sorted(set(nombres_direccion), key=_norm)) or "Dirección"
+            cadena.append({"nombre": nombre_dir, "nivel": NIVEL_DIRECCION, "user_id": 0})
 
         # Administrador: solo cuando NO hay Direccion. Con Direccion, su
         # aprobacion es la ultima y aplica el cambio al rol (antes el admin
@@ -411,7 +417,10 @@ class SolicitudService:
         if not resto:
             resto = [{"nombre": "Administrador", "nivel": NIVEL_ADMIN, "user_id": 0}]
 
-        clave = lambda pasos: [(int(p.get("user_id") or 0), p.get("nivel")) for p in pasos]  # noqa: E731
+        # En Direccion cuenta tambien el nombre: si cambia quien tiene el cargo,
+        # el paso pendiente se actualiza (y las antiguas "Dirección" toman el nombre).
+        clave = lambda pasos: [(int(p.get("user_id") or 0), p.get("nivel"),  # noqa: E731
+                                p.get("nombre") if p.get("nivel") == NIVEL_DIRECCION else "") for p in pasos]
         if clave(resto) == clave(pendientes):
             return False
 
@@ -981,6 +990,12 @@ class SolicitudService:
         como = self._como_actua(solicitud, aprobador, await self.suplencias.vigentes_por_titular())
         if como is None:
             raise PermissionError("No es tu turno para aprobar esta solicitud")
+
+        # Quien decide (jefes, Direccion, Administrador) deja los pormenores de
+        # su aprobacion, igual que al denegar. La conformidad del compañero no.
+        nivel_paso = (self._paso_actual(solicitud) or {}).get("nivel", solicitud.nivel_actual)
+        if nivel_paso != 0 and len((data.observaciones or "").strip()) < 3:
+            raise ValueError("Escriba los pormenores de su aprobación (mínimo 3 caracteres).")
 
         now = ahora_lima_iso()
 
