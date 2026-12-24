@@ -14,6 +14,7 @@ from app.services.auth_service import AuthService
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user
 from app.models.user import User
+from app.services import auditoria
 from app.config import settings
 
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
@@ -105,7 +106,15 @@ async def login(request: Request, data: LoginRequest):
     al arrancar en frio (Render free) los usuarios reintentan varias veces en
     poco tiempo y 10/min provocaba bloqueos 429 falsos.
     """
-    result = await auth_service.login(data.usuario, data.password)
+    try:
+        result = await auth_service.login(data.usuario, data.password)
+    except HTTPException as e:
+        # Solo los intentos fallidos (los ingresos correctos son miles y no
+        # modifican nada). Nunca la contraseña.
+        if e.status_code in (401, 403, 423):
+            auditoria.registrar(None, "Sesión", "Intento de ingreso fallido", data.usuario,
+                                f"{e.detail} · IP: {get_remote_address(request)}")
+        raise
     return LoginResponse(**result)
 
 
@@ -144,6 +153,7 @@ async def change_password(
     result = await auth_service.change_password(
         current_user.id, data.current_password, data.new_password
     )
+    auditoria.registrar(current_user, "Sesión", "Cambió su contraseña", current_user.nombre)
     return MessageResponse(**result)
 
 

@@ -3,6 +3,7 @@ Endpoint de migracion: Google Sheets → Supabase
 Solo para uso del administrador durante la transicion.
 """
 from fastapi import APIRouter, Depends, HTTPException
+from app.services import auditoria
 from app.middleware.auth import require_admin
 from app.config import settings
 
@@ -21,6 +22,7 @@ async def run_migration(usuario=Depends(require_admin)):
     try:
         from app.services.supabase_migrate import run_full_migration
         results = await run_full_migration()
+        auditoria.registrar(usuario, "Sistema", "Ejecutó la migración a Supabase")
         return {
             "message": "Migracion completada",
             "results": results,

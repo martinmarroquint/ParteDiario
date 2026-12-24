@@ -10,6 +10,7 @@ from app.services.auth_service import AuthService
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_admin
 from app.services.personal_service import PersonalService
+from app.services import auditoria
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,15 @@ sheets_service = GoogleSheetsService()
 user_service = UserService(sheets_service)
 auth_service = AuthService(sheets_service)
 personal_service = PersonalService(sheets_service)
+
+
+async def _quien(user_id: int) -> str:
+    """Nombre legible para la auditoria (cae al id si no se puede leer)."""
+    try:
+        u = await user_service.get_user_by_id(user_id)
+        return f"{u.nombre} ({u.usuario})" if u else f"Usuario #{user_id}"
+    except Exception:
+        return f"Usuario #{user_id}"
 
 
 # ============================================
@@ -112,6 +122,9 @@ async def create_user(
     """Create a new user (admin only)."""
     try:
         user = await user_service.create_user(data)
+        auditoria.registrar(current_user, "Usuarios", "Creó usuario", f"{user.nombre} ({user.usuario})",
+                            f"Rol: {auditoria.roles_texto(user.roles)}; Áreas: {', '.join(user.areas) or '(ninguna)'}"
+                            + (f"; Áreas de consulta: {', '.join(user.areas_consulta)}" if user.areas_consulta else ""))
         user_dict = user.__dict__.copy()
         user_dict.pop('password', None)
         user_dict.pop('salt', None)
@@ -134,7 +147,16 @@ async def update_user(
 ):
     """Update a user (admin only)."""
     try:
+        antes = await user_service.get_user_by_id(user_id)
         user = await user_service.update_user(user_id, data)
+        cambios = data.model_dump(exclude_unset=True)
+        if "roles" in cambios:
+            cambios["roles"] = auditoria.roles_texto(cambios["roles"])
+        previo = {**(antes.__dict__ if antes else {}), "roles": auditoria.roles_texto(antes.roles) if antes else ""}
+        auditoria.registrar(current_user, "Usuarios", "Editó usuario", f"{user.nombre} ({user.usuario})",
+                            auditoria.diferencias(previo, cambios, {
+                                "nombre": "Nombre", "roles": "Rol", "areas": "Áreas", "areas_consulta": "Áreas de consulta",
+                                "activo": "Activo", "correo": "Correo", "grado": "Grado", "dni": "DNI"}))
         user_dict = user.__dict__.copy()
         user_dict.pop('password', None)
         user_dict.pop('salt', None)
@@ -158,6 +180,7 @@ async def delete_user(
     result = await user_service.delete_user(user_id)
     if not result:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    auditoria.registrar(current_user, "Usuarios", "Desactivó usuario", await _quien(user_id))
     return MessageResponse(message="Usuario desactivado correctamente")
 
 
@@ -170,6 +193,7 @@ async def toggle_user(
     result = await user_service.toggle_user_active(user_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    auditoria.registrar(current_user, "Usuarios", "Activó usuario" if result else "Desactivó usuario", await _quien(user_id))
     return {"user_id": user_id, "activo": result}
 
 
@@ -192,6 +216,9 @@ async def reset_user_password(
                 detail="La contraseña debe tener al menos 6 caracteres",
             )
         result = await auth_service.reset_password_admin(user_id, pwd)
+        # Nunca la contraseña: solo que se restablecio.
+        auditoria.registrar(current_user, "Usuarios", "Restableció contraseña", await _quien(user_id),
+                            "Con la contraseña indicada por el administrador" if pwd else "Con contraseña temporal")
         return TempPasswordResponse(**result)
     except HTTPException:
         raise

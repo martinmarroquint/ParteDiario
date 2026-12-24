@@ -10,6 +10,7 @@ from app.services.vacacion_service import VacacionService
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_jefe_or_admin, require_escritura
 from app.models.user import User
+from app.services import auditoria
 from app.services.saldo_vacaciones import dni_de_usuario, CUPO_ANUAL, calcular_saldos, filtrar_por_permiso
 from app.services.meses_anio import leer_meses_del_anio
 
@@ -80,6 +81,9 @@ async def registrar_vacacion(
     """Register vacation (any user for their area, salvo solo-lectura)."""
     try:
         vacacion = await vacacion_service.registrar_vacacion(current_user.id, data)
+        auditoria.registrar(current_user, "Vacaciones", "Registró vacaciones" if data.tipo == "V" else "Registró PCV",
+                            getattr(vacacion, "usuario_nombre", "") or f"Usuario #{data.usuario_id}",
+                            f"Del {data.fecha_inicio} al {data.fecha_fin}")
         return VacacionResponse(vacacion=vacacion)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -94,4 +98,5 @@ async def eliminar_vacacion(
     result = await vacacion_service.eliminar_vacacion(vacacion_id)
     if not result:
         raise HTTPException(status_code=404, detail="Vacación no encontrada")
+    auditoria.registrar(current_user, "Vacaciones", "Eliminó vacaciones", f"Registro {vacacion_id}")
     return {"message": "Vacación eliminada correctamente"}

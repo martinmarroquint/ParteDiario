@@ -10,6 +10,7 @@ from app.services.area_service import AreaService
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_jefe_or_admin
 from app.models.user import User
+from app.services import auditoria
 from app.utils.turnos import catalogo as catalogo_turnos, turnos_desde_bd
 from app.utils.hojas import nombre_hoja, parse_hoja
 from app.services.borrador_rol import generar_borrador, _norm as _norm_area
@@ -58,6 +59,8 @@ async def save_roles(
         raise HTTPException(status_code=400, detail="El área está bloqueada para este mes")
     
     result = await role_service.save_roles(data.mes, data.anio, data.area, data.personas, current_user.id)
+    auditoria.registrar(current_user, "Rol de servicio", "Guardó el rol", data.area,
+                        f"Mes {data.mes:02d}/{data.anio} · {len(data.personas)} persona(s)")
     return result
 
 
@@ -77,6 +80,8 @@ async def update_celda(
     )
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
+    auditoria.registrar(current_user, "Rol de servicio", "Modificó una celda del rol", data.area,
+                        f"Mes {data.mes:02d}/{data.anio} · {data.persona}: día {data.dia} → {data.turno or '(vacío)'}")
     return result
 
 
@@ -91,6 +96,7 @@ async def sync_roles(
         raise HTTPException(status_code=400, detail="El área está bloqueada para este mes")
     
     result = await role_service.sync_roles(data.mes, data.anio, data.area, data.datos, current_user.id)
+    auditoria.registrar(current_user, "Rol de servicio", "Sincronizó el rol completo", data.area, f"Mes {data.mes:02d}/{data.anio}")
     return result
 
 
@@ -101,6 +107,7 @@ async def finalizar_rol(
 ):
     """Mark role as finalized."""
     result = await role_service.finalizar_rol(data.mes, data.anio, data.area)
+    auditoria.registrar(current_user, "Rol de servicio", "Finalizó el rol", data.area, f"Mes {data.mes:02d}/{data.anio}")
     return result
 
 
@@ -114,6 +121,7 @@ async def desfinalizar_rol(
         raise HTTPException(status_code=403, detail="Se requiere jefe de división o admin")
     
     result = await role_service.desfinalizar_rol(data.mes, data.anio, data.area)
+    auditoria.registrar(current_user, "Rol de servicio", "Reabrió el rol", data.area, f"Mes {data.mes:02d}/{data.anio}")
     return result
 
 

@@ -4,6 +4,7 @@ from app.models.estructura_jerarquica import EstructuraJerarquica, EstructuraJer
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User
+from app.services import auditoria
 
 router = APIRouter(prefix="/estructura-jerarquica", tags=["Estructura Jerárquica"])
 
@@ -66,4 +67,6 @@ async def update_estructura(
         ]
         await sheets_service.append_row("EstructuraJerarquica", row)
     
+    auditoria.registrar(current_user, "Usuarios", "Actualizó estructura jerárquica", f"Usuario #{user_id}",
+                        "; ".join(f"Nivel {n.nivel}: {n.jefe_nombre or n.jefe_user_id}" for n in data.niveles))
     return {"message": f"Estructura jerárquica actualizada para usuario {user_id}"}

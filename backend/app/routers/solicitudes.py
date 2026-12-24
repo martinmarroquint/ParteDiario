@@ -10,6 +10,7 @@ from app.services.solicitud_service import SolicitudService, NIVEL_DIRECCION
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_jefe_or_admin
 from app.models.user import User
+from app.services import auditoria
 from app.services.reporte_cambios import calcular_cambios, indice_padron
 from app.services.saldo_vacaciones import dni_de_usuario, filtrar_por_permiso
 
@@ -140,6 +141,9 @@ async def crear_suplencia(data: SuplenciaCreate, current_user: User = Depends(ge
     try:
         s = await solicitud_service.suplencias.crear(
             current_user, data.titular_id, data.suplente_id, data.desde, data.hasta, data.motivo)
+        auditoria.registrar(current_user, "Solicitudes", "Asignó encargado temporal",
+                            f"{s.get('titular_nombre') or data.titular_id} → {s.get('suplente_nombre') or data.suplente_id}",
+                            f"Del {data.desde} al {data.hasta}" + (f" · Motivo: {data.motivo}" if data.motivo else ""))
         return {"suplencia": s}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -154,6 +158,7 @@ async def finalizar_suplencia(suplencia_id: str, current_user: User = Depends(ge
     _solo_admin(current_user)
     try:
         await solicitud_service.suplencias.finalizar(current_user, suplencia_id)
+        auditoria.registrar(current_user, "Solicitudes", "Finalizó encargatura temporal", f"Encargatura {suplencia_id}")
         return {"ok": True}
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -236,6 +241,15 @@ async def verificar_firmas_solicitud(solicitud_id: str, current_user: User = Dep
     return verificar(solicitud)
 
 
+def _resumen(s) -> str:
+    """'Día 5: M → N; Día 6: ...' de cada participante (para la auditoria)."""
+    partes = []
+    for p in (s.participantes or []):
+        cambios = ", ".join(f"día {c.dia}: {c.turno_actual or 'S/T'} → {c.turno_nuevo}" for c in (p.cambios or []))
+        partes.append(f"{p.nombre} ({cambios})")
+    return f"{s.tipo_cambio} · {s.mes:02d}/{s.anio} · " + "; ".join(partes)
+
+
 @router.post("", response_model=SolicitudResponse, status_code=201)
 async def crear_solicitud(
     data: SolicitudCreate,
@@ -244,6 +258,7 @@ async def crear_solicitud(
     """Create a new change request (any active user)."""
     try:
         solicitud = await solicitud_service.crear_solicitud(current_user.id, data)
+        auditoria.registrar(current_user, "Solicitudes", "Solicitó cambio de turno", f"Solicitud {solicitud.id}", _resumen(solicitud))
         return SolicitudResponse(solicitud=solicitud)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -267,6 +282,10 @@ async def approve_solicitud(
         solicitud = await solicitud_service.aprobar_solicitud(
             solicitud_id, current_user.id, data, _contexto(request)
         )
+        final = solicitud.estado == "APROBADO"
+        auditoria.registrar(current_user, "Solicitudes", "Registró cambio en el rol" if final else "Aprobó solicitud",
+                            f"Solicitud {solicitud_id}", _resumen(solicitud)
+                            + (f" · Obs.: {data.observaciones}" if getattr(data, "observaciones", "") else ""))
         return SolicitudResponse(solicitud=solicitud)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -293,6 +312,8 @@ async def reject_solicitud(
         solicitud = await solicitud_service.rechazar_solicitud(
             solicitud_id, current_user.id, data, _contexto(request)
         )
+        auditoria.registrar(current_user, "Solicitudes", "Denegó solicitud", f"Solicitud {solicitud_id}",
+                            _resumen(solicitud) + f" · Motivo: {getattr(data, 'motivo_rechazo', '')}")
         return SolicitudResponse(solicitud=solicitud)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -318,6 +339,7 @@ async def cancel_solicitud(
         solicitud = await solicitud_service.cancelar_solicitud(
             solicitud_id, current_user.id, data
         )
+        auditoria.registrar(current_user, "Solicitudes", "Canceló su solicitud", f"Solicitud {solicitud_id}", _resumen(solicitud))
         return SolicitudResponse(solicitud=solicitud)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

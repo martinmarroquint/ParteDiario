@@ -5,6 +5,7 @@ from app.services.area_service import AreaService
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User
+from app.services import auditoria
 
 router = APIRouter(prefix="/areas", tags=["Áreas"])
 
@@ -40,6 +41,7 @@ async def lock_area(
     """Lock an area (admin only)."""
     try:
         result = await area_service.lock_area(area_id, data.mes, data.anio)
+        auditoria.registrar(current_user, "Áreas", "Bloqueó área", f"Área #{area_id}", f"Mes {data.mes:02d}/{data.anio}")
         return result
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -53,6 +55,7 @@ async def unlock_area(
     """Unlock an area (admin only)."""
     try:
         result = await area_service.unlock_area(area_id)
+        auditoria.registrar(current_user, "Áreas", "Desbloqueó área", f"Área #{area_id}")
         return result
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))

@@ -11,6 +11,7 @@ from app.services.descanso_service import DescansoService
 from app.services.sheets_service import GoogleSheetsService
 from app.middleware.auth import get_current_user, require_jefe_or_admin, es_solo_direccion
 from app.models.user import User
+from app.services import auditoria
 from app.services.meses_anio import leer_meses_del_anio
 from app.services.reporte_descansos import calcular_descansos
 from app.services.saldo_vacaciones import dni_de_usuario, filtrar_por_permiso
@@ -96,6 +97,9 @@ async def registrar_descanso(
         raise HTTPException(status_code=403, detail="Dirección solo visualiza: no registra descansos médicos")
     try:
         descanso = await descanso_service.registrar_descanso(current_user.id, data)
+        # Sin diagnostico: es un dato de salud, no va a la auditoria.
+        auditoria.registrar(current_user, "Descansos médicos", "Registró descanso médico", f"Usuario #{data.usuario_id}",
+                            f"Del {data.fecha_inicio} al {data.fecha_fin} · Médico: {data.medico_tratante}")
         return DescansoMedicoResponse(descanso=descanso)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -116,9 +120,15 @@ async def registrar_descanso_en_rol(
     if es_solo_direccion(current_user):
         raise HTTPException(status_code=403, detail="Dirección solo visualiza: no registra descansos médicos")
     try:
-        return await descanso_service.registrar_en_rol(
+        r = await descanso_service.registrar_en_rol(
             data, responsable=current_user.nombre or f"user {current_user.id}"
         )
+        # Sin diagnostico: es un dato de salud, no va a la auditoria.
+        auditoria.registrar(current_user, "Descansos médicos", "Registró descanso médico",
+                            f"{data.personal_grado} {data.personal_nombre}".strip(),
+                            f"Área: {data.personal_area} · Del {data.fecha_inicio}, retorna el {data.fecha_retorno}"
+                            + (f" · Médico: {data.medico_nombre}" if data.medico_nombre else ""))
+        return r
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
@@ -141,4 +151,5 @@ async def eliminar_descanso(
     result = await descanso_service.eliminar_descanso(descanso_id)
     if not result:
         raise HTTPException(status_code=404, detail="Descanso no encontrado")
+    auditoria.registrar(current_user, "Descansos médicos", "Eliminó descanso médico", f"Registro {descanso_id}")
     return {"message": "Descanso eliminado correctamente"}

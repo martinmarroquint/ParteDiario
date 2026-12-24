@@ -18,6 +18,7 @@ SEGURIDAD
   `deleteRow` sobre cualquier hoja.
 """
 import asyncio
+import json
 import logging
 import time
 from typing import Optional, Any
@@ -29,6 +30,7 @@ from app.middleware.auth import get_current_user, es_solo_direccion
 from app.models.user import User
 from app.services.sheets_service import GoogleSheetsService
 from app.utils.hojas import es_hoja_mes
+from app.services import auditoria
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +246,83 @@ async def get_sheet_metadata(
         raise HTTPException(status_code=502, detail="Error al obtener metadata")
 
 
+# Acciones que solo marcan o consultan: no son una modificacion que auditar.
+_SIN_AUDITORIA = {"obtenerHeartbeat", "registrarCeldaModificada"}
+_ETIQUETA_ACCION = {
+    "guardarCelda": "Modificó una celda del rol",
+    "guardarIndividual": "Modificó turnos del rol",
+    "guardarLote": "Guardó filas del rol",
+    "guardarLoteCeldas": "Modificó turnos del rol",
+    "marcarFinalizado": "Cerró el rol del área",
+    "desmarcarFinalizado": "Reabrió el rol del área",
+    "marcarLoteFinalizado": "Cerró el rol de varias áreas",
+    "desmarcarLoteFinalizado": "Reabrió el rol de varias áreas",
+    "guardarConfigGlobal": "Cambió la configuración general",
+    "registrarVacaciones": "Registró vacaciones en el rol",
+    "registrarDescansoMedico": "Registró descanso médico en el rol",
+    "limpiarCeldasModificadas": "Limpió las marcas de celdas modificadas",
+}
+
+
+def _col_a_num(col: str) -> int:
+    n = 0
+    for ch in str(col or "").strip().upper():
+        if "A" <= ch <= "Z":
+            n = n * 26 + (ord(ch) - 64)
+    return n
+
+
+def _celdas_de(accion: str, body: dict) -> list[tuple]:
+    """[(fila, dia, valor, dni)] escritos por la accion (dia 1 = columna F)."""
+    def dia(col_num):
+        return col_num - 5
+
+    def lista(v):
+        if isinstance(v, str):
+            try:
+                v = json.loads(v)
+            except ValueError:
+                v = [v]
+        return v if isinstance(v, list) else [v]
+
+    out = []
+    if accion == "guardarCelda":
+        out.append((body.get("fila"), dia(_col_a_num(body.get("columna") or "F")), body.get("valor"), body.get("dni", "")))
+    elif accion == "guardarIndividual":
+        c0 = _col_a_num(body.get("colInicio") or "F")
+        out += [(body.get("fila"), dia(c0 + i), v, "") for i, v in enumerate(lista(body.get("valores")))]
+    elif accion == "guardarLoteCeldas":
+        out += [(c.get("fila"), dia(_col_a_num(c.get("columna"))), c.get("valor"), c.get("dni", ""))
+                for c in lista(body.get("celdas")) if isinstance(c, dict)]
+    elif accion == "guardarLote":
+        for f in lista(body.get("filas")):
+            if isinstance(f, dict):
+                out += [(f.get("fila"), i + 1, v, "") for i, v in enumerate(lista(f.get("valores") or []))]
+    return out
+
+
+async def _detalle_rol(accion: str, body: dict) -> str:
+    """'SO1 PEREZ: día 5 → MAÑANA, día 6 → NOCHE; ...' agrupado por persona."""
+    celdas = _celdas_de(accion, body)
+    if not celdas:
+        return ""
+    try:
+        filas = await sheets_service.get_range(str(body.get("hoja", "")), "A:C", ttl=120)
+    except Exception:
+        filas = []
+    por_dni = {str(r[0]).strip(): i for i, r in enumerate(filas) if r and str(r[0]).strip()}
+    personas: dict = {}
+    for fila, d, valor, dni in celdas:
+        try:
+            idx = por_dni.get(str(dni).strip(), int(fila) - 1)
+            r = filas[idx] if 0 <= idx < len(filas) else []
+            quien = " ".join(str(x).strip() for x in r[1:3] if str(x).strip()) or f"fila {fila}"
+        except (TypeError, ValueError):
+            quien = f"fila {fila}"
+        personas.setdefault(quien, []).append(f"día {d} → {str(valor or '').strip() or '(vacío)'}")
+    return f"{len(celdas)} celda(s). " + "; ".join(f"{q}: {', '.join(v)}" for q, v in personas.items())
+
+
 @router.post("/write")
 async def apps_script_write_proxy(
     body: dict,
@@ -280,7 +359,15 @@ async def apps_script_write_proxy(
 
     try:
         data = {k: v for k, v in body.items() if k != "accion"}
+        # El responsable lo pone el servidor: antes llegaba del navegador (se
+        # podia falsear) y si faltaba el Apps Script anotaba 'ADMIN'.
+        data["responsable"] = current_user.nombre or current_user.usuario
         result = await sheets_service._apps_script_action(accion, data)
+        if accion not in _SIN_AUDITORIA and not (isinstance(result, dict) and result.get("success") is False):
+            objeto = " · ".join(x for x in (str(body.get("hoja") or body.get("mes") or ""),
+                                            str(body.get("area") or ", ".join(map(str, body.get("areas") or [])))) if x)
+            auditoria.registrar(current_user, "Rol de servicio", _ETIQUETA_ACCION.get(accion, accion), objeto,
+                                _detalle_rol(accion, body))
         return result
     except RuntimeError as e:
         raise HTTPException(status_code=502, detail=str(e))

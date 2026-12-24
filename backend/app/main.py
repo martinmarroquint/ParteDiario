@@ -14,6 +14,7 @@ from app.middleware.cors import setup_cors
 from app.middleware.rate_limit import limiter
 
 from app.routers import (
+    auditoria,
     auth,
     users,
     roles,
@@ -119,6 +120,7 @@ app.include_router(migration.router, prefix="/api/v1")
 app.include_router(rol_servicio.router, prefix="/api/v1")
 app.include_router(personal.router, prefix="/api/v1")
 app.include_router(exoneraciones.router, prefix="/api/v1")
+app.include_router(auditoria.router, prefix="/api/v1")
 
 
 @app.api_route("/", methods=["GET", "HEAD"], tags=["Root"])

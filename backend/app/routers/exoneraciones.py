@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.middleware.auth import get_current_user, require_jefe_or_admin
 from app.models.user import User
+from app.services import auditoria
 from app.services.exoneracion_service import ExoneracionService
 from app.services.ranking_medicos import descansos_del_anio, ranking
 from app.services.saldo_vacaciones import dni_de_usuario, filtrar_por_permiso
@@ -94,6 +95,10 @@ async def ranking_medicos(
 async def crear(data: ExoneracionCreate, current_user: User = Depends(require_jefe_or_admin)):
     try:
         e = await exoneracion_service.crear(current_user, data.model_dump())
+        auditoria.registrar(current_user, "Exoneraciones", "Registró exoneración de esfuerzo físico",
+                            f"{data.grado} {data.nombre}".strip(),
+                            f"Área: {data.area} · Del {data.desde} al {data.hasta} · Médico: {data.medico}"
+                            + (f" · Documento: {data.documento}" if data.documento else ""))
         return {"exoneracion": e}
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
@@ -107,6 +112,7 @@ async def crear(data: ExoneracionCreate, current_user: User = Depends(require_je
 async def anular(exoneracion_id: str, current_user: User = Depends(require_jefe_or_admin)):
     try:
         await exoneracion_service.anular(current_user, exoneracion_id)
+        auditoria.registrar(current_user, "Exoneraciones", "Anuló exoneración", f"Registro {exoneracion_id}")
         return {"ok": True}
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))

@@ -10,6 +10,7 @@ from app.models.user import User
 from app.services.personal_service import PersonalService
 from app.services.sheets_service import GoogleSheetsService
 from app.utils.hojas import hoja_actual
+from app.services import auditoria
 
 logger = logging.getLogger(__name__)
 
@@ -85,29 +86,50 @@ async def listar(current_user: User = Depends(require_admin)):
 
 @router.post("/inicializar")
 async def inicializar(body: InicializarIn, current_user: User = Depends(require_admin)):
-    return await _ejecutar(personal_service.inicializar(body.hoja_origen, current_user.nombre))
+    r = await _ejecutar(personal_service.inicializar(body.hoja_origen, current_user.nombre))
+    auditoria.registrar(current_user, "Padrón", "Inicializó el padrón", body.hoja_origen, f"Tomado de la pestaña {body.hoja_origen}")
+    return r
+
+
+def _persona(p: PersonaIn, desde: str) -> str:
+    return (f"{p.grado} · Área: {p.area} · DNI: {p.dni or '(sin DNI)'} · Médico: {'Sí' if p.medico else 'No'}"
+            f" · Rige desde: {desde or hoja_actual()}")
+
+
+def _clave(c: Clave) -> str:
+    return f"{c.nombre} ({c.dni})" if c.dni else c.nombre
 
 
 @router.post("")
 async def alta(body: AltaIn, current_user: User = Depends(require_admin)):
-    return await _ejecutar(personal_service.alta(body.persona.model_dump(), body.desde, current_user.nombre))
+    r = await _ejecutar(personal_service.alta(body.persona.model_dump(), body.desde, current_user.nombre))
+    auditoria.registrar(current_user, "Padrón", "Dio de alta", body.persona.nombre, _persona(body.persona, body.desde))
+    return r
 
 
 @router.put("")
 async def editar(body: EditarIn, current_user: User = Depends(require_admin)):
-    return await _ejecutar(personal_service.editar(
+    r = await _ejecutar(personal_service.editar(
         body.clave.model_dump(), body.persona.model_dump(), body.desde, current_user.nombre))
+    nombre = _clave(body.clave) + (f" → {body.persona.nombre}" if body.persona.nombre != body.clave.nombre else "")
+    auditoria.registrar(current_user, "Padrón", "Editó persona", nombre, "Queda: " + _persona(body.persona, body.desde))
+    return r
 
 
 @router.post("/baja")
 async def baja(body: BajaIn, current_user: User = Depends(require_admin)):
-    return await _ejecutar(personal_service.baja(body.clave.model_dump(), body.desde, current_user.nombre))
+    r = await _ejecutar(personal_service.baja(body.clave.model_dump(), body.desde, current_user.nombre))
+    auditoria.registrar(current_user, "Padrón", "Dio de baja", _clave(body.clave), f"Rige desde: {body.desde or hoja_actual()}")
+    return r
 
 
 @router.post("/reactivar")
 async def reactivar(body: ReactivarIn, current_user: User = Depends(require_admin)):
-    return await _ejecutar(personal_service.reactivar(
+    r = await _ejecutar(personal_service.reactivar(
         body.clave.model_dump(), body.area, body.desde, current_user.nombre))
+    auditoria.registrar(current_user, "Padrón", "Reactivó persona", _clave(body.clave),
+                        f"Área: {body.area} · Rige desde: {body.desde or hoja_actual()}")
+    return r
 
 
 @router.get("/anio/{anio}")
@@ -117,5 +139,8 @@ async def estado_anio(anio: int, current_user: User = Depends(require_admin)):
 
 @router.post("/generar-mes")
 async def generar_mes(body: GenerarMesIn, current_user: User = Depends(require_admin)):
-    return await _ejecutar(personal_service.generar_mes(
+    r = await _ejecutar(personal_service.generar_mes(
         body.mes, body.anio, body.plantilla or "", current_user.nombre))
+    auditoria.registrar(current_user, "Padrón", "Generó pestaña de mes", f"{body.mes:02d}/{body.anio}",
+                        f"Plantilla: {body.plantilla}" if body.plantilla else "")
+    return r

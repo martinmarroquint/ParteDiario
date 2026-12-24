@@ -769,15 +769,21 @@ class SolicitudService:
 
     async def get_revisadas(self, user_id: int) -> list[Solicitud]:
         """Solicitudes en las que este usuario ya actuo (aprobo, rechazo o dio
-        conformidad): el jefe ve que paso con lo que valido."""
+        conformidad): el jefe ve que paso con lo que valido.
+
+        Incluye ademas los intercambios donde es el COMPAÑERO aunque aun no haya
+        respondido: si el solicitante cancela o vence el plazo, se entera."""
         rows = await self._leer_solicitudes()
         result = []
         for row in rows[1:] if rows else []:
             sol = self._row_seguro(row)
             if not sol or sol.solicitante_id == user_id:
                 continue
-            if any(int(h.get("aprobador_id") or 0) == int(user_id)
-                   and h.get("accion") in ("APROBADO", "DESAPROBADO") for h in sol.historial):
+            actuo = any(int(h.get("aprobador_id") or 0) == int(user_id)
+                        and h.get("accion") in ("APROBADO", "DESAPROBADO") for h in sol.historial)
+            companero = any(p.get("nivel") == 0 and int(p.get("user_id") or 0) == int(user_id)
+                            for p in (sol.cadena or []))
+            if actuo or companero:
                 await self._refrescar_pendiente(sol)
                 result.append(sol)
         result.sort(key=self._orden, reverse=True)
