@@ -125,7 +125,7 @@ const PanelTrabajo = ({
   const esVisualizador = esVisualizadorProp || (
     Array.isArray(user?.roles) &&
     user.roles.includes(6) &&
-    !user.roles.some(r => r !== 6)
+    !user.roles.some(r => r !== 6 && r !== 8)
   );
   const [config, setConfig] = useState(DEFAULT_GOOGLE_CONFIG);
   const [hojasDisponibles, setHojasDisponibles] = useState([]);

@@ -10,6 +10,15 @@
  *  - solo rol 6 (visualizador antiguo): igual que siempre, sus areas en `areas`.
  * Direccion (7) ve como lector y no cuenta para el rol principal.
  */
+// Potestad "ver la lista del rancho": se guarda como el codigo 8 junto al rol
+// de la persona (como el 6). No cuenta para el rol principal.
+export const ROL_RANCHO = 8;
+// Admin siempre la tiene; el resto solo con la marca 8.
+export const puedeVerRancho = (u) => {
+  const roles = (u?.roles || []).map(Number);
+  return roles.includes(ROL_RANCHO) || roles.includes(4);
+};
+
 const ROL_TEXTO = {
   0: 'usuario', 1: 'jefe_area', 2: 'jefe_departamento', 3: 'jefe_division',
   4: 'admin', 5: 'tramite_documentario', 6: 'visualizador',
@@ -40,7 +49,7 @@ export const vistaGestionDireccion = (u) => {
 export const normalizarUsuario = (u) => {
   if (!u) return u;
   const roles = (Array.isArray(u.roles) ? u.roles : []).map(Number);
-  const efectivos = roles.filter(r => r !== 6 && r !== 7);
+  const efectivos = roles.filter(r => r !== 6 && r !== 7 && r !== ROL_RANCHO);
   const lector = roles.includes(6) || roles.includes(7);
   const max = efectivos.length ? Math.max(...efectivos) : (lector ? 6 : 0);
   const areas = Array.isArray(u.areas) ? u.areas : (u.area ? [u.area] : []);

@@ -24,8 +24,11 @@ const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').tri
 /** Roles nuevos: quita las jefaturas (1-3) y agrega `nivel` si se indica. */
 const rolesCon = (roles, nivel = null) => {
   const base = (roles || []).map(Number).filter(r => ![0, 1, 2, 3].includes(r));
-  const out = nivel ? [nivel, ...base] : base;
-  return out.length ? out : [0];
+  // La marca 8 (rancho) va siempre al final: el primero es el rol.
+  const marcas = base.filter(r => r === 8);
+  const resto = base.filter(r => r !== 8);
+  const out = nivel ? [nivel, ...resto] : resto;
+  return [...(out.length ? out : [0]), ...marcas];
 };
 
 /** Formulario para asignar un jefe a un area. */

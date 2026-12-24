@@ -54,7 +54,7 @@ import PantallaCarga from '../ui/PantallaCarga';
 import { descansosService } from './services/descansosService';
 import { useFrancosInvalidos, useFrancosStats } from './hooks/useFrancosInvalidos';
 import Diferido, { diferido } from '../ui/Diferido';
-import { esSoloDireccion } from './sesionRol';
+import { esSoloDireccion, puedeVerRancho } from './sesionRol';
 import { useExoneraciones, diasExoneradosDelMes } from './services/exoneraciones';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ImpresionRol = diferido(() => import('./ImpresionRol'));
@@ -137,7 +137,7 @@ const MobileRolView = ({
   const esVisualizador = esVisualizadorProp || (
     Array.isArray(user?.roles) &&
     user.roles.includes(6) &&
-    !user.roles.some(r => r !== 6)
+    !user.roles.some(r => r !== 6 && r !== 8)
   );
   // ============================================
   // REFS PARA CONTROL DE CARGA
@@ -1282,7 +1282,7 @@ const MobileRolView = ({
     { icono: ClipboardList, grupo: 'Día a día', texto: 'Parte diario (rol del día)', onClick: () => setMostrarParteDiario(true) },
     puedeDescansoMedico && { icono: Stethoscope, grupo: 'Día a día', texto: 'Registrar descanso médico', onClick: () => setModalDescansoAbierto(true) },
     puedeDescansoMedico && { icono: ShieldAlert, grupo: 'Día a día', texto: 'Exoneración de esfuerzo físico', onClick: () => setMostrarExoneracion(true) },
-    esAdmin && !esVisualizador && { icono: UtensilsCrossed, grupo: 'Día a día', texto: 'Rancho del día (Excel)', onClick: () => setMostrarRancho(true) },
+    ((esAdmin && !esVisualizador) || puedeVerRancho(user)) && { icono: UtensilsCrossed, grupo: 'Día a día', texto: 'Rancho del día (Excel)', onClick: () => setMostrarRancho(true) },
     !!personalAusencias && { icono: Umbrella, grupo: 'Día a día', texto: 'Vacaciones y descansos del mes', onClick: () => setMostrarAusencias(true) },
     !esUsuario && { icono: CalendarCheck, grupo: 'Reportes del año', texto: `Vacaciones ${anioSeleccionado}`, onClick: () => setMostrarSaldo(true) },
     (esAdmin || esJefe) && !esVisualizador && rolHabilitado && { icono: Wand2, grupo: 'Rol del mes', texto: 'Borrador del mes (sugerido)', onClick: () => {

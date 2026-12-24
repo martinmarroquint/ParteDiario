@@ -8,8 +8,9 @@ import {
   X, Search, Loader2, UserPlus, RefreshCw, Shield, User, CheckCircle2, XCircle,
   Edit, Key, ChevronLeft, ChevronRight, AlertTriangle, Users, PlusCircle, Save,
   UserCog, Eye, EyeOff, MapPin, Pencil, UserMinus, RotateCcw, CalendarPlus,
-  Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown, Network,
+  Check, Copy, Share2, MessageCircle, UserCheck, ChevronDown, Network, UtensilsCrossed,
 } from 'lucide-react';
+import { ROL_RANCHO } from '../sesionRol';
 import { normDni, mismoDni } from '../services/rolMes';
 import PanelEncargados from './PanelEncargados';
 import PanelConductoRegular from './PanelConductoRegular';
@@ -107,6 +108,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
     areas: [],  // Areas que gestiona (para jefe_area/depto/division)
     areasConsulta: [],  // Areas que solo puede ver (sin editar ni aprobar)
     verOtras: false,    // Potestad: ver otras areas en solo lectura
+    verRancho: false,   // Potestad: ver la lista del rancho (marca 8)
     areaDireccion: '',  // Direccion: area cuyo rol edita (la suya)
     activo: true
   });
@@ -185,6 +187,8 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
           // Potestad de lectura: marca 6 junto a un rol base, o jefe con areas de consulta.
           verOtras: (rolesNum.includes(6) && rolStr !== 'visualizador' && rolStr !== 'direccion')
             || (ROLES_JEFE.includes(rolStr) && consultaU.length > 0),
+          // Potestad de rancho: marca 8 junto a su rol.
+          verRancho: rolesNum.includes(ROL_RANCHO),
           areas: Array.isArray(u.areas) ? u.areas : [],
           areas_consulta: Array.isArray(u.areas_consulta) ? u.areas_consulta : [],
           area: Array.isArray(u.areas) ? u.areas.join(',') : (u.areas || ''),
@@ -409,6 +413,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
       areas: [empleado.area],  // Default: solo su area
       areasConsulta: [],
       verOtras: false,
+      verRancho: false,
       activo: true
     });
     setModalUsuario({ empleado, accion: 'crear' });
@@ -446,6 +451,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
       areas: eraVisualizador ? [empleado.area].filter(Boolean) : areasArr,
       areasConsulta: eraVisualizador ? areasArr : consultaArr,
       verOtras: eraVisualizador || !!user.verOtras,
+      verRancho: !!user.verRancho,
       areaDireccion: user.areaDireccion || '',
       activo: user.activo
     });
@@ -499,8 +505,10 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
       // areas marcadas = todas). Los jefes ya tienen esa vista.
       // Direccion con area propia: ademas es jefe de esa area (edita solo su rol).
       const dirConArea = formData.rol === 'direccion' && !!formData.areaDireccion;
-      const roles = dirConArea ? [rolNumerico, 1]
+      const rolesBase = dirConArea ? [rolNumerico, 1]
         : (conPotestad && !ROLES_JEFE.includes(formData.rol) ? [rolNumerico, 6] : [rolNumerico]);
+      // Rancho: marca 8 al final (el primero sigue siendo el rol). Admin ya lo ve.
+      const roles = formData.verRancho && formData.rol !== 'admin' ? [...rolesBase, ROL_RANCHO] : rolesBase;
       const areasGuardar = dirConArea ? [formData.areaDireccion]
         : (['direccion', 'admin'].includes(formData.rol) ? [] : (formData.areas || []));
 
@@ -906,7 +914,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                             <>
                               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                                 <span className="px-2 py-1 rounded-lg bg-slate-100 text-[12px] font-mono font-semibold text-slate-700">{item.usuario.usuario}</span>
-                                <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol)}</span>{item.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}
+                                <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol)}</span>{item.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}{item.usuario?.verRancho && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-orange-50 text-orange-700" title="Puede ver la lista del rancho"><UtensilsCrossed className="w-3 h-3" /> Rancho</span>}
                                 <span className={`px-2 py-1 rounded-lg text-[11px] font-bold ${item.usuario.activo ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>{item.usuario.activo ? 'Activo' : 'Inactivo'}</span>
                                 {areasU && areasU.length > 0 && <span className="text-[11px] text-slate-500 truncate max-w-full">Gestiona: {areasU.join(', ')}</span>}
                               </div>
@@ -974,7 +982,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className={`w-2 h-2 rounded-full flex-shrink-0 ${item.usuario.activo ? 'bg-emerald-500' : 'bg-red-400'}`} />
                                     <span className="text-[13px] font-mono font-semibold text-slate-700">{item.usuario.usuario}</span>
-                                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol).replace(' (solo lectura)', '')}</span>{item.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}
+                                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(item.usuario.rol)}`}>{getRolLabel(item.usuario.rol).replace(' (solo lectura)', '')}</span>{item.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}{item.usuario?.verRancho && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-orange-50 text-orange-700" title="Puede ver la lista del rancho"><UtensilsCrossed className="w-3 h-3" /> Rancho</span>}
                                     {!item.usuario.activo && <span className="text-[11px] font-bold text-red-600">Desactivado</span>}
                                   </div>
                                 ) : <span className="text-[12px] text-slate-400">{item.estado === 'BAJA' ? '—' : 'Sin acceso'}</span>}
@@ -1056,7 +1064,7 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className={`w-2.5 h-2.5 rounded-full ${fichaItem.usuario.activo ? 'bg-emerald-500' : 'bg-red-400'}`} />
                     <span className="text-[15px] font-mono font-bold text-slate-900">{fichaItem.usuario.usuario}</span>
-                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(fichaItem.usuario.rol)}`}>{getRolLabel(fichaItem.usuario.rol)}</span>{fichaItem.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}
+                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${getRolColor(fichaItem.usuario.rol)}`}>{getRolLabel(fichaItem.usuario.rol)}</span>{fichaItem.usuario?.verOtras && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700" title="Puede ver otras áreas (solo lectura)"><Eye className="w-3 h-3" /> Ve otras áreas</span>}{fichaItem.usuario?.verRancho && <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-orange-50 text-orange-700" title="Puede ver la lista del rancho"><UtensilsCrossed className="w-3 h-3" /> Rancho</span>}
                     <span className={`text-[12px] font-bold ${fichaItem.usuario.activo ? 'text-emerald-700' : 'text-red-600'}`}>{fichaItem.usuario.activo ? 'Activo' : 'Desactivado'}</span>
                   </div>
                   {(() => {
@@ -1349,6 +1357,21 @@ const PanelAdminUsuariosOCR = ({ isOpen, onClose, areasSistema = [] }) => {
                 </div>
               );
             })()}
+
+            {/* Potestad: ver la lista del rancho (admin ya la tiene) */}
+            {formData.rol !== 'admin' && (
+              <label className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition ${formData.verRancho ? 'border-orange-400 bg-orange-50/60' : 'border-slate-200 bg-white'}`}>
+                <input type="checkbox" checked={!!formData.verRancho} className="sr-only"
+                  onChange={e => setFormData({ ...formData, verRancho: e.target.checked })} />
+                <span className={`relative w-12 h-7 rounded-full transition-colors flex-shrink-0 ${formData.verRancho ? 'bg-orange-500' : 'bg-slate-300'}`}>
+                  <span className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow transition-all ${formData.verRancho ? 'left-[22px]' : 'left-0.5'}`} />
+                </span>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-[14px] font-bold text-slate-800"><UtensilsCrossed className="w-4 h-4 text-orange-600" /> Puede ver la lista del rancho</span>
+                  <span className="block text-[12px] text-slate-500">Ve y descarga la relación del rancho del día (en vivo · Excel). Conserva su rol actual.</span>
+                </span>
+              </label>
+            )}
 
             {/* Activo (solo al editar) */}
             {modalUsuario.accion === 'editar' && (

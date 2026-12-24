@@ -14,6 +14,7 @@ import {
 import { COLOR_PRIMARIO, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, soloHojasMes, hojaVecina, hojaDelMesActual, distanciaMeses, etiquetaDistancia, nombreMesLegible } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
 import Diferido, { diferido } from '../ui/Diferido';
+import { puedeVerRancho } from './sesionRol';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
 const ModalRancho = diferido(() => import('./ModalRancho'));
@@ -776,7 +777,7 @@ const Encabezado = ({
                 id: 'parte', texto: 'Parte diario', detalle: 'Quién está de turno hoy',
                 icono: CalendarDays, color: 'bg-teal-50 text-teal-700', onClick: () => setMostrarParteDiario(true),
               },
-              esAdmin && !esVisualizador && {
+              ((esAdmin && !esVisualizador) || puedeVerRancho(user)) && {
                 id: 'rancho', texto: 'Rancho del día', detalle: 'Relación en vivo · Excel',
                 icono: UtensilsCrossed, color: 'bg-orange-50 text-orange-700', onClick: () => setMostrarRancho(true),
               },
