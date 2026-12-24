@@ -12,7 +12,7 @@ import {
   Search, X, Save, CheckCircle2, AlertTriangle, User, Loader2, Shield, FileText, Inbox,
   History, RefreshCw, XCircle, Trash2, ArrowLeft, Repeat, Stethoscope, LayoutGrid,
   ArrowRightLeft, Key, UserCog, MoreVertical, CloudOff, Cloud, LogOut, Printer, Info, Lock, Eye, Pencil,
-  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck, Wand2, GitCompare, UtensilsCrossed, ShieldAlert, ShieldCheck
+  ChevronDown, ClipboardList, Umbrella, Calculator, CalendarCheck, Wand2, GitCompare, UtensilsCrossed, ShieldAlert, ShieldCheck, BarChart3
 } from 'lucide-react';
 import {
   SEMANA, slotsSemana as calcularSlotsSemana, semanaInicial, semanaDelDia, totalSemanasMes, rangoSemana,
@@ -75,6 +75,7 @@ const ModalHistorial = diferido(() => import('./ModalHistorial'));
 const ModalTrasladoArea = diferido(() => import('./ModalTrasladoArea'));
 const ModalRancho = diferido(() => import('./ModalRancho'));
 const ModalAuditoria = diferido(() => import('./ModalAuditoria'));
+const PanelMetricas = diferido(() => import('./PanelMetricas'));
 const ModalExoneracion = diferido(() => import('./ModalExoneracion'));
 const ReporteExoneraciones = diferido(() => import('./ReporteExoneraciones'));
 const ReporteMedicos = diferido(() => import('./ReporteMedicos'));
@@ -218,6 +219,7 @@ const MobileRolView = ({
   const [mostrarDescansos, setMostrarDescansos] = useState(false);
   const [mostrarRancho, setMostrarRancho] = useState(false);
   const [mostrarAuditoria, setMostrarAuditoria] = useState(false);
+  const [mostrarMetricas, setMostrarMetricas] = useState(false);
   const [mostrarExoneracion, setMostrarExoneracion] = useState(false);
   const [mostrarReporteExo, setMostrarReporteExo] = useState(false);
   const [mostrarRankingMedicos, setMostrarRankingMedicos] = useState(false);
@@ -1277,6 +1279,7 @@ const MobileRolView = ({
       ? { icono: Eye, grupo: 'Dirección', texto: 'Ver todas las áreas (solo lectura)', onClick: () => { setMenuAbierto(false); modoDireccion.onCambiar(false); } }
       : { icono: Pencil, grupo: 'Dirección', texto: `Editar rol de ${modoDireccion.area}`, onClick: () => { setMenuAbierto(false); modoDireccion.onCambiar(true); } }),
     esAdmin && { icono: Shield, grupo: 'Administración', texto: 'Control de areas (abrir / cerrar rol)', onClick: () => setMostrarPanelAdmin(true) },
+    esAdmin && { icono: BarChart3, grupo: 'Administración', texto: 'Métricas del personal', onClick: () => setMostrarMetricas(true) },
     esAdmin && { icono: ShieldCheck, grupo: 'Administración', texto: 'Auditoría del sistema', onClick: () => setMostrarAuditoria(true) },
     esAdmin && { icono: History, grupo: 'Administración', texto: 'Historial de cambios', onClick: handleAbrirHistorial },
     esAdmin && { icono: UserCog, grupo: 'Administración', texto: 'Administrar usuarios', onClick: () => setMostrarAdminUsuarios(true) },
@@ -1892,6 +1895,9 @@ const MobileRolView = ({
 
       <Diferido abierto={mostrarRancho}>
         <ModalRancho onClose={() => setMostrarRancho(false)} />
+      </Diferido>
+      <Diferido abierto={mostrarMetricas}>
+        <PanelMetricas onClose={() => setMostrarMetricas(false)} />
       </Diferido>
       <Diferido abierto={mostrarAuditoria}>
         <ModalAuditoria onClose={() => setMostrarAuditoria(false)}

@@ -501,6 +501,11 @@ class ApiClient {
     return this.get('/solicitudes/todas');
   }
 
+  /** Metricas del anio para el panel del administrador. */
+  async getMetricas(anio) {
+    return this.get('/metricas', { anio });
+  }
+
   /** Auditoria del sistema (solo administrador). */
   async getAuditoria(limite = 5000) {
     return this.get('/auditoria', { limite });

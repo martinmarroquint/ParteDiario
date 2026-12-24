@@ -9,7 +9,7 @@ import {
   Loader2, Search, Shield, ChevronDown, Check,
   Zap, Trash2, Copy, Repeat, ChevronUp, Plus, Minus, SaveIcon, Play, ChevronLeft, ChevronRight,
   UserPlus, X, Users, Building2, GraduationCap, Inbox,
-  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2, LayoutGrid, ArrowRightLeft, UtensilsCrossed, ShieldAlert, ShieldCheck
+  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2, LayoutGrid, ArrowRightLeft, UtensilsCrossed, ShieldAlert, ShieldCheck, BarChart3
 } from 'lucide-react';
 import { COLOR_PRIMARIO, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, soloHojasMes, hojaVecina, hojaDelMesActual, distanciaMeses, etiquetaDistancia, nombreMesLegible } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
@@ -19,6 +19,7 @@ import { puedeVerRancho } from './sesionRol';
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
 const ModalRancho = diferido(() => import('./ModalRancho'));
 const ModalAuditoria = diferido(() => import('./ModalAuditoria'));
+const PanelMetricas = diferido(() => import('./PanelMetricas'));
 
 const TURNOS_RAPIDOS = Object.keys(TURNO_MAP);
 const TURNOS_LISTA = Object.values(TURNO_MAP).filter((v, i, a) => a.findIndex(t => t.codigo === v.codigo) === i);
@@ -342,6 +343,7 @@ const Encabezado = ({
   const [mostrarParteDiario, setMostrarParteDiario] = useState(false);
   const [mostrarRancho, setMostrarRancho] = useState(false);
   const [mostrarAuditoria, setMostrarAuditoria] = useState(false);
+  const [mostrarMetricas, setMostrarMetricas] = useState(false);
   const [patron, setPatron] = useState(['M', 'T', 'N']);
   const [inicio, setInicio] = useState(0);
   const [plantillas, setPlantillas] = useState(() => {
@@ -631,6 +633,12 @@ const Encabezado = ({
                   </button>
                 </TooltipPremium>
               )}
+
+              <TooltipPremium text="Métricas del personal">
+                <button onClick={() => setMostrarMetricas(true)} className={btnBase} aria-label="Métricas del personal">
+                  <BarChart3 className="w-4 h-4" />
+                </button>
+              </TooltipPremium>
 
               <TooltipPremium text="Auditoría del sistema">
                 <button onClick={() => setMostrarAuditoria(true)} className={btnBase} aria-label="Auditoría del sistema">
@@ -1274,6 +1282,9 @@ const Encabezado = ({
     </Diferido>
     <Diferido abierto={mostrarRancho}>
       <ModalRancho onClose={() => setMostrarRancho(false)} />
+    </Diferido>
+    <Diferido abierto={mostrarMetricas}>
+      <PanelMetricas onClose={() => setMostrarMetricas(false)} />
     </Diferido>
     <Diferido abierto={mostrarAuditoria}>
       <ModalAuditoria onClose={() => setMostrarAuditoria(false)}

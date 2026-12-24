@@ -51,7 +51,12 @@ const formatearFecha = (iso) => {
   return isNaN(f.getTime()) ? iso : f.toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 
-const nombrePaso = (p) => (p?.nivel === 7 ? 'Dirección' : p?.nivel === 4 ? 'Administrador' : p?.nombre || '—');
+// Direccion: el backend guarda el nombre de quien(es) tienen el cargo; las
+// solicitudes antiguas solo dicen "Dirección" (ahi no se sabe quien firma).
+const direccionConNombre = (p) => p?.nivel === 7 && p?.nombre && p.nombre !== 'Dirección';
+const nombrePaso = (p) => (p?.nivel === 4 ? 'Administrador' : p?.nivel === 7 && !direccionConNombre(p) ? 'Dirección' : p?.nombre || '—');
+// " (Jefe de Área)" / " (Dirección)" detras del nombre, salvo que el nombre ya lo diga.
+const cargoDe = (p) => (p && p.nivel !== 4 && (p.nivel !== 7 || direccionConNombre(p)) ? ` (${NIVEL_LABELS_APP[p.nivel]})` : '');
 
 /** Una frase con el estado real: lo que se lee en la tarjeta sin abrirla. */
 const situacion = (s) => {
@@ -72,7 +77,7 @@ const situacion = (s) => {
     tono: 'espera',
     texto: paso.nivel === 0
       ? `Paso ${idx + 1} de ${total} · Esperando que ${paso.nombre} acepte`
-      : `Paso ${idx + 1} de ${total} · Ahora: ${nombrePaso(paso)}${paso.nivel !== 7 && paso.nivel !== 4 ? ` (${NIVEL_LABELS_APP[paso.nivel]})` : ''}`,
+      : `Paso ${idx + 1} de ${total} · Ahora: ${nombrePaso(paso)}${cargoDe(paso)}`,
   };
 };
 
@@ -230,7 +235,7 @@ const FlujoAprobacion = ({ s }) => {
         {pasos.map(({ c, i, estado, h, tardo, esperando }) => {
           const sistema = h?.aprobador_nombre === 'Sistema';
           const quien = h?.aprobador_nombre && !sistema ? h.aprobador_nombre
-            : c.nivel === 7 ? 'Cualquier integrante de Dirección' : c.nivel === 4 ? 'Administrador' : c.nombre;
+            : c.nivel === 7 ? (direccionConNombre(c) ? c.nombre : 'Cualquier integrante de Dirección') : c.nivel === 4 ? 'Administrador' : c.nombre;
           const pastilla = estado === 'hecho'
             ? <Pastilla tono="verde"><Check className="h-3 w-3" strokeWidth={3} />{h?.registro ? 'Registrado' : c.nivel === 0 ? 'Aceptó' : 'Aprobó'}</Pastilla>
             : estado === 'denegado'
@@ -364,6 +369,7 @@ const PanelDecision = ({ s, observacion, setObservacion, clave, setClave, proces
   const pideFirma = NIVELES_CON_FIRMA.includes(paso?.nivel);
   // Ultimo paso: aprobar aplica el cambio al rol en el acto.
   const aplica = pasoActual(s).idx === (s.cadena || []).length - 1 && !esConformidad;
+  const faltanPormenores = !esConformidad && observacion.trim().length < 3;
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2.5">
       <p className="flex items-start gap-2 text-[13px] font-semibold text-amber-900">
@@ -376,11 +382,18 @@ const PanelDecision = ({ s, observacion, setObservacion, clave, setClave, proces
       </p>
       <label className="block">
         <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-          {esRegistro ? 'Motivo técnico' : 'Observación'} <span className="normal-case font-medium text-slate-400">(obligatoria si {esConformidad ? 'no aceptas' : esRegistro ? 'la devuelves' : 'deniegas'})</span>
+          {esConformidad
+            ? <>Observación <span className="normal-case font-medium text-slate-400">(obligatoria si no aceptas)</span></>
+            : <>Pormenores de su decisión <span className="normal-case font-semibold text-red-600">· obligatorio para aprobar o denegar</span></>}
         </span>
         <textarea value={observacion} onChange={e => setObservacion(e.target.value)} rows={2} maxLength={500}
-          placeholder={esConformidad ? 'Opcional si aceptas' : esRegistro ? 'Solo si la devuelve' : 'Detalle de la revisión'}
+          placeholder={esConformidad ? 'Opcional si aceptas'
+            : 'Ej.: Conforme, se cuenta con personal de reemplazo para los días indicados.'}
+          aria-required={!esConformidad}
           className="mt-1 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] sm:text-[13px] focus:outline-none focus:ring-2 focus:ring-emerald-500/25" />
+        {faltanPormenores && (
+          <span className="mt-1 block text-[11px] text-slate-500">Escriba al menos 3 caracteres para habilitar los botones. Quedará en el historial y en la constancia.</span>
+        )}
       </label>
       {aplica && (
         <p className="flex items-start gap-1.5 rounded-lg bg-white/70 px-2.5 py-2 text-[12px] font-semibold text-emerald-800">
@@ -399,12 +412,12 @@ const PanelDecision = ({ s, observacion, setObservacion, clave, setClave, proces
         </label>
       )}
       <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-        <button type="button" onClick={() => onProcesar(s, ESTADOS.DESAPROBADO)} disabled={procesando || (pideFirma && !clave)}
+        <button type="button" onClick={() => onProcesar(s, ESTADOS.DESAPROBADO)} disabled={procesando || faltanPormenores || (pideFirma && !clave)}
           className={`${claseBotonSecundario} !bg-white border border-red-200 !text-red-600 hover:!bg-red-50`}>
           {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : esRegistro ? <Undo2 className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
           {esConformidad ? 'No acepto' : esRegistro ? 'Devolver (problema técnico)' : 'Firmar y denegar'}
         </button>
-        <button type="button" onClick={() => onProcesar(s, ESTADOS.APROBADO)} disabled={procesando || (pideFirma && !clave)}
+        <button type="button" onClick={() => onProcesar(s, ESTADOS.APROBADO)} disabled={procesando || faltanPormenores || (pideFirma && !clave)}
           className={claseBotonPrimario} style={{ backgroundColor: COLOR_PRIMARIO }}>
           {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : pideFirma ? <PenLine className="h-4 w-4" /> : <Check className="h-4 w-4" />}
           {esConformidad ? 'Acepto el intercambio' : aplica ? (pideFirma ? 'Firmar y aplicar al rol' : 'Aprobar y aplicar al rol') : 'Firmar y aprobar'}
@@ -665,8 +678,13 @@ const ModalSolicitudCambioTurno = ({
   const procesar = async (sol, nuevoEstado) => {
     if (procesandoRef.current) return;
     const { idx, paso } = pasoActual(sol);
-    if (nuevoEstado === ESTADOS.DESAPROBADO && observacion.trim().length < 3) {
-      setError(paso?.nivel === 0 ? 'Escriba por qué no acepta el intercambio (mínimo 3 caracteres).' : (paso?.nivel === 4 ? 'Escriba el motivo técnico de la devolución (mínimo 3 caracteres).' : 'Escriba el motivo para denegar (mínimo 3 caracteres).'));
+    // Quien decide deja SIEMPRE sus pormenores (al aprobar y al denegar); el
+    // compañero solo explica si no acepta. El backend exige lo mismo.
+    const exige = paso?.nivel !== 0 || nuevoEstado === ESTADOS.DESAPROBADO;
+    if (exige && observacion.trim().length < 3) {
+      setError(paso?.nivel === 0 ? 'Escriba por qué no acepta el intercambio (mínimo 3 caracteres).'
+        : nuevoEstado === ESTADOS.APROBADO ? 'Escriba los pormenores de su aprobación (mínimo 3 caracteres).'
+          : 'Escriba el motivo para denegar (mínimo 3 caracteres).');
       return;
     }
     procesandoRef.current = true;
@@ -679,7 +697,7 @@ const ModalSolicitudCambioTurno = ({
         // desaparecia de la vista sin saber donde quedo.
         const siguiente = (res?.solicitud?.cadena || sol.cadena || [])[idx + 1];
         setAviso(final ? 'Aprobada y aplicada: los turnos ya cambiaron en el rol.'
-          : `${paso?.nivel === 0 ? 'Aceptó el intercambio' : 'Firmada y aprobada'}. Pasa a ${nombrePaso(siguiente)}${siguiente && siguiente.nivel !== 7 && siguiente.nivel !== 4 ? ` (${NIVEL_LABELS_APP[siguiente.nivel]})` : ''}. Puede seguirla en "Revisadas por mí".`);
+          : `${paso?.nivel === 0 ? 'Aceptó el intercambio' : 'Firmada y aprobada'}. Pasa a ${nombrePaso(siguiente)}${cargoDe(siguiente)}. Puede seguirla en "Revisadas por mí".`);
         if (final) onCambioAplicado?.();
       } else {
         await apiClient.rechazarSolicitud(sol.id, { motivo_rechazo: observacion.trim(), password: clave || undefined });
