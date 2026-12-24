@@ -39,6 +39,8 @@ class ExoneracionCreate(BaseModel):
     observaciones: str = ""
     medico: str = Field(..., min_length=1, max_length=200)
     medico_especialidad: str = ""
+    # Diagnostico CIE-10 (obligatorio): "J45.9 - Asma | M54.5 - Lumbago".
+    cie10: str = Field("", max_length=3500)
 
 
 @router.get("")

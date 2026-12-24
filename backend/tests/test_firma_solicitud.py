@@ -110,9 +110,10 @@ async def main():
 
     print("=== Direccion en la cadena ===")
     cadena = await svc._build_cadena_aprobacion("AREA A", excluir_user_id=1, excluir_nombre="SOLICITANTE")
-    check("orden: jefe -> Direccion -> Admin", [p["nivel"] for p in cadena], [1, 7, 4])
+    # Con Direccion, ella es el ultimo paso y su aprobacion aplica el cambio.
+    check("orden: jefe -> Direccion (sin Admin)", [p["nivel"] for p in cadena], [1, 7])
     c_otra = await svc._build_cadena_aprobacion("OTRA AREA", excluir_user_id=1)
-    check("Direccion tambien en otra area (sin jefes)", [p["nivel"] for p in c_otra], [7, 4])
+    check("Direccion tambien en otra area (sin jefes)", [p["nivel"] for p in c_otra], [7])
     sin_dir = SolicitudService(FakeSheets(USUARIOS[:3]))
     check("sin usuario Direccion no se agrega el paso",
           [p["nivel"] for p in await sin_dir._build_cadena_aprobacion("AREA A", excluir_user_id=1)], [1, 4])
@@ -153,15 +154,31 @@ async def main():
     check("Direccion firma con contraseña", (f2["metodo"], f2["cargo"]), ("contraseña", "Dirección"))
     check("firma encadenada a la anterior", f2["hash_anterior"], f1["sello"])
 
-    print("\n=== Administrador: solo registra ===")
+    check("Direccion aprueba y aplica: solicitud aprobada", sol.estado, "APROBADO")
+
+    print("\n=== Administrador: solo cierra si no hay Direccion ===")
+    sol_adm = nueva([{"nombre": "JEFE", "nivel": 1, "user_id": 2}, {"nombre": "Administrador", "nivel": 4, "user_id": 0}])
+    sol_adm.historial.append({"accion": "APROBADO", "aprobador_id": 2, "nivel": 1, "fecha": "2026-01-01T00:00:00-05:00"})
+    svc.get_solicitud = lambda _id: _devolver(sol_adm)
     await svc.aprobar_solicitud("sol00001", 9, SolicitudApprove())
-    ult = sol.historial[-1]
+    ult = sol_adm.historial[-1]
     check("admin registra con su sesion", (ult["firma"]["metodo"], ult.get("registro")), ("sesion", True))
-    check("solicitud aprobada", sol.estado, "APROBADO")
+    check("solicitud aprobada por el admin", sol_adm.estado, "APROBADO")
+
+    print("\n=== solicitudes en curso con la regla anterior ===")
+    vieja = nueva([{"nombre": "JEFE AREA", "nivel": 1, "user_id": 2}, {"nombre": "Dirección", "nivel": 7, "user_id": 0},
+                   {"nombre": "Administrador", "nivel": 4, "user_id": 0}])
+    await svc._resincronizar_cadena(vieja)
+    check("aun en el jefe: pierde el paso del Admin", [p["nivel"] for p in vieja.cadena], [1, 7])
+    esperando = nueva([{"nombre": "JEFE AREA", "nivel": 1, "user_id": 2}, {"nombre": "Dirección", "nivel": 7, "user_id": 0},
+                       {"nombre": "Administrador", "nivel": 4, "user_id": 0}])
+    esperando.historial += [{"accion": "APROBADO", "aprobador_id": 2, "nivel": 1}, {"accion": "APROBADO", "aprobador_id": 5, "nivel": 7}]
+    await svc._resincronizar_cadena(esperando)
+    check("Direccion ya aprobo: el Admin la cierra (no queda huerfana)", [p["nivel"] for p in esperando.cadena], [1, 7, 4])
 
     print("\n=== verificacion ===")
     v = verificar(sol)
-    check("todas las firmas validas", (v["valida"], len(v["firmas"])), (True, 3))
+    check("todas las firmas validas", (v["valida"], len(v["firmas"])), (True, 2))
 
     alterada = copy.deepcopy(sol)
     alterada.participantes[0].cambios[0].turno_nuevo = "N"
@@ -173,8 +190,8 @@ async def main():
     check("firmante cambiado: sello invalido", verificar(falsa)["firmas"][0]["sello_ok"], False)
 
     sin_una = copy.deepcopy(sol)
-    del sin_una.historial[1]
-    check("firma borrada: se rompe la cadena", verificar(sin_una)["firmas"][1]["cadena_ok"], False)
+    del sin_una.historial[0]
+    check("firma borrada: se rompe la cadena", verificar(sin_una)["firmas"][0]["cadena_ok"], False)
 
     print("\n=== devolucion tecnica del Administrador ===")
     sol2 = nueva([{"nombre": "Administrador", "nivel": 4, "user_id": 0}])

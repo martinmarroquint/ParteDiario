@@ -268,9 +268,11 @@ class SolicitudService:
         if hay_direccion:
             cadena.append({"nombre": "Dirección", "nivel": NIVEL_DIRECCION, "user_id": 0})
 
-        # Always append admin (salvo que el solicitante sea el propio admin:
-        # nadie aprueba su propia solicitud).
-        if incluir_admin:
+        # Administrador: solo cuando NO hay Direccion. Con Direccion, su
+        # aprobacion es la ultima y aplica el cambio al rol (antes el admin
+        # solo pulsaba "registrar": un paso sin decision que demoraba todo).
+        # Sin Direccion (o si el director es el solicitante) el admin cierra.
+        if incluir_admin and not hay_direccion:
             cadena.append({"nombre": "Administrador", "nivel": 4, "user_id": 0})
 
         return cadena
@@ -375,7 +377,8 @@ class SolicitudService:
           - la conformidad del compañero (nivel 0) pendiente se conserva;
           - los jefes pendientes se recalculan desde USUARIOS_OCR, sin bajar
             de nivel respecto a lo ya aprobado y sin repetir a quien ya aprobo;
-          - el Administrador sigue siendo el ultimo paso.
+          - el Administrador solo queda como ultimo paso si no hay Direccion
+            (o si la solicitud ya no tiene otro paso pendiente).
         Devuelve True si la cadena cambio (y se guardo).
         """
         if solicitud.estado != ESTADO_PENDIENTE or not solicitud.cadena:
@@ -403,6 +406,10 @@ class SolicitudService:
         if any(p.get("nivel") == NIVEL_DIRECCION for p in hechos):
             nueva = [p for p in nueva if p.get("nivel") != NIVEL_DIRECCION]
         resto = conformidad + nueva
+        # Nunca una cadena pendiente sin pasos: si Direccion ya aprobo con la
+        # regla anterior (esperaba al Administrador), el admin la cierra.
+        if not resto:
+            resto = [{"nombre": "Administrador", "nivel": NIVEL_ADMIN, "user_id": 0}]
 
         clave = lambda pasos: [(int(p.get("user_id") or 0), p.get("nivel")) for p in pasos]  # noqa: E731
         if clave(resto) == clave(pendientes):
@@ -1007,6 +1014,7 @@ class SolicitudService:
             if errores:
                 raise ValueError(
                     "No se pudieron aplicar los cambios al rol: " + "; ".join(errores)
+                    + ". La solicitud sigue pendiente: si el turno ya cambio, deniéguela indicando el motivo."
                 )
             solicitud.estado = ESTADO_APROBADO
 
