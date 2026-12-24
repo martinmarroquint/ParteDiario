@@ -34,7 +34,7 @@ import { shouldShowTour, resetTour } from '../components/ocr/tour/TourSteps';
 import PantallaCarga from '../components/ui/PantallaCarga';
 import { descansosService } from '../components/ocr/services/descansosService';
 import { vacacionesService } from '../components/ocr/services/vacacionesService';
-import { solicitudesService, claveVistas as claveVistasDe, tieneNovedad, soyParticipante } from '../components/ocr/services/solicitudesService';
+import { solicitudesService, claveVistas as claveVistasDe, tieneNovedad, soyCompanero } from '../components/ocr/services/solicitudesService';
 import { invalidateTurnosCache } from '../components/ocr/services/turnosService';
 import { colaGuardado } from '../components/ocr/services/colaGuardado';
 
@@ -713,7 +713,7 @@ const PanelOCRContent = () => {
         const vistoMs = vistoRaw ? new Date(vistoRaw).getTime() : Date.now();
         // Mis solicitudes + los intercambios donde soy el compañero (antes este
         // nunca se enteraba de si el jefe aprobaba o denegaba).
-        const comoCompanero = rR.status === 'fulfilled' ? val(rR).filter(s => soyParticipante(s, user?.dni || user?.usuario)) : [];
+        const comoCompanero = rR.status === 'fulfilled' ? val(rR).filter(s => soyCompanero(s, user?.id)) : [];
         const ids = new Set();
         [...val(rM), ...comoCompanero].forEach(s => { if (tieneNovedad(s, vistoMs, user?.id)) ids.add(s.id); });
         respuestas = ids.size;
@@ -729,7 +729,7 @@ const PanelOCRContent = () => {
       if ((previo === null && total > 0) || (previo !== null && total > previo)) {
         const partes = [];
         if (porResolver > 0) partes.push(`${porResolver} solicitud${porResolver !== 1 ? 'es' : ''} de cambio por revisar`);
-        if (respuestas > 0) partes.push(`${respuestas} respuesta${respuestas !== 1 ? 's' : ''} a sus solicitudes`);
+        if (respuestas > 0) partes.push(`${respuestas} novedad${respuestas !== 1 ? "es" : ""} en sus solicitudes o intercambios`);
         setAvisoSolicitudes(`Tiene ${partes.join(' y ')}.`);
       }
     } catch { /* sin permiso o sin red: se conserva el valor previo */ }

@@ -14,7 +14,7 @@ export const ESTADOS = {
 export const ESTADOS_META = {
   [ESTADOS.PENDIENTE]:   { etiqueta: 'Pendiente',    cls: 'bg-amber-50 text-amber-700 border-amber-200' },
   [ESTADOS.APROBADO]:    { etiqueta: 'Aprobado',     cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  [ESTADOS.DESAPROBADO]: { etiqueta: 'Desaprobado',  cls: 'bg-red-50 text-red-700 border-red-200' },
+  [ESTADOS.DESAPROBADO]: { etiqueta: 'Denegado',     cls: 'bg-red-50 text-red-700 border-red-200' },
   [ESTADOS.CANCELADO]:   { etiqueta: 'Cancelado',    cls: 'bg-gray-50 text-gray-500 border-gray-200' },
 };
 
@@ -47,9 +47,9 @@ export const tieneNovedad = (s, vistoMs, miId) => (Array.isArray(s?.historial) ?
   return ms > vistoMs && Number(h?.aprobador_id) !== Number(miId);
 });
 
-/** True si el usuario es uno de los trabajadores cuyos turnos cambian. */
-export const soyParticipante = (s, dni) => !!dni && (s?.participantes || [])
-  .some(p => String(p?.dni || '').trim() === String(dni).trim());
+/** True si el usuario es el COMPAÑERO de un intercambio (su paso de conformidad). */
+export const soyCompanero = (s, miId) => !!miId && (s?.cadena || [])
+  .some(p => Number(p?.nivel) === 0 && Number(p?.user_id) === Number(miId));
 
 /**
  * Dias que quedan para decidir. El backend la cierra cuando llega el primer

@@ -501,6 +501,11 @@ class ApiClient {
     return this.get('/solicitudes/todas');
   }
 
+  /** Auditoria del sistema (solo administrador). */
+  async getAuditoria(limite = 5000) {
+    return this.get('/auditoria', { limite });
+  }
+
   // Encargados temporales de jefes (solo administrador)
   async getSuplencias() {
     return this.get('/solicitudes/suplencias/lista');

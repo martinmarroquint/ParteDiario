@@ -9,7 +9,7 @@ import {
   Loader2, Search, Shield, ChevronDown, Check,
   Zap, Trash2, Copy, Repeat, ChevronUp, Plus, Minus, SaveIcon, Play, ChevronLeft, ChevronRight,
   UserPlus, X, Users, Building2, GraduationCap, Inbox,
-  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2, LayoutGrid, ArrowRightLeft, UtensilsCrossed, ShieldAlert
+  UserCog, Calendar, Clock, Key, FileText, HelpCircle, CalendarDays, Wand2, LayoutGrid, ArrowRightLeft, UtensilsCrossed, ShieldAlert, ShieldCheck
 } from 'lucide-react';
 import { COLOR_PRIMARIO, DIAS_SEMANA, GRUPOS_DIAS_SEMANA, TURNO_MAP, colorUsuario, iniciales, soloHojasMes, hojaVecina, hojaDelMesActual, distanciaMeses, etiquetaDistancia, nombreMesLegible } from './constantes';
 import { shouldShowTour } from './tour/TourSteps';
@@ -18,6 +18,7 @@ import { puedeVerRancho } from './sesionRol';
 // Modales con carga diferida: su codigo se descarga al abrirlos.
 const ModalParteDiario = diferido(() => import('./roleservicio/ModalParteDiario'));
 const ModalRancho = diferido(() => import('./ModalRancho'));
+const ModalAuditoria = diferido(() => import('./ModalAuditoria'));
 
 const TURNOS_RAPIDOS = Object.keys(TURNO_MAP);
 const TURNOS_LISTA = Object.values(TURNO_MAP).filter((v, i, a) => a.findIndex(t => t.codigo === v.codigo) === i);
@@ -282,6 +283,7 @@ const Encabezado = ({
   onRegistrarDescanso,
   onExoneracion = null,           // jefes y admin: registrar exoneracion de esfuerzo fisico
   onAbrirAdminUsuarios = null,
+  onHistorial = null,             // admin: historial de cambios de turno (hoja CAMBIOS)
   onAbrirMesaPartes = null,
   esVisualizador = false,
   vistaPropia = false,
@@ -339,6 +341,7 @@ const Encabezado = ({
   const [mostrarRotacion, setMostrarRotacion] = useState(false);
   const [mostrarParteDiario, setMostrarParteDiario] = useState(false);
   const [mostrarRancho, setMostrarRancho] = useState(false);
+  const [mostrarAuditoria, setMostrarAuditoria] = useState(false);
   const [patron, setPatron] = useState(['M', 'T', 'N']);
   const [inicio, setInicio] = useState(0);
   const [plantillas, setPlantillas] = useState(() => {
@@ -628,6 +631,12 @@ const Encabezado = ({
                   </button>
                 </TooltipPremium>
               )}
+
+              <TooltipPremium text="Auditoría del sistema">
+                <button onClick={() => setMostrarAuditoria(true)} className={btnBase} aria-label="Auditoría del sistema">
+                  <ShieldCheck className="w-4 h-4" />
+                </button>
+              </TooltipPremium>
 
               <span className="w-px h-5 bg-gray-200 mx-1 flex-shrink-0" />
 
@@ -1265,6 +1274,10 @@ const Encabezado = ({
     </Diferido>
     <Diferido abierto={mostrarRancho}>
       <ModalRancho onClose={() => setMostrarRancho(false)} />
+    </Diferido>
+    <Diferido abierto={mostrarAuditoria}>
+      <ModalAuditoria onClose={() => setMostrarAuditoria(false)}
+        onVerCambiosRol={onHistorial ? () => { setMostrarAuditoria(false); onHistorial(); } : null} />
     </Diferido>
     </>
   );
