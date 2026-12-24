@@ -2,7 +2,8 @@
 // BANDEJA DE SOLICITUDES DE CAMBIO DE TURNO — v4
 // Conducto regular: conformidad del compañero (intercambios) -> Jefe de Area
 // -> Jefe de Departamento -> Jefe de Division -> Direccion (decide) ->
-// Administrador (solo registra en el rol). Jefes y Direccion FIRMAN con su
+// rol (la aprobacion de Direccion lo aplica; el Administrador solo cierra si
+// no hay Direccion). Jefes y Direccion FIRMAN con su
 // contraseña: cada decision queda sellada y se puede verificar.
 //
 // v4: organizada por la RELACION con la solicitud, no solo por estado. Antes,
@@ -141,7 +142,7 @@ const Avatar = ({ nombre, tono = 'slate' }) => {
   return <span className={`grid h-8 w-8 flex-shrink-0 place-items-center rounded-full text-[11px] font-extrabold ${cls}`} aria-hidden="true">{iniciales(nombre) || '·'}</span>;
 };
 
-const ETIQUETA_PASO = { 0: 'Conformidad', 1: 'Jefe de Área', 2: 'Jefe de Departamento', 3: 'Jefe de División', 7: 'Dirección', 4: 'Registro en el rol' };
+const ETIQUETA_PASO = { 0: 'Conformidad', 1: 'Jefe de Área', 2: 'Jefe de Departamento', 3: 'Jefe de División', 7: 'Dirección', 4: 'Administrador' };
 
 /** Nodo de la linea: circulo + conector hacia el siguiente. */
 const Nodo = ({ estado, ultimo, children }) => {
@@ -231,7 +232,7 @@ const FlujoAprobacion = ({ s }) => {
           const quien = h?.aprobador_nombre && !sistema ? h.aprobador_nombre
             : c.nivel === 7 ? 'Cualquier integrante de Dirección' : c.nivel === 4 ? 'Administrador' : c.nombre;
           const pastilla = estado === 'hecho'
-            ? <Pastilla tono="verde"><Check className="h-3 w-3" strokeWidth={3} />{c.nivel === 4 ? 'Registrado' : c.nivel === 0 ? 'Aceptó' : 'Aprobó'}</Pastilla>
+            ? <Pastilla tono="verde"><Check className="h-3 w-3" strokeWidth={3} />{h?.registro ? 'Registrado' : c.nivel === 0 ? 'Aceptó' : 'Aprobó'}</Pastilla>
             : estado === 'denegado'
               ? <Pastilla tono="rojo"><XCircle className="h-3 w-3" />{sistema ? 'Venció el plazo' : h?.devolucion_tecnica ? 'Devuelta' : c.nivel === 0 ? 'No aceptó' : 'Denegó'}</Pastilla>
               : estado === 'actual'
@@ -288,7 +289,7 @@ const FlujoAprobacion = ({ s }) => {
             </p>
             <p className={`text-[11px] ${s.estado === ESTADOS.APROBADO ? 'text-emerald-50' : 'text-slate-500'}`}>
               {s.estado === ESTADOS.APROBADO ? `Los turnos ya figuran en el rol${ultimoEvento ? ` · ${formatearFecha(ultimoEvento)}` : ''}`
-                : s.estado === ESTADOS.PENDIENTE ? 'Se aplica cuando el Administrador lo registra'
+                : s.estado === ESTADOS.PENDIENTE ? 'Se aplica automáticamente con la última aprobación'
                   : formatearFecha(cancelacion?.fecha || rechazo?.fecha)}
             </p>
           </div>
@@ -361,6 +362,8 @@ const PanelDecision = ({ s, observacion, setObservacion, clave, setClave, proces
   const esConformidad = paso?.nivel === 0;
   const esRegistro = paso?.nivel === 4;
   const pideFirma = NIVELES_CON_FIRMA.includes(paso?.nivel);
+  // Ultimo paso: aprobar aplica el cambio al rol en el acto.
+  const aplica = pasoActual(s).idx === (s.cadena || []).length - 1 && !esConformidad;
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2.5">
       <p className="flex items-start gap-2 text-[13px] font-semibold text-amber-900">
@@ -368,7 +371,7 @@ const PanelDecision = ({ s, observacion, setObservacion, clave, setClave, proces
         {esConformidad
           ? `${s.solicitante_nombre} propone este intercambio contigo. ¿Lo aceptas?`
           : esRegistro
-            ? 'Dirección ya decidió. Registre el cambio en el rol, o devuélvalo solo si hay un problema técnico (por ejemplo, el turno ya cambió).'
+            ? 'No hay Dirección en este conducto: su aprobación aplica el cambio al rol. Devuélvala solo si hay un problema técnico (por ejemplo, el turno ya cambió).'
             : `Te toca como ${NIVEL_LABELS_APP[paso?.nivel] || 'revisor'}${s._comoEncargado ? ` (encargado de ${paso?.nombre})` : ''}. Revise los cambios y decida.`}
       </p>
       <label className="block">
@@ -379,6 +382,11 @@ const PanelDecision = ({ s, observacion, setObservacion, clave, setClave, proces
           placeholder={esConformidad ? 'Opcional si aceptas' : esRegistro ? 'Solo si la devuelve' : 'Detalle de la revisión'}
           className="mt-1 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] sm:text-[13px] focus:outline-none focus:ring-2 focus:ring-emerald-500/25" />
       </label>
+      {aplica && (
+        <p className="flex items-start gap-1.5 rounded-lg bg-white/70 px-2.5 py-2 text-[12px] font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" /> Es el último paso: al aprobar, los turnos se cambian en el rol de inmediato.
+        </p>
+      )}
       {pideFirma && (
         <label className="block">
           <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
@@ -399,7 +407,7 @@ const PanelDecision = ({ s, observacion, setObservacion, clave, setClave, proces
         <button type="button" onClick={() => onProcesar(s, ESTADOS.APROBADO)} disabled={procesando || (pideFirma && !clave)}
           className={claseBotonPrimario} style={{ backgroundColor: COLOR_PRIMARIO }}>
           {procesando ? <Loader2 className="h-4 w-4 animate-spin" /> : pideFirma ? <PenLine className="h-4 w-4" /> : <Check className="h-4 w-4" />}
-          {esConformidad ? 'Acepto el intercambio' : esRegistro ? 'Registrar en el rol' : 'Firmar y aprobar'}
+          {esConformidad ? 'Acepto el intercambio' : aplica ? (pideFirma ? 'Firmar y aplicar al rol' : 'Aprobar y aplicar al rol') : 'Firmar y aprobar'}
         </button>
       </div>
     </div>
@@ -670,7 +678,7 @@ const ModalSolicitudCambioTurno = ({
         // Decir A QUIEN pasa: antes "pasa al siguiente nivel" y la solicitud
         // desaparecia de la vista sin saber donde quedo.
         const siguiente = (res?.solicitud?.cadena || sol.cadena || [])[idx + 1];
-        setAviso(final ? 'Cambio registrado. Los cambios ya están en el rol.'
+        setAviso(final ? 'Aprobada y aplicada: los turnos ya cambiaron en el rol.'
           : `${paso?.nivel === 0 ? 'Aceptó el intercambio' : 'Firmada y aprobada'}. Pasa a ${nombrePaso(siguiente)}${siguiente && siguiente.nivel !== 7 && siguiente.nivel !== 4 ? ` (${NIVEL_LABELS_APP[siguiente.nivel]})` : ''}. Puede seguirla en "Revisadas por mí".`);
         if (final) onCambioAplicado?.();
       } else {
@@ -722,7 +730,7 @@ const ModalSolicitudCambioTurno = ({
   // El lector puro solo consulta; con la potestad de "ver otras areas" sobre
   // su rol de usuario sigue pidiendo sus cambios.
   const puedeSolicitar = !esAdmin && (userRol !== 6 || storedUser?.puedeSolicitar === true);
-  const subtitulo = esAdmin ? 'Administrador · registra en el rol lo que decide Dirección'
+  const subtitulo = esAdmin ? 'Administrador · supervisa y cierra cuando no hay Dirección'
     : esDireccion ? 'Dirección · decide por todas las áreas'
       : NIVEL_LABELS_APP[userRol] && userRol !== 0 ? `${NIVEL_LABELS_APP[userRol]} · ${storedUser?.nombre || userName}` : (storedUser?.nombre || userName);
 
@@ -839,7 +847,7 @@ const ModalSolicitudCambioTurno = ({
 
         <p className="flex items-start gap-1.5 pt-2 text-[12px] text-slate-400">
           <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
-          Conducto regular: compañero (si es intercambio) → Jefe de Área → Jefe de Departamento → Jefe de División → Dirección → Administrador (registra en el rol). Jefes y Dirección firman con su contraseña.
+          Conducto regular: compañero (si es intercambio) → Jefe de Área → Jefe de Departamento → Jefe de División → Dirección. La aprobación de Dirección firma y aplica el cambio al rol (sin Dirección, lo cierra el Administrador).
         </p>
       </div>
     </ModalBase>

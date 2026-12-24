@@ -157,7 +157,7 @@ const TarjetaArea = ({ a, usuariosPorId, direccion, onQuitar, onAsignar, guardan
             </li>
             <li className="flex items-start gap-3">
               <span className="w-36 flex-shrink-0 text-[12px] font-bold text-slate-500">Administrador</span>
-              <span className="text-[12px] text-slate-500">Registra el cambio en el rol</span>
+              <span className="text-[12px] text-slate-500">{direccion.some(d => d.activo) ? 'No interviene: la aprobación de Dirección aplica el cambio al rol' : 'Aprueba y aplica el cambio al rol (no hay Dirección activa)'}</span>
             </li>
           </ol>
           {asignando ? (

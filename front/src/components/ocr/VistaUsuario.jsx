@@ -190,10 +190,10 @@ const VistaUsuario = ({
                 <User className="w-5 h-5 text-gray-500" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-medium text-gray-800 truncate" title={formatearNombre(emp)}>
+                <p className="text-sm font-medium leading-snug text-gray-800 line-clamp-2 break-words" title={formatearNombre(emp)}>
                   {formatearNombre(emp)}
                 </p>
-                <p className="text-xs text-gray-400 truncate">{emp.area || 'Sin área'}</p>
+                <p className="mt-0.5 text-xs leading-snug text-gray-400 line-clamp-2 break-words" title={emp.area || ''}>{emp.area || 'Sin área'}</p>
               </div>
             </div>
             {/* Saldo anual de vacaciones (30 dias; VACACIONES + PCV) en la misma tarjeta */}
@@ -210,22 +210,22 @@ const VistaUsuario = ({
           {/* Hoy */}
           {esMesActual && turnoHoyInfo && (
             <div className="mt-3 bg-white rounded-lg border border-gray-100 p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-gray-400" />
-                  <span className="text-[10px] font-medium text-gray-400 uppercase tracking-wider">Hoy</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium" style={{ color: turnoHoyInfo.texto }}>
-                    {turnoHoyInfo.nombre}
-                  </span>
-                  <span 
-                    className="w-6 h-6 rounded flex items-center justify-center text-xs font-bold"
-                    style={getBadgeStyle(turnoHoyInfo)}
-                  >
-                    {turnoHoy}
-                  </span>
-                </div>
+              <div className="flex items-center gap-2">
+                <Clock className="w-3.5 h-3.5 text-gray-400" />
+                <span className="text-[10px] font-medium text-gray-400 uppercase tracking-wider">Hoy</span>
+              </div>
+              {/* Codigo + nombre en su propia fila: los nombres largos
+                  ("OFICIAL DE PERMANENCIA (DIURNO)") ya no se amontonan. */}
+              <div className="mt-2 flex items-center gap-2.5 min-w-0">
+                <span
+                  className="min-w-[32px] h-8 px-1.5 rounded-md flex items-center justify-center text-xs font-bold flex-shrink-0"
+                  style={getBadgeStyle(turnoHoyInfo)}
+                >
+                  {turnoHoy}
+                </span>
+                <span className="min-w-0 text-[13px] font-semibold leading-snug break-words" style={{ color: turnoHoyInfo.texto }}>
+                  {turnoHoyInfo.nombre}
+                </span>
               </div>
             </div>
           )}
@@ -307,13 +307,13 @@ const VistaUsuario = ({
               ))}
             </div>
 
-            {/* Grid - celdas de 60px CON GAP y bordes redondeados */}
+            {/* Grid - celdas de 72px CON GAP y bordes redondeados */}
             <div className="p-1">
               {calendarWeeks.map((week, wi) => (
                 <div key={wi} className="grid grid-cols-7 gap-1 mb-1 last:mb-0">
                   {week.map((cell) => {
                     if (cell.empty) return (
-                      <div key={cell.key} style={{ height: '60px' }} />
+                      <div key={cell.key} style={{ height: '72px' }} />
                     );
 
                     const { dia, turno, esFinDeSemana, esHoy } = cell;
@@ -328,14 +328,15 @@ const VistaUsuario = ({
                         onMouseLeave={handleCellLeave}
                         onTouchStart={() => infoMod && handleCellEnter(`${emp.id}-${dia}`)}
                         onTouchEnd={handleCellLeave}
+                        title={turno ? `${dia} · ${turno.nombre}` : undefined}
                         className={`
-                          relative cursor-pointer transition-all rounded-lg
+                          relative overflow-hidden cursor-pointer transition-all rounded-lg
                           hover:scale-[1.03] active:scale-[0.97]
                           ${esHoy ? 'ring-2 ring-emerald-500 ring-offset-1 shadow-sm' : ''}
                           ${esFinDeSemana && !turno ? 'bg-gray-50/50' : ''}
                         `}
                         style={{ 
-                          height: '60px',
+                          height: '72px',
                           backgroundColor: bgColor(turno, esFinDeSemana),
                           borderBottom: turno ? `3px solid ${borderColor(turno)}` : 'none'
                         }}
@@ -357,11 +358,12 @@ const VistaUsuario = ({
                           </>
                         )}
 
-                        {/* Turno */}
+                        {/* Turno: debajo del numero, centrado y en 2 lineas como maximo
+                            (antes el nombre largo tapaba el dia y salia de la celda). */}
                         {turno && (
-                          <div className="absolute inset-0 flex items-center justify-center">
-                            <span 
-                              className="text-xs font-semibold"
+                          <div className="absolute inset-x-0 bottom-0 top-[18px] flex items-center justify-center px-1.5 pb-0.5">
+                            <span
+                              className={`w-full text-center font-semibold leading-tight break-words ${turno.nombre.length > 16 ? 'text-[10px] line-clamp-3' : 'text-xs line-clamp-2'}`}
                               style={{ color: turno.texto }}
                             >
                               {turno.nombre}

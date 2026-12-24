@@ -857,8 +857,8 @@ const SolicitudesCambioTurno = ({
     <div className="space-y-4">
       <Aviso tipo="ok">
         {modo === 'COLEGA'
-          ? `Primero ${companero?.nombre || 'su compañero'} debe aceptar el intercambio desde su cuenta; luego pasa por el conducto regular (Jefe de Área → Departamento → División → Dirección), que firma cada decisión. La oficina registra el cambio en el rol al final.`
-          : 'Pasará por el conducto regular (Jefe de Área → Departamento → División → Dirección), que firma cada decisión. La oficina registra el cambio en el rol al final.'}
+          ? `Primero ${companero?.nombre || 'su compañero'} debe aceptar el intercambio desde su cuenta; luego pasa por el conducto regular (Jefe de Área → Departamento → División → Dirección), que firma cada decisión. Con la aprobación de Dirección el cambio queda aplicado en el rol.`
+          : 'Pasará por el conducto regular (Jefe de Área → Departamento → División → Dirección), que firma cada decisión. Con la aprobación de Dirección el cambio queda aplicado en el rol.'}
       </Aviso>
 
       <PersonaResumen nombre={nombreMio} dni={miPersonal?.dni} area={miPersonal?.area || area} cambios={ordenar(cambios)} anio={anio} mes={mes} />

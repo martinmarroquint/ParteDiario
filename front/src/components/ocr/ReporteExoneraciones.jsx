@@ -124,6 +124,7 @@ const ReporteExoneraciones = ({ isOpen, onClose, anio, areaInicial = '' }) => {
                         <td colSpan={3} className="px-3 py-1.5 pl-10 text-slate-600">
                           <span className="inline-block w-2 h-2 rounded-full mr-2 align-middle" style={{ backgroundColor: COLOR_EXONERACION }} />
                           {fechaCorta(e.desde)} al {fechaCorta(e.hasta)} · {e.dias} días
+                          {e.cie10 ? ` · CIE-10: ${e.cie10.split('|').map(t => t.split(' - ')[0].trim()).filter(Boolean).join(', ')}` : ''}
                           {e.medico ? ` · Dr(a). ${e.medico}` : ''}
                           {e.documento ? ` · ${e.documento}` : ''}{e.registrado_por ? ` · registró ${e.registrado_por}` : ''}
                         </td>

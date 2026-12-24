@@ -10,6 +10,7 @@ import { ShieldAlert, Search, Loader2, AlertTriangle, X, Check, Trash2, Stethosc
 import ModalBase, { claseLabel, claseInput, claseBotonPrimario, claseBotonSecundario, COLOR_MODAL } from '../ui/ModalBase';
 import { ahoraLima } from '../../utils/fechaLima';
 import { apiClient } from './services/apiClient';
+import SelectorCIE10 from '../hojaReferencia/SelectorCIE10';
 import {
   DIAS_EXONERACION_DEFECTO, COLOR_EXONERACION, fechaISO, sumarDias, fechaCorta,
   esDePersona, useExoneraciones, notificarCambioExoneraciones,
@@ -22,6 +23,8 @@ const diasEntre = (a, b) => {
 };
 
 const nombreMedico = (m) => m?.medico_nombre || m?.nombre || '';
+// "J45.9 - Asma | M54.5 - Lumbago" -> "J45.9, M54.5" (en la lista basta el codigo).
+const codigosCie = (txt) => String(txt || '').split('|').map(t => t.split(' - ')[0].trim()).filter(Boolean).join(', ');
 
 const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, onSuccess, personaInicial = null }) => {
   const [busqueda, setBusqueda] = useState('');
@@ -32,6 +35,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, 
   const [dias, setDias] = useState(DIAS_EXONERACION_DEFECTO);
   const [documento, setDocumento] = useState('');
   const [observaciones, setObservaciones] = useState('');
+  const [diagnosticos, setDiagnosticos] = useState([]); // CIE-10 [{codigo, descripcion}]
   const [guardando, setGuardando] = useState(false);
   const [anulando, setAnulando] = useState(null);
   const [error, setError] = useState(null);
@@ -42,7 +46,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, 
     if (!isOpen) return;
     setBusqueda(''); setPersona(personaInicial); setDesde(hoyISO()); setDias(DIAS_EXONERACION_DEFECTO);
     setDocumento(''); setObservaciones(''); setError(null);
-    setMedico(null); setBusquedaMedico('');
+    setMedico(null); setBusquedaMedico(''); setDiagnosticos([]);
   }, [isOpen, personaInicial]);
 
   const diasNum = Math.max(1, Math.min(366, Number(dias) || 1));
@@ -74,6 +78,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, 
   const guardar = async () => {
     if (!persona) { setError('Seleccione al personal'); return; }
     if (!medico) { setError('Seleccione el médico que otorga la exoneración'); return; }
+    if (!diagnosticos.length) { setError('Indique al menos un diagnóstico CIE-10'); return; }
     if (!desde) { setError('Indique la fecha de inicio'); return; }
     setGuardando(true); setError(null);
     try {
@@ -82,12 +87,13 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, 
         area: persona.area || '', desde, hasta,
         documento: documento.trim(), observaciones: observaciones.trim(),
         medico: nombreMedico(medico), medico_especialidad: medico.especialidad || '',
+        cie10: diagnosticos.map(d => `${d.codigo} - ${d.descripcion}`).join(' | '),
       });
       notificarCambioExoneraciones();
       recargar();
       onSuccess?.(`Exoneración registrada: ${persona.nombre} del ${fechaCorta(desde)} al ${fechaCorta(hasta)}`, 'success');
       setPersona(null); setBusqueda(''); setDocumento(''); setObservaciones('');
-      setMedico(null); setBusquedaMedico('');
+      setMedico(null); setBusquedaMedico(''); setDiagnosticos([]);
     } catch (e) {
       setError(e?.message || 'No se pudo registrar la exoneración');
     } finally {
@@ -125,7 +131,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, 
       pie={(
         <div className="flex gap-2">
           <button type="button" onClick={onClose} disabled={guardando} className={`${claseBotonSecundario} flex-1 sm:flex-none sm:ml-auto`}>Cerrar</button>
-          <button type="button" onClick={guardar} disabled={guardando || !persona || !medico}
+          <button type="button" onClick={guardar} disabled={guardando || !persona || !medico || !diagnosticos.length}
             className={`${claseBotonPrimario} flex-[2] sm:flex-none`} style={{ backgroundColor: COLOR_MODAL }}>
             {guardando ? <><Loader2 className="w-4 h-4 animate-spin" /> Guardando...</> : <><Check className="w-4 h-4" /> Registrar</>}
           </button>
@@ -199,6 +205,12 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, 
           )}
         </div>
 
+        {/* Diagnostico CIE-10 (obligatorio) */}
+        <div>
+          <p className={claseLabel}>Diagnóstico CIE-10 <span className="normal-case font-semibold text-slate-400 tracking-normal">· obligatorio</span></p>
+          <SelectorCIE10 onSelect={setDiagnosticos} seleccionados={diagnosticos} maxSelecciones={10} />
+        </div>
+
         {/* Periodo */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div>
@@ -260,7 +272,7 @@ const ModalExoneracion = ({ isOpen, onClose, personal = [], medicos = [], anio, 
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-slate-800 truncate">{e.nombre}</p>
                     <p className="text-xs text-slate-500 truncate">
-                      {fechaCorta(e.desde)} al {fechaCorta(e.hasta)} · {e.dias} días{e.medico ? ` · Dr(a). ${e.medico}` : ''}{e.documento ? ` · ${e.documento}` : ''}
+                      {fechaCorta(e.desde)} al {fechaCorta(e.hasta)} · {e.dias} días{e.cie10 ? ` · CIE-10: ${codigosCie(e.cie10)}` : ''}{e.medico ? ` · Dr(a). ${e.medico}` : ''}{e.documento ? ` · ${e.documento}` : ''}
                     </p>
                   </div>
                   {e.vigente && <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 flex-shrink-0">Vigente</span>}
