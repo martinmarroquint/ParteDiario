@@ -118,6 +118,7 @@ const BuscadorSeleccion = ({
    ============================================================ */
 const ModalDescansoMedico = ({
   isOpen, onClose, personal = [], medicos = [], onGuardarDescanso, onSuccess,
+  personaInicial = null,   // desde la ficha de una persona: ya elegida
 }) => {
   const [personalId, setPersonalId] = useState('');
   const [medicoId, setMedicoId] = useState('');
@@ -174,6 +175,10 @@ const ModalDescansoMedico = ({
     setMesCalendario(hoy.getMonth());
     setAnioCalendario(hoy.getFullYear());
   }, [hoy]);
+
+  useEffect(() => {
+    if (isOpen && personaInicial?.id !== undefined) setPersonalId(String(personaInicial.id));
+  }, [isOpen, personaInicial]);
 
   const totalDias = useMemo(() => new Date(anioCalendario, mesCalendario + 1, 0).getDate(), [mesCalendario, anioCalendario]);
   const primerDiaSemana = useMemo(() => new Date(anioCalendario, mesCalendario, 1).getDay(), [mesCalendario, anioCalendario]);
@@ -416,7 +421,7 @@ const ModalDescansoMedico = ({
 
   return (
     <div
-      className="fixed inset-0 z-[250] flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-[340] flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
       onClick={() => { resetForm(); onClose(); }}
     >
       <div

@@ -82,13 +82,13 @@ export const NavegadorMes = ({ mes, anio, onPrev, onNext, puedePrev, puedeNext, 
 // ============================================
 // SELECTOR DE MES (hoja inferior con anios y meses que existen)
 // ============================================
-export const SelectorMes = ({ abierto, onClose, mes, anio, anios, mesesDisponibles, onElegir }) => {
+export const SelectorMes = ({ abierto, onClose, mes, anio, anios, mesesDisponibles, onElegir, z }) => {
   const [anioVista, setAnioVista] = useState(anio);
   useEffect(() => { if (abierto) setAnioVista(anio); }, [abierto, anio]);
   const disponibles = mesesDisponibles(anioVista);
   const hoy = ahoraLima();
   return (
-    <HojaInferior abierto={abierto} onClose={onClose} titulo="Elegir mes" subtitulo="Solo se muestran los meses que tienen rol creado">
+    <HojaInferior abierto={abierto} onClose={onClose} titulo="Elegir mes" subtitulo="Solo se muestran los meses que tienen rol creado" {...(z ? { z } : {})}>
       <div className="px-5 pb-6">
         <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-3">
           {anios.map(a => (
@@ -174,6 +174,7 @@ export const FilaEmpleado = React.memo(function FilaEmpleado({
   emp, turnosEmp, slots, celdasModificadas, seleccionado, francosInvalidos,
   rolHabilitado, esAdmin, onToggle, onDia, onKey, onCambio, onTrasladar = null,
   diasExo = null,   // Map(dia -> exoneracion de esfuerzo fisico): punto ambar
+  onAbrirFicha = null, // tocar el nombre: ficha de la persona (admin y jefes)
 }) {
   let horasSemana = 0;
   slots.forEach(s => { if (!s.fuera) { const t = TURNO_MAP[turnosEmp?.[s.dia] || '']; if (t?.horas) horasSemana += t.horas; } });
@@ -189,8 +190,14 @@ export const FilaEmpleado = React.memo(function FilaEmpleado({
           className={`w-9 h-9 rounded-full flex-shrink-0 grid place-items-center text-[12px] font-bold transition active:scale-90 ${seleccionado ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
           {seleccionado ? <Check className="w-4 h-4" strokeWidth={3} /> : iniciales(emp.nombre)}
         </button>
-        <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-bold text-slate-900 truncate leading-tight">
+        <div className="min-w-0 flex-1"
+          {...(onAbrirFicha ? {
+            role: 'button', tabIndex: 0, 'aria-label': `Ver la ficha de ${emp.nombre}`,
+            onClick: () => onAbrirFicha(emp),
+            onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAbrirFicha(emp); } },
+            className: 'min-w-0 flex-1 cursor-pointer rounded-lg active:bg-slate-50',
+          } : {})}>
+          <p className={`text-[13px] font-bold text-slate-900 truncate leading-tight ${onAbrirFicha ? 'underline decoration-slate-200 underline-offset-2' : ''}`}>
             {emp.nombre}
             {diasExo?.size > 0 && <span className="ml-1.5 px-1 rounded text-[9px] font-bold align-middle bg-amber-50 text-amber-700 border border-amber-200" title={textoExoneracion([...diasExo.values()][0])}>EXO</span>}
           </p>

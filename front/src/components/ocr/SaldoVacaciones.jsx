@@ -112,7 +112,8 @@ const LineaMisDescansos = ({ anio, dm }) => {
 /* ============================================================
    TARJETA "MI SALDO" (Mi rol del efectivo)
    ============================================================ */
-export const TarjetaMiSaldo = ({ anio, usuario = null, className = '', incrustada = false }) => {
+// `ajena`: muestra a OTRA persona (ficha del jefe/admin): "Le quedan", no "Te quedan".
+export const TarjetaMiSaldo = ({ anio, usuario = null, className = '', incrustada = false, ajena = false }) => {
   const { cargando, error, datos } = useSaldoVacaciones(anio);
   // Un jefe recibe a toda su area: se busca SU registro (DNI primero).
   const cuenta = usuario || apiClient.getUser();
@@ -133,7 +134,7 @@ export const TarjetaMiSaldo = ({ anio, usuario = null, className = '', incrustad
             <CalendarCheck className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> Vacaciones {anio}
           </span>
           {p
-            ? <span className="tabular-nums text-slate-500"><span className={`font-bold ${TONOS[tono].texto}`}>{textoRestantes(p).replace('Le quedan', 'Te quedan')}</span> · {p.usados}/{p.cupo}</span>
+            ? <span className="tabular-nums text-slate-500"><span className={`font-bold ${TONOS[tono].texto}`}>{(ajena ? textoRestantes(p) : textoRestantes(p).replace('Le quedan', 'Te quedan'))}</span> · {p.usados}/{p.cupo}</span>
             : <span className="h-3 w-24 rounded bg-slate-100 animate-pulse" />}
         </div>
         {p && <div className="mt-1.5"><Barra usados={p.usados} cupo={p.cupo} tono={tono} /></div>}
@@ -149,7 +150,7 @@ export const TarjetaMiSaldo = ({ anio, usuario = null, className = '', incrustad
         <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-slate-700">
           <CalendarCheck className="h-4 w-4 text-slate-400" aria-hidden="true" /> Vacaciones {anio}
         </h3>
-        {p && <span className={`text-[13px] font-bold tabular-nums ${TONOS[tono].texto}`}>{textoRestantes(p).replace('Le quedan', 'Te quedan')}</span>}
+        {p && <span className={`text-[13px] font-bold tabular-nums ${TONOS[tono].texto}`}>{(ajena ? textoRestantes(p) : textoRestantes(p).replace('Le quedan', 'Te quedan'))}</span>}
       </div>
       {p ? (
         <>

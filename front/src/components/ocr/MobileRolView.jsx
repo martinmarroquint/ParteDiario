@@ -76,6 +76,7 @@ const ModalTrasladoArea = diferido(() => import('./ModalTrasladoArea'));
 const ModalRancho = diferido(() => import('./ModalRancho'));
 const ModalAuditoria = diferido(() => import('./ModalAuditoria'));
 const PanelMetricas = diferido(() => import('./PanelMetricas'));
+const FichaPersona = diferido(() => import('./movil/FichaPersona'));
 const ModalExoneracion = diferido(() => import('./ModalExoneracion'));
 const ReporteExoneraciones = diferido(() => import('./ReporteExoneraciones'));
 const ReporteMedicos = diferido(() => import('./ReporteMedicos'));
@@ -220,6 +221,9 @@ const MobileRolView = ({
   const [mostrarRancho, setMostrarRancho] = useState(false);
   const [mostrarAuditoria, setMostrarAuditoria] = useState(false);
   const [mostrarMetricas, setMostrarMetricas] = useState(false);
+  // Ficha de una persona (tocar su nombre en la lista) y persona para los registros.
+  const [fichaEmp, setFichaEmp] = useState(null);
+  const [personaRegistro, setPersonaRegistro] = useState(null);
   const [mostrarExoneracion, setMostrarExoneracion] = useState(false);
   const [mostrarReporteExo, setMostrarReporteExo] = useState(false);
   const [mostrarRankingMedicos, setMostrarRankingMedicos] = useState(false);
@@ -1524,7 +1528,8 @@ const MobileRolView = ({
         <Diferido abierto={modalDescansoAbierto}>
           <ModalDescansoMedico
             isOpen={modalDescansoAbierto}
-            onClose={() => setModalDescansoAbierto(false)}
+            onClose={() => { setModalDescansoAbierto(false); setPersonaRegistro(null); }}
+            personaInicial={personaRegistro}
             personal={personal}
             medicos={medicos}
             config={config}
@@ -1665,6 +1670,7 @@ const MobileRolView = ({
                   onCambio={handleAbrirModalCambio}
                   onTrasladar={esAdmin ? abrirTraslado : null}
                   diasExo={diasExonerados.get(emp.id) || null}
+                  onAbrirFicha={(esAdmin || esJefe) && !esVisualizador ? setFichaEmp : null}
                 />
               );
             })}
@@ -1884,7 +1890,8 @@ const MobileRolView = ({
       <Diferido abierto={modalDescansoAbierto}>
         <ModalDescansoMedico
           isOpen={modalDescansoAbierto}
-          onClose={() => setModalDescansoAbierto(false)}
+          onClose={() => { setModalDescansoAbierto(false); setPersonaRegistro(null); }}
+            personaInicial={personaRegistro}
           personal={personal}
           medicos={medicos}
           config={config}
@@ -1896,6 +1903,16 @@ const MobileRolView = ({
       <Diferido abierto={mostrarRancho}>
         <ModalRancho onClose={() => setMostrarRancho(false)} />
       </Diferido>
+      <Diferido abierto={!!fichaEmp}>
+        {fichaEmp && (
+          <FichaPersona emp={fichaEmp} onClose={() => setFichaEmp(null)}
+            hojaInicial={hojaSeleccionada} hojasDisponibles={hojasDisponibles}
+            turnosIniciales={turnos[fichaEmp.id] || {}} celdasModificadas={celdasModificadas}
+            exoneraciones={exoneraciones}
+            onDescanso={puedeDescansoMedico ? (p) => { setPersonaRegistro(p); setModalDescansoAbierto(true); } : null}
+            onExoneracion={puedeDescansoMedico ? (p) => { setPersonaRegistro(p); setMostrarExoneracion(true); } : null} />
+        )}
+      </Diferido>
       <Diferido abierto={mostrarMetricas}>
         <PanelMetricas onClose={() => setMostrarMetricas(false)} />
       </Diferido>
@@ -1904,7 +1921,8 @@ const MobileRolView = ({
           onVerCambiosRol={() => { setMostrarAuditoria(false); handleAbrirHistorial(); }} />
       </Diferido>
       <Diferido abierto={mostrarExoneracion}>
-        <ModalExoneracion isOpen={mostrarExoneracion} onClose={() => setMostrarExoneracion(false)} medicos={medicos}
+        <ModalExoneracion isOpen={mostrarExoneracion} onClose={() => { setMostrarExoneracion(false); setPersonaRegistro(null); }} medicos={medicos}
+          personaInicial={personaRegistro}
           personal={personal} anio={anioSeleccionado} onSuccess={mostrarToast} />
       </Diferido>
       <Diferido abierto={mostrarRankingMedicos}>
