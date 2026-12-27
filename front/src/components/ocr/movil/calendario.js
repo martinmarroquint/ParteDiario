@@ -10,7 +10,7 @@ import { ahoraLima } from '../../../utils/fechaLima';
 export const SEMANA = [
   { dow: 1, ini: 'L', corto: 'Lun', largo: 'Lunes' },
   { dow: 2, ini: 'M', corto: 'Mar', largo: 'Martes' },
-  { dow: 3, ini: 'X', corto: 'Mié', largo: 'Miércoles' },
+  { dow: 3, ini: 'M', corto: 'Mié', largo: 'Miércoles' },
   { dow: 4, ini: 'J', corto: 'Jue', largo: 'Jueves' },
   { dow: 5, ini: 'V', corto: 'Vie', largo: 'Viernes' },
   { dow: 6, ini: 'S', corto: 'Sáb', largo: 'Sábado' },

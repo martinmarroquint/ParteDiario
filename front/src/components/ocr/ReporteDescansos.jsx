@@ -60,13 +60,9 @@ const Fila = ({ p, abierta, onToggle }) => (
               </span>
               <span className="text-slate-500 tabular-nums">{e.dias} {e.dias === 1 ? 'día' : 'días'}</span>
               {e.corto && <span className="rounded bg-slate-100 px-1.5 text-[11px] text-slate-600">corto</span>}
-              {e.junto_a_descanso && <span className="rounded bg-slate-100 px-1.5 text-[11px] text-slate-600">junto a franco/feriado</span>}
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-[11px] text-slate-400">
-          Junto a franco o feriado: {p.junto_a_descanso} de {p.episodios} (por azar se esperaría ~{Math.round((p.junto_esperado || 0) * 100)}% según su rol).
-        </p>
       </div>
     )}
   </li>

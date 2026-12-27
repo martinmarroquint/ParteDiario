@@ -8,8 +8,9 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   User, Users, ArrowRight, Loader2, Send, GitCompare, ChevronLeft, ChevronRight,
   Plus, Trash2, UserCheck, UserPlus, Search, X, Check, Scale, CalendarDays, Info,
-  ChevronDown, ChevronUp,
+  ChevronDown, ChevronUp, FileText,
 } from 'lucide-react';
+import SolicitudFormal from './SolicitudFormal';
 import { COLOR_PRIMARIO, TURNOS, TURNO_MAP, NOMBRE_A_CODIGO, MESES, hojaDelMesActual } from './constantes';
 import { solicitudesService } from './services/solicitudesService';
 import { esFilaPropia, mismoDni } from './services/rolMes';
@@ -24,7 +25,7 @@ const FRANCO = 'F';
 const MAX_MOTIVO = 300;
 const MIN_MOTIVO = 10; // el backend exige al menos 10 caracteres
 const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-const SEMANA_INICIALES = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const SEMANA_INICIALES = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
 const getDiaSemana = (anio, mes, dia) => {
   try {
@@ -149,7 +150,7 @@ const CalendarioSeleccion = ({ anio, mes, turnosMap, cambios, estadoDia, selecci
     <div>
       <div className="mb-1 grid grid-cols-7 gap-1">
         {SEMANA_INICIALES.map((s, i) => (
-          <span key={s} className={`text-center text-[10px] font-bold uppercase ${i >= 5 ? 'text-rose-400' : 'text-slate-400'}`}>{s}</span>
+          <span key={i} className={`text-center text-[10px] font-bold uppercase ${i >= 5 ? 'text-rose-400' : 'text-slate-400'}`}>{s}</span>
         ))}
       </div>
       <div className="grid grid-cols-7 gap-1" role="group" aria-label="Días del mes">
@@ -470,35 +471,6 @@ const BuscadorCompanero = ({ busqueda, setBusqueda, resultados, onSelect }) => {
 };
 
 /* ============================================================
-   RESUMEN POR PERSONA
-   ============================================================ */
-const PersonaResumen = ({ nombre, dni, area, cambios, anio, mes, companero = false }) => {
-  const delta = sumaHoras(cambios, 'turnoNuevo') - sumaHoras(cambios, 'turnoActual');
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center gap-3 border-b border-slate-100 px-3.5 py-3">
-        <span className={`w-10 h-10 rounded-xl grid place-items-center flex-shrink-0 ${companero ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'}`}>
-          {companero ? <Users className="h-5 w-5" aria-hidden="true" /> : <User className="h-5 w-5" aria-hidden="true" />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-bold text-slate-900">{nombre}</p>
-          <p className="truncate text-[12px] text-slate-500">{[dni, area].filter(Boolean).join(' · ') || 'Sin datos adicionales'}</p>
-        </div>
-        <span
-          title="Diferencia de horas respecto a su horario actual"
-          className={`rounded-lg px-2 py-1 text-[12px] font-bold tabular-nums ${delta === 0 ? 'bg-slate-100 text-slate-600' : delta > 0 ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-800'}`}
-        >
-          {delta > 0 ? '+' : ''}{delta} h
-        </span>
-      </div>
-      <ul className="space-y-1.5 p-2.5">
-        {cambios.map((c) => <CambioRow key={c.dia} cambio={c} anio={anio} mes={mes} />)}
-      </ul>
-    </div>
-  );
-};
-
-/* ============================================================
    COMPONENTE PRINCIPAL
    ============================================================ */
 const SolicitudesCambioTurno = ({
@@ -534,7 +506,6 @@ const SolicitudesCambioTurno = ({
   const [companero, setCompanero] = useState(null);
   const [cambiosCompanero, setCambiosCompanero] = useState([]);
   const [motivo, setMotivo] = useState('');
-  const [pormenores, setPormenores] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [busquedaComp, setBusquedaComp] = useState('');
@@ -584,7 +555,7 @@ const SolicitudesCambioTurno = ({
   useEffect(() => {
     if (!isOpen) return;
     setModo(null); setPaso(0); setCambios([]); setCompanero(null); setCambiosCompanero([]);
-    setMotivo(''); setPormenores(''); setError(''); setBusquedaComp('');
+    setMotivo(''); setError(''); setBusquedaComp('');
     setEnviando(false);
     claveEnvioRef.current = nuevaClaveEnvio();
   }, [isOpen]);
@@ -732,7 +703,6 @@ const SolicitudesCambioTurno = ({
         tipo_cambio: modo === 'COLEGA' ? 'INTERCAMBIO CON COMPAÑERO' : 'CAMBIO INDIVIDUAL',
         participantes,
         motivo: motivo.trim(),
-        pormenores: pormenores.trim(),
         hoja: hoja || hojaDelMesActual(),
         mes,
         anio,
@@ -861,12 +831,6 @@ const SolicitudesCambioTurno = ({
           : 'Pasará por el conducto regular (Jefe de Área → Departamento → División → Dirección), que firma cada decisión. Con la aprobación de Dirección el cambio queda aplicado en el rol.'}
       </Aviso>
 
-      <PersonaResumen nombre={nombreMio} dni={miPersonal?.dni} area={miPersonal?.area || area} cambios={ordenar(cambios)} anio={anio} mes={mes} />
-
-      {modo === 'COLEGA' && companero && cambiosCompanero.length > 0 && (
-        <PersonaResumen nombre={companero.nombre} dni={companero.dni} area={companero.area} cambios={ordenar(cambiosCompanero)} anio={anio} mes={mes} companero />
-      )}
-
       {desbalanceado && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
           <Scale className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
@@ -874,38 +838,48 @@ const SolicitudesCambioTurno = ({
         </div>
       )}
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm space-y-4">
-        <div>
-          <div className="mb-1.5 flex items-baseline justify-between gap-2">
-            <label htmlFor="motivo" className={claseLabel}>Motivo del cambio *</label>
-            <span className={`text-[11px] tabular-nums ${motivo.length >= MAX_MOTIVO ? 'text-red-600' : motivo.trim().length >= MIN_MOTIVO ? 'text-emerald-700' : 'text-slate-400'}`}>
-              {motivo.length}/{MAX_MOTIVO}
-            </span>
+      {/* El motivo se escribe en su lugar dentro del documento: lo que se ve
+          es exactamente lo que leera quien decide. */}
+      <section aria-label="Documento de la solicitud" className="space-y-1.5">
+        <p className={`${claseLabel} flex items-center gap-1.5`}>
+          <FileText className="h-3.5 w-3.5" aria-hidden="true" /> Su solicitud · escriba el motivo en el documento
+        </p>
+        <SolicitudFormal s={{
+          tipo_cambio: modo === 'COLEGA' ? 'INTERCAMBIO CON COMPAÑERO' : 'CAMBIO INDIVIDUAL',
+          mes, anio,
+          solicitante_grado: storedUser.grado || '',
+          solicitante_nombre: nombreMio || userName,
+          area_solicitante: miPersonal?.area || area,
+          motivo: motivo.trim(),
+          participantes: [
+            { nombre: nombreMio || userName, dni: miPersonal?.dni || '', area: miPersonal?.area || area, cambios: ordenar(cambios).map(mapaCambio) },
+            ...(modo === 'COLEGA' && companero && cambiosCompanero.length
+              ? [{ nombre: companero.nombre, dni: companero.dni, area: companero.area || '', cambios: ordenar(cambiosCompanero).map(mapaCambio) }]
+              : []),
+          ],
+        }} borrador editorMotivo={(
+          <div className="mt-1">
+            <textarea
+              id="motivo"
+              value={motivo}
+              maxLength={MAX_MOTIVO}
+              onChange={(e) => setMotivo(e.target.value)}
+              rows={3}
+              aria-required="true"
+              aria-label="Motivo del cambio (obligatorio)"
+              aria-describedby="motivo-ayuda"
+              placeholder="Escriba aquí el motivo. Ej.: cita médica de mi menor hijo el día 12 (Ref. orden de cita N° 4587)."
+              className="block w-full resize-y rounded-lg border border-dashed border-emerald-300 bg-emerald-50/40 px-2.5 py-2 text-[14px] sm:text-[13.5px] leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-solid focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            />
+            <p id="motivo-ayuda" className="mt-1 flex items-baseline justify-between gap-2 text-[11.5px] text-slate-500">
+              <span>Obligatorio, mínimo {MIN_MOTIVO} caracteres. Puede incluir N° de documento o referencia.</span>
+              <span className={`shrink-0 tabular-nums ${motivo.length >= MAX_MOTIVO ? 'text-red-600' : motivo.trim().length >= MIN_MOTIVO ? 'text-emerald-700' : 'text-slate-400'}`}>
+                {motivo.length}/{MAX_MOTIVO}
+              </span>
+            </p>
           </div>
-          <textarea
-            id="motivo"
-            value={motivo}
-            maxLength={MAX_MOTIVO}
-            onChange={(e) => setMotivo(e.target.value)}
-            rows={3}
-            aria-required="true"
-            placeholder="Ej.: cita médica, trámite personal, viaje familiar…"
-            className={`${claseInput} !h-auto py-2.5 resize-none`}
-          />
-          <p className="mt-1 text-[12px] text-slate-500">Obligatorio, mínimo {MIN_MOTIVO} caracteres.</p>
-        </div>
-        <div>
-          <label htmlFor="pormenores" className={claseLabel}>Pormenores <span className="normal-case font-medium text-slate-400">(opcional)</span></label>
-          <textarea
-            id="pormenores"
-            value={pormenores}
-            onChange={(e) => setPormenores(e.target.value)}
-            rows={2}
-            placeholder="N° de documento, referencia u otros datos que ayuden a la aprobación"
-            className={`${claseInput} !h-auto py-2.5 resize-none`}
-          />
-        </div>
-      </div>
+        )} />
+      </section>
     </div>
   );
 

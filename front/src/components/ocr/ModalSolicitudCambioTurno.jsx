@@ -21,6 +21,7 @@ import { COLOR_PRIMARIO, MESES, TURNO_MAP, iniciales } from './constantes';
 import { apiClient } from './services/apiClient';
 import { ESTADOS, ESTADOS_META, claveVistas, tieneNovedad, diasParaVencer } from './services/solicitudesService';
 import SolicitudesCambioTurno from './SolicitudesCambioTurno';
+import SolicitudFormal, { codigoVerificacion } from './SolicitudFormal';
 import ModalBase, { claseBotonPrimario, claseBotonSecundario } from '../ui/ModalBase';
 import { ahoraLima } from '../../utils/fechaLima';
 
@@ -304,11 +305,11 @@ const FlujoAprobacion = ({ s }) => {
   );
 };
 
-/** Verificacion de firmas + constancia PDF (carga diferida del generador). */
+/** Descarga de la solicitud en PDF (siempre) + verificacion de firmas (si las hay). */
 const BloqueFirmas = ({ s }) => {
   const [estado, setEstado] = useState({ cargando: false, datos: null, error: '' });
   const [generando, setGenerando] = useState(false);
-  if (!(s.historial || []).some(h => h.firma)) return null;
+  const conFirmas = (s.historial || []).some(h => h.firma);
   const verificar = async () => {
     setEstado({ cargando: true, datos: null, error: '' });
     try {
@@ -333,13 +334,15 @@ const BloqueFirmas = ({ s }) => {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={verificar} disabled={estado.cargando}
-          className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50">
-          {estado.cargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Verificar firmas
-        </button>
+        {conFirmas && (
+          <button type="button" onClick={verificar} disabled={estado.cargando}
+            className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50">
+            {estado.cargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Verificar firmas
+          </button>
+        )}
         <button type="button" onClick={constancia} disabled={generando}
           className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50">
-          {generando ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />} Constancia PDF
+          {generando ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />} Descargar solicitud (PDF)
         </button>
       </div>
       {estado.error && <p className="text-[12px] text-red-700">{estado.error}</p>}
@@ -355,6 +358,12 @@ const BloqueFirmas = ({ s }) => {
             ))}
           </ul>
           {d.decisiones_sin_firma > 0 && <p className="mt-1 opacity-80">{d.decisiones_sin_firma} decisión(es) anteriores a la firma electrónica.</p>}
+          {d.hash_contenido && (
+            <p className="mt-1.5 border-t border-current/10 pt-1.5">
+              Código de verificación del documento: <span className="font-mono font-bold tracking-wider">{codigoVerificacion(d.hash_contenido)}</span>
+              <span className="block opacity-80">Debe coincidir con el impreso en el PDF.</span>
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -472,28 +481,18 @@ const Tarjeta = ({ s, abierta, onToggle, soloLectura, decision, onCancelar, proc
 
       {abierta && (
         <div className="space-y-3 border-t border-slate-100 px-3.5 pb-3.5 pt-3">
-          {toca && decision}
+          {/* Primero la solicitud completa: quien decide debe leerla antes de firmar. */}
+          <SolicitudFormal s={s} />
 
-          <section aria-label="Cambios solicitados" className="space-y-2">
-            {participantes.map((p, i) => (
-              <div key={i} className="rounded-xl border border-slate-100 p-3">
-                <p className="mb-1.5 text-[13px] font-bold text-slate-800">{p.nombre}{p.area ? <span className="font-normal text-slate-400"> · {p.area}</span> : null}</p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-                  {(p.cambios || []).map((c, ci) => (
-                    <span key={ci} className="inline-flex items-center gap-1.5 text-[12px] text-slate-600">
-                      Día {c.dia}: <ChipTurno codigo={c.turno_actual} /><ArrowRight className="h-3.5 w-3.5 text-slate-300" /><ChipTurno codigo={c.turno_nuevo} />
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
+          <section aria-label="Resumen de turnos" className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-xl bg-slate-50 px-3 py-2">
+            {participantes.flatMap((p, i) => (p.cambios || []).map((c, ci) => (
+              <span key={`${i}-${ci}`} className="inline-flex items-center gap-1.5 text-[12px] text-slate-600">
+                {participantes.length > 1 ? `${p.nombre.split(',')[0]} · ` : ''}Día {c.dia}: <ChipTurno codigo={c.turno_actual} /><ArrowRight className="h-3.5 w-3.5 text-slate-300" /><ChipTurno codigo={c.turno_nuevo} />
+              </span>
+            )))}
           </section>
 
-          <div className="rounded-xl bg-slate-50 px-3 py-2.5">
-            <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">Motivo</p>
-            <p className="whitespace-pre-wrap text-[13px] text-slate-700">{s.motivo || '-'}</p>
-            {s.pormenores && <p className="mt-1.5 whitespace-pre-wrap text-[12px] text-slate-500">{s.pormenores}</p>}
-          </div>
+          {toca && decision}
 
           <FlujoAprobacion s={s} />
 

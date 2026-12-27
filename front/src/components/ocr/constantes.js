@@ -65,7 +65,7 @@ export const TURNOS_BASE = Object.freeze([
   { codigo: 'V',   nombre: 'VACACIONES',                                horas: 0,  color: '#FF0000', texto: '#FFFFFF' },
   { codigo: 'FS',  nombre: 'FALTO AL SERVICIO',                         horas: 0,  color: '#FEEBC8', texto: '#7B341E' },
   { codigo: 'LG',  nombre: 'LICENCIA DE GRAVIDEZ',                      horas: 0,  color: '#FED7E2', texto: '#702459' },
-  { codigo: 'DM',  nombre: 'DESCANSO MEDICO',                           horas: 0,  color: '#D08AFF', texto: '#FFFFFF' },
+  { codigo: 'DM',  nombre: 'DESCANSO MEDICO',                           horas: 0,  color: '#7C3AED', texto: '#FFFFFF' },
   { codigo: 'L12', nombre: 'LEY 12633',                                 horas: 0,  color: '#C6F6D5', texto: '#22543D' },
   { codigo: 'H',   nombre: 'HOSPITALIZADO',                             horas: 0,  color: '#FEEBC8', texto: '#7B341E' },
   { codigo: 'C',   nombre: 'COMISION',                                  horas: 0,  color: '#BEE3F8', texto: '#2A4365' },

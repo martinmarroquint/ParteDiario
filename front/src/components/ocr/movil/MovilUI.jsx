@@ -481,7 +481,7 @@ export const FranjaGuardia = ({ guardia = [], ausentes = null, onAbrir, onAusenc
           className={`flex-shrink-0 px-3 py-2 flex items-center gap-2 text-[12px] font-semibold text-slate-700 active:bg-slate-50 ${guardia.length ? 'border-l border-slate-200' : 'flex-1'}`}>
           <Umbrella className="w-4 h-4 text-slate-500" />
           <span className="flex items-center gap-1" title="Vacaciones"><span className="w-2 h-2 rounded-full bg-[#FF0000]" />{ausentes.VAC.length}</span>
-          <span className="flex items-center gap-1" title="Descanso médico"><span className="w-2 h-2 rounded-full bg-[#D08AFF]" />{ausentes.DM.length}</span>
+          <span className="flex items-center gap-1" title="Descanso médico"><span className="w-2 h-2 rounded-full bg-[#7C3AED]" />{ausentes.DM.length}</span>
           {!guardia.length && <span className="text-slate-500 font-medium">vacaciones / descanso médico hoy</span>}
           <ChevronRight className="w-4 h-4 text-slate-300" />
         </button>

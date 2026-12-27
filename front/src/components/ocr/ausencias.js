@@ -6,7 +6,7 @@ import { valorACodigo, esSinServicio } from './constantes';
 
 export const TIPOS_AUSENCIA = [
   { k: 'VAC', label: 'Vacaciones', codigos: ['V', 'PCV'], color: '#FF0000', suave: 'bg-red-50 text-red-700 border-red-200' },
-  { k: 'DM', label: 'Descanso médico', codigos: ['DM'], color: '#D08AFF', suave: 'bg-purple-50 text-purple-700 border-purple-200' },
+  { k: 'DM', label: 'Descanso médico', codigos: ['DM'], color: '#7C3AED', suave: 'bg-purple-50 text-purple-700 border-purple-200' },
 ];
 
 export const tipoDeAusencia = (valor) => {
