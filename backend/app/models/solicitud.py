@@ -18,6 +18,8 @@ class ParticipanteCambio(BaseModel):
 
 class Participante(BaseModel):
     nombre: str = Field(..., min_length=2, max_length=100)
+    # Grado tal como figura en el rol (columna B); va en el documento.
+    grado: str = Field("", max_length=40)
     dni: str = Field("", max_length=20)
     area: str = Field("", max_length=100)
     fila: int = Field(0, ge=0)

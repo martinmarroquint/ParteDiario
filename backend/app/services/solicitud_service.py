@@ -1353,6 +1353,7 @@ class SolicitudService:
                 cambios = [ParticipanteCambio(**c) if isinstance(c, dict) else c for c in cambios_raw]
                 participantes.append(Participante(
                     nombre=p.get("nombre", ""),
+                    grado=p.get("grado", "") or "",
                     dni=p.get("dni", ""),
                     area=p.get("area", ""),
                     fila=p.get("fila", 0),
