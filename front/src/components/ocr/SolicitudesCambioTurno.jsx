@@ -8,7 +8,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   User, Users, ArrowRight, Loader2, Send, GitCompare, ChevronLeft, ChevronRight,
   Plus, Trash2, UserCheck, UserPlus, Search, X, Check, Scale, CalendarDays, Info,
-  ChevronDown, ChevronUp, FileText,
+  ChevronDown, ChevronUp, FileText, ArrowLeftRight,
 } from 'lucide-react';
 import SolicitudFormal from './SolicitudFormal';
 import { COLOR_PRIMARIO, TURNOS, TURNO_MAP, NOMBRE_A_CODIGO, MESES, hojaDelMesActual } from './constantes';
@@ -404,18 +404,47 @@ const EditorCambios = ({
 /* ============================================================
    BUSCADOR DE COMPANERO (resultados en la misma ventana)
    ============================================================ */
-const BuscadorCompanero = ({ busqueda, setBusqueda, resultados, onSelect }) => {
+/** "Cruce perfecto" / "Coincide en 1 de 2 días": cuanto encaja con lo que pide. */
+const InsigniaCoincidencia = ({ r }) => (r ? (
+  <span className={`mt-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-bold ${r.coinciden === r.total ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
+    <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
+    {r.coinciden === r.total ? 'Cruce perfecto' : `Coincide en ${r.coinciden} de ${r.total} días`}
+  </span>
+) : null);
+
+const BuscadorCompanero = ({ busqueda, setBusqueda, resultados, recomendados = [], coincidenciaDe = () => null, onSelect }) => {
   const inputRef = useRef(null);
   const [activo, setActivo] = useState(0);
   useEffect(() => { setActivo(0); inputRef.current?.focus(); }, []);
   useEffect(() => { setActivo(0); }, [busqueda]);
+  // Sin busqueda escrita, el teclado recorre los recomendados.
+  const lista = busqueda.length >= 2 ? resultados : recomendados.map((r) => r.p);
 
   const onKeyDown = (e) => {
-    if (!resultados.length) return;
-    if (e.key === 'ArrowDown') { e.preventDefault(); setActivo((i) => (i + 1) % resultados.length); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActivo((i) => (i - 1 + resultados.length) % resultados.length); }
-    else if (e.key === 'Enter') { e.preventDefault(); onSelect(resultados[activo]); }
+    if (!lista.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActivo((i) => (i + 1) % lista.length); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActivo((i) => (i - 1 + lista.length) % lista.length); }
+    else if (e.key === 'Enter') { e.preventDefault(); onSelect(lista[activo]); }
   };
+
+  const fila = (p, i) => (
+    <li key={p.id} role="option" aria-selected={i === activo}>
+      <button
+        type="button"
+        onMouseEnter={() => setActivo(i)}
+        onClick={() => onSelect(p)}
+        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${i === activo ? 'bg-emerald-50' : 'hover:bg-slate-50'}`}
+      >
+        <span className="w-9 h-9 rounded-full grid place-items-center bg-sky-50 text-sky-700 flex-shrink-0"><User className="h-4 w-4" aria-hidden="true" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-bold text-slate-800">{p.nombre}</span>
+          <span className="block truncate text-[12px] text-slate-500">{[p.grado, p.dni].filter(Boolean).join(' · ') || 'Sin DNI'}</span>
+          <InsigniaCoincidencia r={coincidenciaDe(p)} />
+        </span>
+        <ChevronRight className="h-4 w-4 text-slate-300" aria-hidden="true" />
+      </button>
+    </li>
+  );
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm">
@@ -441,30 +470,22 @@ const BuscadorCompanero = ({ busqueda, setBusqueda, resultados, onSelect }) => {
         )}
       </div>
 
-      {busqueda.length >= 2 && (
+      {busqueda.length >= 2 ? (
         resultados.length === 0 ? (
           <p className="mt-3 rounded-xl bg-slate-50 p-4 text-center text-[13px] text-slate-500">No hay coincidencias en su área. Pruebe con otro nombre o DNI.</p>
         ) : (
           <ul role="listbox" aria-label="Compañeros" className="mt-2 max-h-72 space-y-1 overflow-y-auto">
-            {resultados.map((p, i) => (
-              <li key={p.id} role="option" aria-selected={i === activo}>
-                <button
-                  type="button"
-                  onMouseEnter={() => setActivo(i)}
-                  onClick={() => onSelect(p)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${i === activo ? 'bg-emerald-50' : 'hover:bg-slate-50'}`}
-                >
-                  <span className="w-9 h-9 rounded-full grid place-items-center bg-sky-50 text-sky-700 flex-shrink-0"><User className="h-4 w-4" aria-hidden="true" /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-bold text-slate-800">{p.nombre}</span>
-                    <span className="block truncate text-[12px] text-slate-500">{[p.grado, p.dni].filter(Boolean).join(' · ') || 'Sin DNI'}</span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 text-slate-300" aria-hidden="true" />
-                </button>
-              </li>
-            ))}
+            {resultados.map(fila)}
           </ul>
         )
+      ) : recomendados.length > 0 && (
+        <div className="mt-3">
+          <p className="px-1 text-[12px] font-bold uppercase tracking-wide text-emerald-800">Recomendados para su cambio</p>
+          <p className="px-1 text-[12px] text-slate-500">Esos días tienen justo el turno que usted quiere: el intercambio sale en cruz.</p>
+          <ul role="listbox" aria-label="Compañeros recomendados" className="mt-1.5 space-y-1">
+            {recomendados.map((r, i) => fila(r.p, i))}
+          </ul>
+        </div>
       )}
     </div>
   );
@@ -578,6 +599,20 @@ const SolicitudesCambioTurno = ({
         && (!miArea || normalizar(t.area) === miArea))
       .slice(0, 10);
   })();
+
+  // Compañeros recomendados: los que esos dias tienen justo el turno que el
+  // solicitante quiere (asi el intercambio sale en cruz perfecta).
+  const recomendadosComp = (() => {
+    if (!cambios.length) return [];
+    const miArea = normalizar(miPersonal?.area);
+    return candidatosComp
+      .filter((t) => t.id !== miPersonal?.id && (!miArea || normalizar(t.area) === miArea))
+      .map((p) => ({ p, coinciden: cambios.filter((c) => etiquetaTurno(p.turnos?.[c.dia]) === c.turnoNuevo).length, total: cambios.length }))
+      .filter((r) => r.coinciden > 0)
+      .sort((a, b) => b.coinciden - a.coinciden || (a.p.nombre || '').localeCompare(b.p.nombre || ''))
+      .slice(0, 5);
+  })();
+  const coincidenciaDe = (p) => recomendadosComp.find((r) => r.p.id === p.id) || null;
 
   const validarCambio = (lista, { dia, turnoNuevo }, mapaTurnos) => {
     if (!dia) return 'Elija un día en el paso 1.';
@@ -797,7 +832,74 @@ const SolicitudesCambioTurno = ({
           Cambiar
         </button>
       </div>
-      <p className="px-1 text-[13px] text-slate-600">Indique qué días y turnos asumirá <strong>{companero.nombre}</strong>.</p>
+      {/* Referencia del paso anterior: sin ver sus propios cambios, no se
+          sabe que debe cubrir el compañero. Un toque arma el cruce. */}
+      {cambios.length > 0 && (() => {
+        const corto = (companero.nombre || '').split(',')[0];
+        const delComp = new Map(cambiosCompanero.map((c) => [c.dia, c]));
+        const cubrible = (c) => c.turnoActual && c.turnoActual !== SIN_TURNO_VAL && !delComp.has(c.dia);
+        const pendientes = ordenar(cambios).filter(cubrible);
+        const cubrir = (lista) => {
+          for (const c of lista) {
+            const msg = agregarCompanero({ dia: c.dia, turnoNuevo: c.turnoActual });
+            if (msg) { setError(`Día ${c.dia}: ${msg}`); return; }
+          }
+        };
+        return (
+          <div className="rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-sm">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[12px] font-bold uppercase tracking-wide text-emerald-800">Sus cambios · lo que {corto} debe cubrir</p>
+              {pendientes.length > 1 && (
+                <button type="button" onClick={() => cubrir(pendientes)}
+                  className="h-8 rounded-lg bg-emerald-600 px-2.5 text-[12px] font-bold text-white hover:bg-emerald-700 flex items-center gap-1.5">
+                  <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" /> Cubrir todos en cruz
+                </button>
+              )}
+            </div>
+            <ul className="space-y-1.5">
+              {ordenar(cambios).map((c) => {
+                const suyo = delComp.get(c.dia);
+                const suActual = companero.turnos?.[c.dia];
+                // Cruce perfecto: el compañero deja justo el turno que usted toma.
+                const perfecto = etiquetaTurno(suActual) === c.turnoNuevo;
+                return (
+                  <li key={c.dia} className="rounded-xl bg-slate-50 px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <span className="w-14 text-[13px] font-bold text-slate-800">{getDiaSemana(anio, mes, c.dia)} {c.dia}</span>
+                      <span className="flex items-center gap-1.5 text-[12px] text-slate-500">
+                        Usted deja <TurnoChip codigo={c.turnoActual} tam="sm" /> y toma <TurnoChip codigo={c.turnoNuevo} tam="sm" />
+                      </span>
+                      <span className="ml-auto">
+                        {suyo ? (
+                          <span className="flex items-center gap-1.5 text-[12px] font-semibold text-emerald-700">
+                            <Check className="h-4 w-4" aria-hidden="true" /> {corto} toma <TurnoChip codigo={suyo.turnoNuevo} tam="sm" />
+                          </span>
+                        ) : cubrible(c) ? (
+                          <button type="button" onClick={() => cubrir([c])}
+                            className="h-8 rounded-lg border border-emerald-300 bg-white px-2.5 text-[12px] font-bold text-emerald-800 hover:bg-emerald-50 flex items-center gap-1.5">
+                            Aplicar recomendado
+                          </button>
+                        ) : (
+                          <span className="text-[12px] text-slate-400">elíjalo abajo</span>
+                        )}
+                      </span>
+                    </div>
+                    {!suyo && cubrible(c) && (
+                      <p className={`mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] ${perfecto ? 'text-emerald-800' : 'text-amber-800'}`}>
+                        <span className="font-bold">{perfecto ? 'Recomendado · cruce perfecto:' : 'Recomendado · cubre su turno:'}</span>
+                        {corto} deja <TurnoChip codigo={suActual || SIN_TURNO_VAL} tam="sm" /> y toma <TurnoChip codigo={c.turnoActual} tam="sm" />
+                        {!perfecto && <span className="text-slate-500">(ese día no tiene el turno que usted toma)</span>}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })()}
+
+      <p className="px-1 text-[13px] text-slate-600">Indique qué días y turnos asumirá <strong>{companero.nombre}</strong>{cambios.length ? ' (con los botones de arriba o eligiendo día y turno aquí abajo)' : ''}.</p>
       <EditorCambios
         tituloLista="Cambios del compañero"
         turnosMap={companero.turnos || {}}
@@ -815,6 +917,8 @@ const SolicitudesCambioTurno = ({
       busqueda={busquedaComp}
       setBusqueda={setBusquedaComp}
       resultados={resultadosComp}
+      recomendados={recomendadosComp}
+      coincidenciaDe={coincidenciaDe}
       onSelect={(p) => { setCompanero(p); setCambiosCompanero([]); setBusquedaComp(''); setError(''); }}
     />
   );
