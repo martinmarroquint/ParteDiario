@@ -150,22 +150,31 @@ class UserService:
         if not row_index:
             raise ValueError("Usuario no encontrado en la hoja")
         
-        # Update fields (column mapping for USUARIOS_OCR 14 columns A-N)
+        # Columnas de USUARIOS_OCR. Todo en UNA llamada a Apps Script: antes
+        # eran hasta 7 llamadas en serie (~2 s cada una) al editar un usuario.
+        celdas = {}
         if user_data.nombre is not None:
-            await self.sheets.update_cell(HOJA_USUARIOS, f"B{row_index}", user_data.nombre)
+            celdas["B"] = user_data.nombre
         if user_data.correo is not None:
-            await self.sheets.update_cell(HOJA_USUARIOS, f"C{row_index}", user_data.correo)
+            celdas["C"] = user_data.correo
         if user_data.dni is not None:
-            await self.sheets.update_cell(HOJA_USUARIOS, f"D{row_index}", user_data.dni)
-        if user_data.activo is not None:
-            await self.sheets.update_cell(HOJA_USUARIOS, f"M{row_index}", "TRUE" if user_data.activo else "FALSE")
+            celdas["D"] = user_data.dni
         if user_data.roles is not None:
-            await self.sheets.update_cell(HOJA_USUARIOS, f"G{row_index}", ",".join(str(r) for r in user_data.roles))
+            celdas["G"] = ",".join(str(r) for r in user_data.roles)
         if user_data.areas is not None:
-            await self.sheets.update_cell(HOJA_USUARIOS, f"H{row_index}", json.dumps(user_data.areas))
+            celdas["H"] = json.dumps(user_data.areas)
+        if user_data.activo is not None:
+            celdas["M"] = "TRUE" if user_data.activo else "FALSE"
         if user_data.areas_consulta is not None:
-            await self.sheets.update_cell(HOJA_USUARIOS, f"O{row_index}", json.dumps(user_data.areas_consulta))
-        
+            celdas["O"] = json.dumps(user_data.areas_consulta)
+        if celdas:
+            r = await self.sheets._apps_script_action("guardarLoteCeldas", {
+                "hoja": HOJA_USUARIOS,
+                "celdas": [{"fila": row_index, "columna": c, "valor": v} for c, v in celdas.items()],
+            })
+            if isinstance(r, dict) and r.get("success") is False:
+                raise RuntimeError(r.get("error") or "No se pudo guardar el usuario")
+
         self._cache_del(user_id)
         return await self.get_user_by_id(user_id)
     

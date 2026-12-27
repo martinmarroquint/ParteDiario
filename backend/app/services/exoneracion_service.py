@@ -167,12 +167,18 @@ class ExoneracionService:
         nueva["vigente"] = desde <= hoy <= hasta
         return nueva
 
+    _cie10_ok = False
+
     async def _asegurar_columna_cie10(self) -> None:
-        """La hoja existente se creo sin la columna R: se le pone su cabecera."""
+        """La hoja existente se creo sin la columna R: se le pone su cabecera.
+        Una vez por proceso: no hace falta releer la hoja en cada registro."""
+        if ExoneracionService._cie10_ok:
+            return
         try:
             rows = await self.sheets.get_range(HOJA_EXONERACIONES)
             if rows and len(rows[0]) < len(EXONERACIONES_HEADER):
                 await self.sheets.update_cell(HOJA_EXONERACIONES, "R1", "cie10")
+            ExoneracionService._cie10_ok = bool(rows)
         except Exception as e:
             logger.warning(f"No se pudo agregar la cabecera cie10: {e}")
 

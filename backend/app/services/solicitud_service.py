@@ -26,6 +26,7 @@ from app.utils.hojas import ANIO_LEGADO, nombre_hoja, hoy_lima, ahora_lima_iso
 logger = logging.getLogger(__name__)
 
 HOJA_SOLICITUDES = "SOLICITUDES"
+MAX_ESCRITURAS_PARALELAS = 4
 
 # Un lock por id de solicitud en creacion: dos envios con la misma clave no
 # pueden crear dos filas aunque lleguen a la vez.
@@ -1234,35 +1235,43 @@ class SolicitudService:
 
         # En el historial CAMBIOS figura quien aprobo y la solicitud.
         responsable = f"{aprobador_nombre or 'APROBACION'} (solicitud #{solicitud.id})"
-        for participante, dia, fila, turno, anterior in escrituras:
+        # Cada celda es distinta: se escriben EN PARALELO (antes, en serie, un
+        # intercambio de 3 dias eran 12 llamadas a Apps Script, ~25 s). El
+        # tope evita saturar el limite de ejecuciones simultaneas de Apps Script.
+        tope = asyncio.Semaphore(MAX_ESCRITURAS_PARALELAS)
+
+        async def escribir(participante, dia, fila, turno, anterior) -> Optional[str]:
             columna = _col_letter(5 + dia)  # dia 1 -> columna F
-            try:
-                result = await self.sheets.guardar_celda(
-                    hoja, fila, columna, turno,
-                    responsable=responsable,
-                    area=participante.area,
-                    origen="solicitudAprobada",
-                )
-                if isinstance(result, dict) and result.get("error"):
-                    errores.append(f"{participante.nombre} dia {dia}: {result['error']}")
-                    continue
-                logger.info(
-                    f"Cambio aplicado: {participante.nombre} dia {dia} "
-                    f"({hoja}!{columna}{fila}) -> {turno}"
-                )
-            except Exception as e:
-                errores.append(f"{participante.nombre} dia {dia}: {e}")
-                continue
-            # Marca de "celda modificada por solicitud" (punto en el rol).
-            # Es informativa: si falla, el cambio ya quedo aplicado.
-            try:
-                await self.sheets._apps_script_action("registrarCeldaModificada", {
-                    "hoja": hoja, "fila": fila, "dia": dia,
-                    "valorAnterior": anterior, "valorNuevo": turno,
-                    "responsable": responsable, "tipo": "solicitud",
-                })
-            except Exception as e:
-                logger.warning(f"No se pudo marcar la celda modificada ({hoja} fila {fila} dia {dia}): {e}")
+            async with tope:
+                try:
+                    result = await self.sheets.guardar_celda(
+                        hoja, fila, columna, turno,
+                        responsable=responsable,
+                        area=participante.area,
+                        origen="solicitudAprobada",
+                    )
+                    if isinstance(result, dict) and result.get("error"):
+                        return f"{participante.nombre} dia {dia}: {result['error']}"
+                    logger.info(
+                        f"Cambio aplicado: {participante.nombre} dia {dia} "
+                        f"({hoja}!{columna}{fila}) -> {turno}"
+                    )
+                except Exception as e:
+                    return f"{participante.nombre} dia {dia}: {e}"
+                # Marca de "celda modificada por solicitud" (punto en el rol).
+                # Es informativa: si falla, el cambio ya quedo aplicado.
+                try:
+                    await self.sheets._apps_script_action("registrarCeldaModificada", {
+                        "hoja": hoja, "fila": fila, "dia": dia,
+                        "valorAnterior": anterior, "valorNuevo": turno,
+                        "responsable": responsable, "tipo": "solicitud",
+                    })
+                except Exception as e:
+                    logger.warning(f"No se pudo marcar la celda modificada ({hoja} fila {fila} dia {dia}): {e}")
+            return None
+
+        resultados = await asyncio.gather(*(escribir(*e) for e in escrituras))
+        errores.extend(r for r in resultados if r)
         return errores
 
     # ------------------------------------------------------------------

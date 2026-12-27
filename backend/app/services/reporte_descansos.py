@@ -10,7 +10,7 @@ anio. Para cada persona:
   antes de un FRANCO o FERIADO. OJO: el franco es tan frecuente (~39% de los
   dias) que esto pasa por azar en ~63% de los episodios (medido en 2026).
   Por eso se compara con lo esperable para ESA persona (junto_esperado) y
-  solo cuenta como motivo si lo supera claramente.
+  se informa como dato (no es motivo para revisar: es una inferencia, no un hecho).
 - revisar: patron a revisar (no es una conclusion): RECURRENCIA, es decir
   3 o mas episodios en el anio; se detalla si son mayormente cortos.
 
@@ -26,10 +26,6 @@ from app.utils.turnos import codigo_de_nombre
 
 DESCANSOS = {"F", "FE"}       # franco y feriado
 MIN_EPISODIOS_REVISAR = 3
-# "Pegado a franco" solo es motivo con suficientes episodios y si supera por
-# mucho lo esperable por azar segun el propio rol de la persona.
-MIN_EPISODIOS_JUNTO = 4
-MARGEN_JUNTO = 0.30
 
 
 def _dias_de(anio: int, mes: int, fila: list) -> list[tuple[date, str]]:
@@ -98,8 +94,6 @@ def calcular_descansos(meses: dict[int, list[list]], anio: int) -> list[dict]:
             motivos.append(f"{n} episodios en el año (recurrente)")
             if cortos * 2 >= n:
                 motivos.append(f"{cortos} de {n} son de 1-2 días")
-        if n >= MIN_EPISODIOS_JUNTO and juntos / n >= esperado + MARGEN_JUNTO:
-            motivos.append(f"{juntos} de {n} pegados a franco o feriado (por azar se esperaría {esperado:.0%})")
         salida.append({
             **p,
             "dias": total, "episodios": n, "cortos": cortos, "junto_a_descanso": juntos,

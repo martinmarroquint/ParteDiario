@@ -4,8 +4,8 @@ Junta en un solo calculo lo que ya miden los reportes, con sus mismas reglas:
 - Descansos medicos: hoja DESCANSOS_MEDICOS. Cuentan en el mes en que EMPIEZAN
   (como el ranking de medicos: un periodo que cruza de mes no se cuenta dos veces).
 - Exoneraciones: hoja EXONERACIONES (no anuladas), en el mes en que empiezan.
-- Cambios de turno: los del reporte anual (solicitudes aprobadas + oficios +
-  cambios directos), en el mes de la pestana cambiada.
+- Cambios de turno: SOLO las solicitudes aprobadas (oficios y cambios
+  directos del administrador se cuentan aparte), en el mes de la pestana cambiada.
 - Solicitudes: todas las del anio (por el mes de la pestana), para el embudo
   y el tiempo de resolucion.
 
@@ -191,9 +191,13 @@ def calcular(anio: int, filas_descansos: list, exoneraciones: list[dict],
             mes = info[0] if info and info[1] == anio else (f.month if f else None)
             if not mes:
                 continue  # sin pestana ni fecha legible: no se inventa un mes
-            meses[mes - 1][campo.get(det.get("tipo"), "cambios_directo")] += 1
-            p["cambios"] += 1
-            area(per.get("area", ""))["cambios"] += 1
+            tipo = campo.get(det.get("tipo"), "cambios_directo")
+            meses[mes - 1][tipo] += 1
+            # Solo la solicitud aprobada es un cambio de turno: oficios y
+            # ediciones directas del administrador se informan aparte.
+            if tipo == "cambios_solicitud":
+                p["cambios"] += 1
+                area(per.get("area", ""))["cambios"] += 1
 
     # ---------- Solicitudes: embudo y tiempos ----------
     estados = {"APROBADO": 0, "DESAPROBADO": 0, "VENCIDA": 0, "CANCELADO": 0, "PENDIENTE": 0}
@@ -225,7 +229,7 @@ def calcular(anio: int, filas_descansos: list, exoneraciones: list[dict],
     for m in meses:
         for k in ("personas_descanso", "personas_exoneracion"):
             m[k] = len(m[k])
-        m["cambios"] = m["cambios_solicitud"] + m["cambios_oficio"] + m["cambios_directo"]
+        m["cambios"] = m["cambios_solicitud"]
     lista_areas = []
     for a in areas.values():
         a["personas_descanso"] = len(a["personas_descanso"])

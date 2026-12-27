@@ -31,7 +31,7 @@ _CATALOGO: tuple[tuple[str, str, int, str, str, tuple[str, ...]], ...] = (
     ("V",    "VACACIONES",                         0,  "#FF0000", "#FFFFFF", ()),
     ("FS",   "FALTO AL SERVICIO",                  0,  "#FEEBC8", "#7B341E", ()),
     ("LG",   "LICENCIA DE GRAVIDEZ",               0,  "#FED7E2", "#702459", ()),
-    ("DM",   "DESCANSO MEDICO",                    0,  "#D08AFF", "#FFFFFF", ()),
+    ("DM",   "DESCANSO MEDICO",                    0,  "#7C3AED", "#FFFFFF", ()),
     ("L12",  "LEY 12633",                          0,  "#C6F6D5", "#22543D", ()),
     ("H",    "HOSPITALIZADO",                      0,  "#FEEBC8", "#7B341E", ()),
     ("C",    "COMISION",                           0,  "#BEE3F8", "#2A4365", ()),
