@@ -30,6 +30,8 @@ export const fechaDia = (s, dia) =>
   `${DIAS[new Date(s.anio, (s.mes || 1) - 1, dia).getDay()]} ${dia} de ${MESES[(s.mes || 1) - 1]?.toLowerCase()}`;
 export const apellidos = (nombre) => (nombre || '').split(',')[0].trim();
 export { nombreTurno };
+/** "S2 PNP MAMANI CONDORI, ROSA": grado (si lo hay) + nombre. */
+export const conGrado = (p) => [String(p?.grado || '').trim(), p?.nombre || ''].filter(Boolean).join(' ');
 
 /**
  * Intercambio leido dia por dia: que deja y que toma cada efectivo.
@@ -128,7 +130,8 @@ const SolicitudFormal = ({ s, borrador = false, editorMotivo = null }) => {
   const dir = (s.cadena || []).find(c => c.nivel === 7);
   const director = dir?.nombre && dir.nombre !== 'Dirección' && !dir.nombre.includes(' / ') ? dir.nombre : '';
   const mes = `${MESES[(s.mes || 1) - 1]?.toLowerCase()} de ${s.anio}`;
-  const quien = `${s.solicitante_grado ? `${s.solicitante_grado} ` : ''}${s.solicitante_nombre}`;
+  // Grado: el de la cuenta o, si esta vacio, el del rol (participante).
+  const quien = conGrado({ grado: s.solicitante_grado || sol?.grado, nombre: s.solicitante_nombre || sol?.nombre });
   const fecha = fechaLarga(s.creado_en || s.fecha_solicitud);
 
   return (
@@ -158,18 +161,11 @@ const SolicitudFormal = ({ s, borrador = false, editorMotivo = null }) => {
         </dl>
 
         <p className="mt-5 text-justify">
-          <b className="text-slate-900">{quien}</b>{sol?.dni ? <>, identificado(a) con DNI N° <b className="text-slate-900">{sol.dni}</b></> : null}, en servicio en {sol?.area || s.area_solicitante || 'la unidad'}, ante Ud. con el debido respeto me presento y expongo:
+          Yo, <b className="text-slate-900">{quien}</b>{sol?.dni ? <>, identificado(a) con DNI N° <b className="text-slate-900">{sol.dni}</b></> : null}, en servicio en {sol?.area || s.area_solicitante || 'la unidad'}, ante Ud. con el debido respeto me presento y expongo:
         </p>
 
-        <p className="mt-3 text-justify">
-          Que, por el motivo que a continuación detallo, solicito se sirva autorizar {intercambio ? 'el intercambio' : 'el cambio'} de mi turno de servicio programado en el rol del mes de {mes}
-          {intercambio
-            ? <>, con el(la) efectivo <b className="text-slate-900">{comp.nombre}</b>{comp.dni ? `, DNI N° ${comp.dni}` : ''}{comp.area ? `, de ${comp.area}` : ''}, con quien se realizará el intercambio, según el siguiente detalle:</>
-            : ', conforme al siguiente detalle:'}
-        </p>
-        {intercambio ? <DetalleCruce s={s} a={sol} b={comp} /> : sol && <Detalle s={s} p={sol} />}
-
-        <p className={`mt-5 ${rotulo}`}>Motivo</p>
+        {/* Primero el motivo; despues lo que se pide y su detalle. */}
+        <p className={`mt-4 ${rotulo}`}>Motivo</p>
         {editorMotivo || <p className="mt-1 whitespace-pre-wrap text-justify">{s.motivo || '—'}</p>}
         {s.pormenores && (
           <>
@@ -177,6 +173,14 @@ const SolicitudFormal = ({ s, borrador = false, editorMotivo = null }) => {
             <p className="mt-1 whitespace-pre-wrap text-justify">{s.pormenores}</p>
           </>
         )}
+
+        <p className="mt-4 text-justify">
+          Que, por el motivo expuesto, solicito se sirva autorizar el cambio de mi turno de servicio programado en el rol del mes de {mes}
+          {intercambio
+            ? <>, con <b className="text-slate-900">{conGrado(comp)}</b>{comp.dni ? `, identificado(a) con DNI N° ${comp.dni}` : ''}{comp.area ? `, en servicio en ${comp.area}` : ''}, con quien se realizará el cambio de turno, según el siguiente detalle:</>
+            : ', según el siguiente detalle:'}
+        </p>
+        {intercambio ? <DetalleCruce s={s} a={sol} b={comp} /> : sol && <Detalle s={s} p={sol} />}
 
         <p className={`mt-4 ${rotulo}`}>Por lo expuesto</p>
         <p className="mt-1 text-justify">Pido a Ud. acceder a mi solicitud por ser de justicia.</p>

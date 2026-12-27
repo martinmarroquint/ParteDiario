@@ -7,7 +7,7 @@ import '../../utils/polyfillPdf';
 import React from 'react';
 import { Document, Page, Text, View, Image, StyleSheet, pdf } from '@react-pdf/renderer';
 import { MESES } from './constantes';
-import { codigoVerificacion, filasCruce, fechaDia, apellidos, nombreTurno } from './SolicitudFormal';
+import { codigoVerificacion, filasCruce, fechaDia, apellidos, nombreTurno, conGrado } from './SolicitudFormal';
 
 const VERDE = '#188C5D';
 const GRIS = '#64748b';
@@ -128,7 +128,7 @@ const Solicitud = ({ sol, verificacion, nivel = NIVELES[0], onPaginas }) => {
   const dir = (sol.cadena || []).find(c => c.nivel === 7);
   const director = dir?.nombre && dir.nombre !== 'Dirección' && !dir.nombre.includes(' / ') ? dir.nombre : '';
   const mes = `${MESES[(sol.mes || 1) - 1]?.toLowerCase()} de ${sol.anio}`;
-  const quien = `${sol.solicitante_grado ? `${sol.solicitante_grado} ` : ''}${sol.solicitante_nombre}`;
+  const quien = conGrado({ grado: sol.solicitante_grado || p1?.grado, nombre: sol.solicitante_nombre || p1?.nombre });
   const presentada = fechaHora(sol.creado_en || sol.fecha_solicitud);
   const porIndice = new Map((verificacion?.firmas || []).map(f => [f.indice, f]));
   const firmadas = (sol.historial || []).map((h, i) => ({ h, i })).filter(x => x.h.firma);
@@ -166,18 +166,13 @@ const Solicitud = ({ sol, verificacion, nivel = NIVELES[0], onPaginas }) => {
         </View>
 
         <Text style={[st.p, { marginTop: 9 }]}>
+          <Text>Yo, </Text>
           <Text style={st.b}>{quien}</Text>
           {p1?.dni ? <Text>, identificado(a) con DNI N° <Text style={st.b}>{p1.dni}</Text></Text> : null}
           <Text>, en servicio en {p1?.area || sol.area_solicitante || 'la unidad'}, ante Ud. con el debido respeto me presento y expongo:</Text>
         </Text>
-        <Text style={st.p}>
-          Que, por el motivo que a continuación detallo, solicito se sirva autorizar {intercambio ? 'el intercambio' : 'el cambio'} de mi turno de servicio programado en el rol del mes de {mes}
-          {intercambio
-            ? <Text>, con el(la) efectivo <Text style={st.b}>{p2.nombre}</Text>{p2.dni ? `, DNI N° ${p2.dni}` : ''}{p2.area ? `, de ${p2.area}` : ''}, con quien se realizará el intercambio, según el siguiente detalle:</Text>
-            : ', conforme al siguiente detalle:'}
-        </Text>
-        {intercambio ? <DetalleCruce st={st} sol={sol} a={p1} b={p2} /> : p1 && <Detalle st={st} sol={sol} p={p1} />}
 
+        {/* Primero el motivo; despues lo que se pide y su detalle. */}
         <Text style={st.rotSec}>MOTIVO</Text>
         <Text style={{ textAlign: 'justify' }}>{sol.motivo || '—'}</Text>
         {sol.pormenores ? (
@@ -186,6 +181,15 @@ const Solicitud = ({ sol, verificacion, nivel = NIVELES[0], onPaginas }) => {
             <Text style={{ textAlign: 'justify' }}>{sol.pormenores}</Text>
           </>
         ) : null}
+
+        <Text style={st.p}>
+          Que, por el motivo expuesto, solicito se sirva autorizar el cambio de mi turno de servicio programado en el rol del mes de {mes}
+          {intercambio
+            ? <Text>, con <Text style={st.b}>{conGrado(p2)}</Text>{p2.dni ? `, identificado(a) con DNI N° ${p2.dni}` : ''}{p2.area ? `, en servicio en ${p2.area}` : ''}, con quien se realizará el cambio de turno, según el siguiente detalle:</Text>
+            : ', según el siguiente detalle:'}
+        </Text>
+        {intercambio ? <DetalleCruce st={st} sol={sol} a={p1} b={p2} /> : p1 && <Detalle st={st} sol={sol} p={p1} />}
+
         <Text style={st.rotSec}>POR LO EXPUESTO</Text>
         <Text>Pido a Ud. acceder a mi solicitud por ser de justicia.</Text>
         <Text style={[st.chico, { marginTop: 4 }]}>

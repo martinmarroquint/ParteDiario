@@ -717,6 +717,7 @@ const SolicitudesCambioTurno = ({
 
     const participantes = [{
       nombre: miPersonal?.nombre || userName,
+      grado: miPersonal?.grado || storedUser.grado || '',
       dni: miPersonal?.dni || '',
       area: miPersonal?.area || area,
       fila: miPersonal?.fila || 0,
@@ -726,6 +727,7 @@ const SolicitudesCambioTurno = ({
     if (modo === 'COLEGA' && companero && cambiosCompanero.length) {
       participantes.push({
         nombre: companero.nombre,
+        grado: companero.grado || '',
         dni: companero.dni,
         area: companero.area || '',
         fila: companero.fila || 0,
@@ -951,14 +953,14 @@ const SolicitudesCambioTurno = ({
         <SolicitudFormal s={{
           tipo_cambio: modo === 'COLEGA' ? 'INTERCAMBIO CON COMPAÑERO' : 'CAMBIO INDIVIDUAL',
           mes, anio,
-          solicitante_grado: storedUser.grado || '',
+          solicitante_grado: miPersonal?.grado || storedUser.grado || '',
           solicitante_nombre: nombreMio || userName,
           area_solicitante: miPersonal?.area || area,
           motivo: motivo.trim(),
           participantes: [
-            { nombre: nombreMio || userName, dni: miPersonal?.dni || '', area: miPersonal?.area || area, cambios: ordenar(cambios).map(mapaCambio) },
+            { nombre: nombreMio || userName, grado: miPersonal?.grado || storedUser.grado || '', dni: miPersonal?.dni || '', area: miPersonal?.area || area, cambios: ordenar(cambios).map(mapaCambio) },
             ...(modo === 'COLEGA' && companero && cambiosCompanero.length
-              ? [{ nombre: companero.nombre, dni: companero.dni, area: companero.area || '', cambios: ordenar(cambiosCompanero).map(mapaCambio) }]
+              ? [{ nombre: companero.nombre, grado: companero.grado || '', dni: companero.dni, area: companero.area || '', cambios: ordenar(cambiosCompanero).map(mapaCambio) }]
               : []),
           ],
         }} borrador editorMotivo={(
